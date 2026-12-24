@@ -102,7 +102,7 @@ private struct ComparisonResultCard: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 12) {
                 Text(session.brief).font(.headline).lineLimit(3)
-                Text(String(session.commit.prefix(12)) + " · " + WorkshopCopy.time(session.created, arabic: model.arabic)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("\u{2066}" + String(session.commit.prefix(12)) + "\u{2069} · " + WorkshopCopy.time(session.created, arabic: model.arabic)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 if running {
                     HStack {
                         ProgressView().controlSize(.small)
