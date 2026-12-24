@@ -61,6 +61,9 @@ struct OnboardingView: View {
             ForEach(EngineAgent.nativeAgents, id: \.self) { agent in
                 if setup.selected.contains(agent) {
                     ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .missing)
+                    if case .failed(let reason) = setup.phases[agent] {
+                        Text(reason).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled)
+                    }
                 }
             }
             if setup.selected.contains(where: { if case .failed = setup.phases[$0] { return true }; return false }) {
@@ -78,6 +81,9 @@ struct OnboardingView: View {
             Text(model.text("اربط حسابات فريقك", "Connect your team’s accounts")).font(.headline)
             Text(model.text("الأساسي هيستخدم حسابه في تطبيقه المعتاد. اربط هنا المستشار والفواعلي اللي اخترتهم.", "Your primary uses its account in its usual app. Connect your chosen advisor and workers here.")).font(.callout).foregroundStyle(.secondary)
             ConnectionList(setup: setup, agents: setup.team.supporters)
+            if !setup.missingSupporters.isEmpty {
+                Text(model.text("لسه مش متوصل: \(setup.missingSupporters.map(\.label).joined(separator: "، ")). تقدر تكمّل، بس مش هيستلموا شغل لحد ما تربطهم.", "Not connected yet: \(setup.missingSupporters.map(\.label).joined(separator: ", ")). You can continue, but they get no work until you connect them.")).font(.callout).foregroundStyle(Workshop.warning)
+            }
         }
     }
 
@@ -97,6 +103,10 @@ struct OnboardingView: View {
                      ? model.text("في ربط سابق للفواعلي محتاج مراجعة من إعدادات الأجنت.", "An existing Fawaly connection needs review in your agent’s settings.")
                      : model.text("الربط ما اكتملش. تأكد إن إعدادات الأجنت متاحة واضغط وصّل الفريق للمحاولة تاني.", "Connection did not complete. Check that your agent’s settings are available, then retry Connect team."))
                     .font(.caption).foregroundStyle(Workshop.warning)
+                Text(issue.contains("to Applications")
+                     ? model.text("انقل التطبيق لفولدر Applications وافتحه من هناك، وبعدها وصّل الفريق.", "Move Fawaly to Applications and open it there before connecting your team.")
+                     : WorkshopCopy.brand(issue))
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
     }
@@ -187,7 +197,7 @@ struct ConnectionList: View {
                     if case .failed(let issue) = setup.phases[agent] {
                         Text(model.text("الربط ما اكتملش. جرّب تاني، أو ارجع لتجهيز الخدمات.", "Connection was not completed. Try again, or return to service preparation."))
                             .font(.caption).foregroundStyle(Workshop.warning)
-                        if issue.contains("timed out") { Text(model.text("انتهى وقت الانتظار.", "The sign-in timed out.")).font(.caption) }
+                        Text(issue.contains("timed out") ? model.text("انتهى وقت الانتظار.", "The sign-in timed out.") : issue).font(.caption).textSelection(.enabled)
                     }
                     if agent == .kimi && setup.phases[agent] != .connected {
                         Picker(model.text("حساب Kimi", "Kimi account"), selection: $setup.kimiRegion) {
@@ -199,8 +209,11 @@ struct ConnectionList: View {
                         if setup.phases[agent] == .connected {
                             Button(model.text("تسجيل خروج", "Sign out")) { setup.disconnect(agent) }.disabled(setup.busy)
                         } else {
+                            if setup.needsInstall(agent) {
+                                Button(model.text("سطّب تاني", "Install again")) { setup.prepare() }.disabled(setup.busy)
+                            }
                             Button(model.text("اربط", "Connect") + " " + agent.label) { setup.connect(agent) }
-                                .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.phases[agent] == .missing)
+                                .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.needsInstall(agent))
                         }
                         if setup.activeAgent == agent, let url = setup.browserURL {
                             Button(model.text("افتح صفحة تسجيل الدخول", "Open sign-in page")) { NSWorkspace.shared.open(url) }

@@ -1,0 +1,95 @@
+import SwiftUI
+
+/// What is missing before the team can work, with one button that repairs it.
+struct TeamHealthCard: View {
+    @EnvironmentObject private var model: AppModel
+    let open: (AppPage) -> Void
+
+    var body: some View {
+        Group {
+            if model.repairingTeam {
+                WorkshopCard {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(model.repairStep?.text(arabic: model.arabic) ?? model.text("بنجهّز اللي ناقص…", "Repairing what is missing…"))
+                        Spacer()
+                        Button(model.text("إلغاء", "Cancel")) { model.cancelRepair() }
+                    }
+                }
+            } else if let issues = model.health {
+                WorkshopCard {
+                    if issues.isEmpty {
+                        Label(model.text("الفريق جاهز ومتوصل", "The team is ready and connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else { problems(issues) }
+                }
+            }
+        }
+    }
+
+    private func problems(_ issues: [TeamIssue]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(model.text("فيه حاجات ناقصة عشان الفريق يشتغل", "The team needs a few things before it can work"), systemImage: "exclamationmark.triangle.fill")
+                .font(.headline).foregroundStyle(Workshop.warning)
+            ForEach(issues, id: \.self) { issue in
+                HStack {
+                    Text(issue.text(arabic: model.arabic)).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if let page = page(issue) { Button(model.text("كمّلها", "Finish")) { open(page) } }
+                }
+            }
+            ForEach(model.repairFailures, id: \.self) { failure in
+                Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(failure.message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if issues.contains(where: \.automatic) {
+                Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }
+                    .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy)
+            }
+        }
+    }
+
+    private func page(_ issue: TeamIssue) -> AppPage? {
+        switch issue.problem {
+        case .noProject: .connection
+        case .signInNeeded, .keyNeeded, .assistantPaused: .contractors
+        default: nil
+        }
+    }
+}
+
+/// Answers the question a user cannot see from a chat: is work being handed over?
+struct TeamPulseCard: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if model.state.team?.primary == .claude, model.health?.contains(where: { $0.problem == .notConnected }) == false {
+            WorkshopCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(model.text("الشغل بيتوزّع؟", "Is work being handed over?")).font(.headline)
+                        Spacer()
+                        Text(status.text).font(.callout.weight(.semibold)).foregroundStyle(status.color)
+                    }
+                    if let seen = model.pulse.lastSeen {
+                        LabeledContent(model.text("مهام راحت للعمال آخر ٧ أيام", "Tasks given to workers in the past 7 days"), value: String(model.pulse.delegated))
+                        LabeledContent(model.text("تعديلات عملها Claude بنفسه", "Edits Claude made itself"), value: String(model.pulse.directEdits))
+                        HStack(spacing: 4) {
+                            Text(model.text("آخر مرة Claude Code اشتغل مع الفريق:", "Claude Code last worked with the team:"))
+                            Text(seen, format: .dateTime.day().month().hour().minute())
+                        }.font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(model.text("اقفل المحادثة المفتوحة وافتح محادثة جديدة في Claude Code. لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "Close the open chat and start a new one in Claude Code. It should begin with “Sudo Interns is on”."))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private var status: (text: String, color: Color) {
+        let pulse = model.pulse
+        if pulse.lastSeen == nil { return (model.text("Claude Code لسه ما استلمش الأوامر", "Claude Code has not picked up the team yet"), Workshop.warning) }
+        if pulse.delegated > 0 { return (model.text("الشغل بيتوزّع", "Work is being handed over"), .green) }
+        if pulse.directEdits > 0 { return (model.text("الشغل مش بيتوزّع", "Work is not being handed over"), .red) }
+        return (model.text("متوصل ومستني أول شغل", "Connected, waiting for its first work"), .secondary)
+    }
+}

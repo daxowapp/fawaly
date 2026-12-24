@@ -6,11 +6,13 @@ struct DelegationRulesPage<Header: View>: View {
     @State private var policy = DelegationPolicy()
     @State private var advisors = AdvisorSettings()
     @State private var selectedKind = DelegationPolicy.Kind.general
+    @State private var enforced = true
     @State private var saved = false
     @State private var showLimits = false
 
     private var hasChanges: Bool {
         policy != (model.state.delegationPolicy ?? DelegationPolicy()) ||
+        enforced == (model.state.allowDirectEdits == true) ||
         advisors.mode != model.state.advisors.mode ||
         advisors.maxRounds != model.state.advisors.maxRounds ||
         advisors.timeoutMinutes != model.state.advisors.timeoutMinutes
@@ -32,6 +34,7 @@ struct DelegationRulesPage<Header: View>: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     teamOverview
+                    if model.state.team?.primary == .claude { enforcementCard }
                     if geometry.size.width >= 760 {
                         HStack(alignment: .top, spacing: 16) {
                             advisorCard.frame(width: 280)
@@ -50,6 +53,7 @@ struct DelegationRulesPage<Header: View>: View {
         .onChange(of: model.state.team) { _, _ in loadSavedRules() }
         .onChange(of: policy) { _, _ in saved = false }
         .onChange(of: advisors) { _, _ in saved = false }
+        .onChange(of: enforced) { _, _ in saved = false }
     }
 
     private var teamOverview: some View {
@@ -84,6 +88,18 @@ struct DelegationRulesPage<Header: View>: View {
             Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(12).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var enforcementCard: some View {
+        WorkshopCard {
+            Toggle(isOn: $enforced) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.text("خلّي Claude Code يفوّض الأول", "Make Claude Code delegate first")).font(.headline)
+                    Text(model.text("في المشاريع المسموحة، بنوقف تعديلات Claude المباشرة لحد ما يوزّع الشغل أو توافق إنت. التعديلات الصغيرة بتعدّي.", "In approved projects, Claude's own edits wait until it has handed work over or you agree. Small edits go through."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
+        }
     }
 
     private var advisorCard: some View {
@@ -262,7 +278,7 @@ struct DelegationRulesPage<Header: View>: View {
                     .disabled(model.busy)
             }
             Button(model.text("حفظ القواعد", "Save rules")) {
-                do { try model.saveDelegationPolicy(policy, advisors: advisors); saved = true }
+                do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced); saved = true }
                 catch { model.report(error) }
             }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!model.loaded || model.busy || !hasChanges)
         }
@@ -275,6 +291,7 @@ struct DelegationRulesPage<Header: View>: View {
     private func loadSavedRules() {
         policy = model.state.delegationPolicy ?? DelegationPolicy()
         advisors = model.state.advisors
+        enforced = model.state.allowDirectEdits != true
         saved = false
     }
 

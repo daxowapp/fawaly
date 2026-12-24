@@ -14,7 +14,13 @@ struct EngineServicesCard: View {
         .onAppear(perform: reload)
         .sheet(item: $editing) { agent in
             APIServiceEditor(agent: agent, root: model.dataDirectory, arabic: model.arabic) { saved in
+                let billedByPlan = profiles.first { $0.agent == agent }?.usesPlan
                 reload(); model.refreshEngine(); model.setup.scan()
+                // A model chosen for one way of paying is not offered by the other.
+                if let billedByPlan, profiles.first(where: { $0.agent == agent })?.usesPlan != billedByPlan {
+                    do { try model.saveWorkerModel(agent, model: nil) } catch { model.report(error) }
+                }
+                Task { await model.checkTeamHealth() }
                 feedback = saved
                     ? model.text("اتحفظ \(agent.label) وظهر في حساباتك. تقدر تعيّنه من إعداد الفريق.", "\(agent.label) is saved in Your accounts. Assign it from Team setup.")
                     : model.text("اتشال ربط \(agent.label).", "\(agent.label) connection removed.")

@@ -36,6 +36,7 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
         case "reviewed": arabic ? "اتراجعت واتقبلت" : "Reviewed and accepted"
         case "changes_requested": arabic ? "محتاجة تعديل" : "Changes requested"
         case "rejected": arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
+        case "interrupted": arabic ? "اتقطعت قبل ما تخلص" : "Interrupted"
         default: arabic ? "ما اكتملتش" : "Failed"
         }
     }
@@ -83,6 +84,23 @@ struct TeamJobLog: Sendable {
             }
             guard result == SQLITE_DONE else { throw failure }
             return (records, unreadable)
+        }
+    }
+
+    /// Closes jobs whose process ended without saying so, such as after a restart. A
+    /// running worker holds the engine lock, so a free lock means none is left.
+    func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
+        // A job is logged moments before its worker takes the lock.
+        let settled = now.addingTimeInterval(-60)
+        guard let lost = try? recent(limit: nil).filter({ $0.status == "running" && $0.started < settled }), !lost.isEmpty,
+              let lock = try? configuration.lockJob() else { return }
+        defer { close(lock) }
+        for var job in lost {
+            job.status = "interrupted"
+            job.finished = now
+            job.result = "The worker ended before it reported back. Review any partial workspace changes."
+            job.reviewRequired = true
+            try? save(job)
         }
     }
 

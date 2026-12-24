@@ -14,6 +14,9 @@ enum NativeModelCatalog {
             guard result.exitCode == 0 else { throw FawalyError.invalid("Kimi’s saved model list could not be read.") }
             return kimiModels(Data(result.output.utf8))
         default:
+            if let assistant = try APIAssistantStore(root: root).load(agent), assistant.usesPlan, let plan = APIAssistant.plan(agent) {
+                return Set([assistant.model, plan.model, plan.smallModel]).sorted()
+            }
             return try await APIWorker(root: root).models(agent)
         }
     }

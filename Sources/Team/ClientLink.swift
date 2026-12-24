@@ -23,7 +23,7 @@ struct ClientLink: Sendable {
         let launcher = ClientLauncher(root: root)
         let expected = ["mcp", "--client", primary.rawValue]
         var savedEntry = try await entry(primary, executable: binary)
-        if let existing = savedEntry {
+        if let existing = savedEntry, !isDeadCopy(existing, expected: expected) {
             guard [application.path, launcher.url.path].contains(existing.command) || Self.ownsApplicationExecutable(existing.command), existing.arguments == expected,
                   existing.environment.isEmpty else {
                 throw FawalyError.invalid("A different Fawaly team connection already exists. Open your agent’s MCP settings to review it before reconnecting.")
@@ -51,11 +51,36 @@ struct ClientLink: Sendable {
             try await CodexSettingsWriter.setTeamTimeout(executable: binary, home: home, directory: root, environment: environment)
         }
         try await checkEngine(primary)
+        // The team works without this. The health check reports it if it is missing.
+        if primary == .claude { try? ClaudeHook(root: root, home: home).install() }
+    }
+
+    enum State: Equatable, Sendable { case connected, missing, connectedElsewhere, unreadable }
+
+    /// What the primary's own settings say about this team. Changes nothing.
+    func state(_ primary: EngineAgent) async -> State {
+        guard let binary = primary.executable(root: root) else { return .missing }
+        do {
+            try Paths.ensurePrivateDirectory(root)
+            guard let entry = try await entry(primary, executable: binary) else { return .missing }
+            let expected = ["mcp", "--client", primary.rawValue]
+            if entry.command == ClientLauncher(root: root).url.path, entry.arguments == expected { return .connected }
+            // `connect` migrates this app's own earlier registrations and refuses any other.
+            let ours = entry.command == application.path || Self.ownsApplicationExecutable(entry.command) || isDeadCopy(entry, expected: expected)
+            return ours ? .missing : .connectedElsewhere
+        } catch { return .unreadable }
+    }
+
+    /// A registration this app wrote earlier, whose program has since been deleted.
+    /// It can never start, so replacing it takes nothing away from the user.
+    private func isDeadCopy(_ entry: Entry, expected: [String]) -> Bool {
+        entry.command.hasPrefix("/") && ["fawaly-team", "Fawaly Rebuilt", application.lastPathComponent].contains(URL(fileURLWithPath: entry.command).lastPathComponent)
+            && entry.arguments == expected && entry.environment.isEmpty && !FileManager.default.fileExists(atPath: entry.command)
     }
 
     func checkEngine(_ primary: EngineAgent) async throws {
         let requests: [[String: Any]] = [
-            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.7.1"]]],
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.8.0"]]],
             ["jsonrpc": "2.0", "method": "notifications/initialized"],
             ["jsonrpc": "2.0", "id": 2, "method": "tools/list"]
         ]

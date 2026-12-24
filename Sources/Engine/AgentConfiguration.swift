@@ -79,7 +79,11 @@ struct EngineConfiguration: Sendable {
     }
 
     func isReady(_ agent: EngineAgent) -> Bool {
-        if !agent.isNative { return (try? APIAssistantStore(root: root).load(agent)).map { $0.enabled && ($0.local || APIAssistantKeychain.contains($0)) } ?? false }
+        if !agent.isNative {
+            guard let assistant = try? APIAssistantStore(root: root).load(agent), assistant.enabled else { return false }
+            if assistant.usesPlan && EngineAgent.claude.executable(root: root) == nil { return false }
+            return assistant.local || APIAssistantKeychain.usable(assistant)
+        }
         guard !requiresNativeSignIn(agent) else { return false }
         guard agent.executable(root: root) != nil else { return false }
         switch agent {
@@ -96,6 +100,20 @@ struct EngineConfiguration: Sendable {
         default: return false
         }
     }
+
+    /// The official CLI that carries this assistant's work. Nil means the app calls
+    /// the service itself.
+    func runner(_ agent: EngineAgent) -> EngineAgent? {
+        agent.isNative ? agent : usesPlan(agent) ? .claude : nil
+    }
+
+    func billingLabel(_ agent: EngineAgent) -> String { usesPlan(agent) ? "subscription" : agent.billingLabel }
+
+    private func usesPlan(_ agent: EngineAgent) -> Bool {
+        !agent.isNative && (try? APIAssistantStore(root: root).load(agent))?.usesPlan == true
+    }
+
+    func approvedWorkspaces() throws -> [String] { try readWorkspaces().sorted() }
 
     func approvedWorkspace(_ path: String) throws -> URL {
         let directory = try canonicalWorkspace(path)

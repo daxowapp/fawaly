@@ -81,13 +81,13 @@ struct RuntimeInstaller: Sendable {
             let archive = try await download(asset.browser_download_url, session: session, size: asset.size,
                                              checksum: String(digest.dropFirst(7)), destination: staging.appendingPathComponent("runtime.tar.gz"))
             let listing = try await run("/usr/bin/tar", ["-tzf", archive.path], at: staging)
-            guard listing.output.split(whereSeparator: \.isNewline).map(String.init) == [name] else {
+            guard let entry = Self.executableEntry(name, listing: listing.output) else {
                 throw FawalyError.invalid("The service archive has an unexpected layout.")
             }
-            let verbose = try await run("/usr/bin/tar", ["-tvzf", archive.path], at: staging)
+            let verbose = try await run("/usr/bin/tar", ["-tvzf", archive.path, entry], at: staging)
             guard verbose.output.hasPrefix("-") else { throw FawalyError.invalid("The service archive contains an unsupported entry.") }
-            _ = try await run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path], at: staging)
-            candidate = staging.appendingPathComponent(name)
+            _ = try await run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path, entry], at: staging)
+            candidate = staging.appendingPathComponent(entry).standardizedFileURL
         } else {
             let base = "https://downloads.claude.ai/claude-code-releases"
             let versionData = try await Self.metadata(URL(string: base + "/stable")!, session: session, limit: 128)
@@ -119,6 +119,31 @@ struct RuntimeInstaller: Sendable {
         return target
     }
 
+    /// Whether this app's own copy is intact. A copy the user installed is theirs.
+    func works(_ agent: EngineAgent) async -> Bool {
+        let runtimes = root.appendingPathComponent("runtimes", isDirectory: true)
+        let managed = runtimes.appendingPathComponent(agent.rawValue)
+        guard FileManager.default.fileExists(atPath: managed.path) else { return agent.executable(root: root) != nil }
+        return (try? await verifyExecutable(managed, agent: agent, directory: runtimes)) != nil
+    }
+
+    /// Installs, replacing this app's own copy if it no longer passes verification.
+    /// The old copy is never run, and comes back only if no new one could be fetched.
+    func repair(_ agent: EngineAgent) async throws -> URL {
+        let managed = root.appendingPathComponent("runtimes/" + agent.rawValue)
+        guard FileManager.default.fileExists(atPath: managed.path), await !works(agent) else { return try await install(agent) }
+        let aside = root.appendingPathComponent("runtimes/.replaced-" + UUID().uuidString)
+        try FileManager.default.moveItem(at: managed, to: aside)
+        do {
+            let fresh = try await install(agent)
+            try? FileManager.default.removeItem(at: aside)
+            return fresh
+        } catch {
+            try? FileManager.default.moveItem(at: aside, to: managed)
+            throw error
+        }
+    }
+
     func verifyExecutable(_ file: URL, agent: EngineAgent, directory: URL) async throws {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true,
@@ -148,6 +173,14 @@ struct RuntimeInstaller: Sendable {
         }
         try FileManager.default.moveItem(at: file, to: destination)
         return destination
+    }
+
+    /// The one file to take out of a release archive. Publishers may add a folder or a
+    /// license next to it. Nothing else is extracted, and the signature is checked after.
+    static func executableEntry(_ name: String, listing: String) -> String? {
+        let matches = listing.split(whereSeparator: \.isNewline).map(String.init).filter { $0.split(separator: "/").last.map(String.init) == name && !$0.hasSuffix("/") }
+        guard matches.count == 1, let entry = matches.first, !entry.hasPrefix("/"), !entry.hasPrefix("-"), !entry.split(separator: "/").contains("..") else { return nil }
+        return entry
     }
 
     static func sha256(_ file: URL) throws -> String {

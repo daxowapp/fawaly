@@ -16,18 +16,24 @@ final class SetupCoordinator: ObservableObject {
         var signOut: @Sendable (EngineAgent) async throws -> Void
         var integrate: @Sendable (EngineAgent) async throws -> Void = { _ in }
         var apiReady: @Sendable (EngineAgent) -> Bool = { _ in false }
+        /// Whether an installed service is intact.
+        var works: @Sendable (EngineAgent) async -> Bool = { _ in true }
+        /// The official CLI an assistant's work runs on, if any.
+        var runner: @Sendable (EngineAgent) -> EngineAgent? = { $0.isNative ? $0 : nil }
 
         static func live(root: URL) -> Self {
             let service = NativeSignIn(configuration: EngineConfiguration(root: root))
             return Self(executable: { $0.executable(root: root) },
-                        install: { try await RuntimeInstaller(root: root).install($0) },
+                        install: { try await RuntimeInstaller(root: root).repair($0) },
                         signIn: { try await service.signIn($0, region: $1, onURL: $2) },
                         verify: { try await service.verify($0) },
                         signOut: { try await service.signOut($0) },
                         integrate: { primary in
                             guard let executable = Bundle.main.executableURL else { throw FawalyError.invalid("The Fawaly application could not be located.") }
                             try await ClientLink(root: root, application: executable).connect(primary)
-                        }, apiReady: { EngineConfiguration(root: root).isReady($0) })
+                        }, apiReady: { EngineConfiguration(root: root).isReady($0) },
+                        works: { await RuntimeInstaller(root: root).works($0) },
+                        runner: { EngineConfiguration(root: root).runner($0) })
         }
     }
 
@@ -52,7 +58,11 @@ final class SetupCoordinator: ObservableObject {
     }
 
     var connected: [EngineAgent] { EngineAgent.allCases.filter { phases[$0] == .connected } }
-    var teamReady: Bool { team.supporters.allSatisfy { phases[$0] == .connected } && dependencies.executable(team.primary) != nil }
+    /// The team can be connected as soon as its primary is installed. One assistant
+    /// that is not ready must not keep the others from working.
+    var teamReady: Bool { dependencies.executable(team.primary) != nil }
+    var missingSupporters: [EngineAgent] { team.supporters.filter { phases[$0] != .connected } }
+    func needsInstall(_ agent: EngineAgent) -> Bool { agent.isNative && dependencies.executable(agent) == nil }
     var selectedConnected: [EngineAgent] { connected.filter { selected.contains($0) } }
 
     func scan() {
@@ -70,10 +80,13 @@ final class SetupCoordinator: ObservableObject {
         operation = Task { [weak self] in
             guard let self else { return }
             defer { finishOperation() }
-            for agent in EngineAgent.nativeAgents where selected.contains(agent) {
+            let needed = Set(selected.compactMap(dependencies.runner))
+            for agent in EngineAgent.nativeAgents where needed.contains(agent) {
                 activeAgent = agent
                 do {
-                    if dependencies.executable(agent) == nil {
+                    var usable = dependencies.executable(agent) != nil
+                    if usable { usable = await dependencies.works(agent) }
+                    if !usable {
                         phases[agent] = .preparing
                         _ = try await dependencies.install(agent)
                     }
@@ -86,11 +99,11 @@ final class SetupCoordinator: ObservableObject {
                     scanAfterCancellation()
                     return
                 } catch {
+                    // One service that cannot be prepared must not stop the others.
                     phases[agent] = .failed(error.localizedDescription)
-                    return
                 }
             }
-            step = .accounts
+            if dependencies.executable(team.primary) != nil { step = .accounts }
         }
     }
 

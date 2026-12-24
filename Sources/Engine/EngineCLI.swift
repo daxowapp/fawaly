@@ -16,14 +16,8 @@ enum EngineCLI {
         do {
             switch arguments.first {
             case "mcp":
-                // SecItem's LAContext flag does not suppress prompts for legacy
-                // file-based Mac keychains. This headless process must fail
-                // closed; approvals belong in the account editor's GUI action.
                 var previousInteraction: DarwinBoolean = true
-                guard SecKeychainGetUserInteractionAllowed(&previousInteraction) == errSecSuccess,
-                      SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
-                    throw FawalyError.invalid("Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.")
-                }
+                try preventKeychainPrompts(&previousInteraction)
                 defer { SecKeychainSetUserInteractionAllowed(previousInteraction.boolValue) }
                 let client: EngineAgent?
                 if arguments.count == 1 { client = nil }
@@ -42,6 +36,15 @@ enum EngineCLI {
                 }
                 defer { sources.forEach { $0.cancel() } }
                 try await runner.value
+            case "hook":
+                // Started by Claude Code around its own work. It must never get in the
+                // way of the user's session, so every problem ends quietly.
+                var previousInteraction: DarwinBoolean = true
+                let input = FileHandle.standardInput.readDataToEndOfFile()
+                guard arguments.count == 2, ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false,
+                      (try? preventKeychainPrompts(&previousInteraction)) != nil else { return 0 }
+                let responder = ClaudeHookResponder(bridge: EngineBridge(configuration: configuration, client: .claude))
+                if let reply = responder.respond(arguments[1], input: input) { try? writeJSON(reply) }
             case "status":
                 let result = try EngineBridge(configuration: configuration, client: nil).status()
                 try writeJSON(JSONSerialization.jsonObject(with: JSONEncoder().encode(result)))
@@ -100,6 +103,16 @@ enum EngineCLI {
         } catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             return 1
+        }
+    }
+
+    /// SecItem's LAContext flag does not suppress prompts for legacy file-based Mac
+    /// keychains. A headless process must fail closed; approvals belong in the
+    /// account editor's GUI action.
+    private static func preventKeychainPrompts(_ previous: inout DarwinBoolean) throws {
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+            throw FawalyError.invalid("Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.")
         }
     }
 
@@ -195,7 +208,7 @@ struct EngineMCP: Sendable {
             initialized = true
             result = ["protocolVersion": versions.contains(requested) ? requested : versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
-                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.7.1"],
+                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.8.0"],
                       "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Do this without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate a bounded implementation or investigation to a configured worker, with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the actual changed files yourself, run appropriate checks and repair findings, then call review with the jobId, decision, your own observed evidence and optional score. A worker report is a claim, not proof. Never claim a review you did not perform. Use changes_requested or rejected when checks fail. If a result lists gitChanges, inspect them before accepting. If gitScanIncomplete is true, inspect .git/config and .git/hooks yourself. You remain the primary and own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. Use the saved delegation timeout and ordered workers for the task kind (general, code, research, review); no implicit paid fallback. Keep working until the user's goal is complete. Text-only advice requires no workspace access; workers cannot delegate again."]
         case "ping":
             result = [:]
@@ -324,10 +337,14 @@ struct EngineMCP: Sendable {
             if name == "consult" { properties["reason"]?["enum"] = ConsultReason.allCases.map(\.rawValue) }
             if name == "review" { properties["decision"]?["enum"] = TeamReview.Decision.allCases.map(\.rawValue) }
             if name == "consult_decide" { properties["decision"]?["enum"] = ["adopted", "partly", "rejected"] }
-            return ["name": name, "description": description,
+            var spec: [String: Any] = ["name": name, "description": description,
              "inputSchema": ["type": "object", "properties": properties,
                              "required": required, "additionalProperties": false],
              "annotations": ["readOnlyHint": readOnly, "openWorldHint": openWorld]]
+            // Claude Code hides MCP tools behind a search unless a tool asks to stay
+            // visible, and a model does not use a team it cannot see.
+            if ["roster_get", "delegate", "consult", "review"].contains(name) { spec["_meta"] = ["anthropic/alwaysLoad": true] }
+            return spec
         }
         return [
             tool("status", "Read native connection status, team roles, advisor policy, and approved project access.", readOnly: true),

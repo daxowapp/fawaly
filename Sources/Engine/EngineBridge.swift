@@ -22,6 +22,14 @@ struct EngineBridge: Sendable {
         self.ready = ready ?? { configuration.isReady($0) }
     }
 
+    func isReady(_ agent: EngineAgent) -> Bool { ready(agent) }
+
+    /// Assigned workers that are connected and may take project work, busy or not.
+    func projectWorkers() throws -> [EngineAgent] {
+        let workers = try WorkshopStore(root: configuration.root).load().team?.workers ?? []
+        return try workers.filter { try ready($0) && hasCapacity($0) }
+    }
+
     struct Result: Encodable {
         let status: String
         let provider: String
@@ -49,7 +57,7 @@ struct EngineBridge: Sendable {
         let active: [String]
         let language: String
         let schema = "delegate-relay.availability.v1"
-        let version = "rebuilt-0.7.1"
+        let version = "rebuilt-0.8.0"
     }
 
     func status() throws -> Status {
@@ -58,7 +66,7 @@ struct EngineBridge: Sendable {
             let configured = agent.isNative ? nil : try APIAssistantStore(root: configuration.root).load(agent)
             let available = ready(agent)
             let status = available ? (try hasCapacity(agent) ? (configuration.isWorking(agent) ? "busy" : "available") : "local_limit_reached") : configured?.enabled == false ? "paused" : "authentication_required"
-            return (agent.providerID, Status.Availability(provider: agent.providerID, status: status, workerModel: state.workerModels?[agent.rawValue] ?? configured?.model, billing: agent.billingLabel))
+            return (agent.providerID, Status.Availability(provider: agent.providerID, status: status, workerModel: state.workerModels?[agent.rawValue] ?? configured?.model, billing: configuration.billingLabel(agent)))
         })
         var advisor = state.advisors
         if let team = state.team {
@@ -99,7 +107,7 @@ struct EngineBridge: Sendable {
             }
             result = Result(status: workspace == nil ? "completed" : "needs_handoff",
                             provider: agent.providerID, model: selectedModel ?? agent.modelLabel, finalMessage: answer,
-                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : nil, jobId: job.id, billing: agent.billingLabel)
+                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : nil, jobId: job.id, billing: configuration.billingLabel(agent))
         } catch is WorkerStopped {
             job.status = workspace == nil ? "cancelled" : "needs_handoff"
             job.finished = Date()
@@ -107,7 +115,7 @@ struct EngineBridge: Sendable {
             job.reviewRequired = workspace != nil
             try log.save(job)
             return Result(status: job.status, provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
-                          finalMessage: job.result!, reviewRequired: job.reviewRequired, changedFiles: nil, jobId: job.id, billing: agent.billingLabel)
+                          finalMessage: job.result!, reviewRequired: job.reviewRequired, changedFiles: nil, jobId: job.id, billing: configuration.billingLabel(agent))
         } catch is CancellationError {
             job.status = workspace == nil ? "cancelled" : "needs_handoff"
             job.reviewRequired = workspace != nil
@@ -124,7 +132,7 @@ struct EngineBridge: Sendable {
             guard workspace != nil else { throw error }
             return Result(status: "needs_handoff", provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
                           finalMessage: error.localizedDescription + " Review the workspace for partial edits.",
-                          reviewRequired: true, changedFiles: nil, jobId: job.id, billing: agent.billingLabel)
+                          reviewRequired: true, changedFiles: nil, jobId: job.id, billing: configuration.billingLabel(agent))
         }
         job.status = result.status
         job.finished = Date()
@@ -261,7 +269,8 @@ struct EngineBridge: Sendable {
     }
 
     private func hasCapacity(_ agent: EngineAgent) throws -> Bool {
-        guard !agent.isNative, let profile = try APIAssistantStore(root: configuration.root).load(agent) else { return true }
+        // The local cap counts requests the app sends itself.
+        guard configuration.runner(agent) == nil, let profile = try APIAssistantStore(root: configuration.root).load(agent) else { return true }
         return try APIUsage(root: configuration.root).totals(agent).requests < profile.dailyRequestLimit
     }
 }

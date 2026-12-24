@@ -20,6 +20,13 @@ final class AppModel: ObservableObject {
     @Published var requestedPage: AppPage?
     @Published var confirmQuit = false
     @Published private(set) var activeComparisons = 0
+    /// Nil until the first check, or when it could not run.
+    @Published private(set) var health: [TeamIssue]?
+    @Published private(set) var repairFailures: [TeamRepair.Failure] = []
+    @Published private(set) var repairingTeam = false
+    @Published private(set) var repairStep: TeamIssue?
+    @Published private(set) var pulse = TeamPulse()
+    private var repair: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private let monitoringStarted = Date()
     private var notified = Set<UUID>()
@@ -72,7 +79,7 @@ final class AppModel: ObservableObject {
             providers[Self.connected] = Provider(name: endpoint.url.host ?? "HTTPS", models: [endpoint.model], billing: .metered)
         }
         for agent in nativeAgents {
-            providers[agent.providerID] = Provider(name: agent.label, models: [agent.modelLabel], billing: agent.isNative ? .subscription : .metered)
+            providers[agent.providerID] = Provider(name: agent.label, models: [agent.modelLabel], billing: engine.billingLabel(agent) == "subscription" ? .subscription : .metered)
         }
         return RosterView(advisors: state.advisors, providers: providers)
     }
@@ -125,6 +132,7 @@ final class AppModel: ObservableObject {
             lastActivityFailure = snapshot.failure
             if let failure = snapshot.failure { problem = failure }
         }
+        await refreshPulse()
         guard let logs = snapshot.logs else { return }
         for job in logs.jobs where job.finished != nil {
             guard notified.insert(job.id).inserted, let finished = job.finished,
@@ -143,6 +151,51 @@ final class AppModel: ObservableObject {
         noteUnreadable(logs.unreadable)
     }
 
+    private func refreshPulse() async {
+        guard state.team?.primary == .claude else { return }
+        let root = engine.root, jobs = teamJobs
+        let latest = await Task.detached(priority: .utility) { TeamPulse.read(root: root, jobs: jobs) }.value
+        if latest != pulse { pulse = latest }
+    }
+
+    private var teamHealth: TeamHealth? {
+        Bundle.main.executableURL.map { TeamHealth(link: ClientLink(root: engine.root, application: $0)) }
+    }
+
+    func checkTeamHealth() async {
+        guard loaded, !repairingTeam, state.team != nil, let checker = teamHealth else { return }
+        let latest = await Task.detached(priority: .utility) { try? await checker.check() }.value
+        guard !repairingTeam else { return }
+        health = latest
+    }
+
+    /// `unattended` is the repair at launch. It installs what the team runs on and
+    /// keeps an existing connection working, and never shows a prompt.
+    func repairTeam(unattended: Bool = false) {
+        guard loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, state.team != nil, let checker = teamHealth else { return }
+        busy = !unattended
+        repairingTeam = true
+        repairFailures = []
+        repair = Task { [weak self] in
+            var result: TeamRepair?
+            do {
+                result = try await checker.repair(unattended: unattended) { [weak self] issue in await self?.noteRepair(issue) }
+            } catch is CancellationError {} catch { self?.report(error) }
+            guard let self else { return }
+            repairFailures = result?.failures ?? []
+            repairStep = nil
+            repairingTeam = false
+            repair = nil
+            if !unattended { busy = false }
+            refreshEngine()
+            setup.scan()
+            if let result { health = result.issues } else { await checkTeamHealth() }
+        }
+    }
+
+    func cancelRepair() { repair?.cancel() }
+    private func noteRepair(_ issue: TeamIssue) { repairStep = issue }
+
     private func noteUnreadable(_ count: Int) {
         guard count > 0, !reportedUnreadable else { return }
         reportedUnreadable = true
@@ -153,9 +206,15 @@ final class AppModel: ObservableObject {
     func startMonitoring() {
         guard monitor == nil else { return }
         monitor = Task { [weak self] in
+            await self?.checkTeamHealth()
+            if self?.health?.contains(where: \.unattended) == true { self?.repairTeam(unattended: true) }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 guard let self else { return }
+                if self.teamJobs.contains(where: { $0.status == "running" }) {
+                    let configuration = self.engine
+                    await Task.detached(priority: .utility) { TeamJobLog(root: configuration.root).recoverInterrupted(configuration) }.value
+                }
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
                 await self.checkAccountsIfDue()
@@ -255,18 +314,21 @@ final class AppModel: ObservableObject {
             }
             refreshEngine()
             showOnboarding = false
+            Task { await checkTeamHealth() }
         } catch { report(error) }
     }
 
     func allowProject(_ directory: URL) throws {
         let approved = try engine.allowWorkspace(directory.path)
         try change { $0.projectDirectory = approved }
+        Task { await checkTeamHealth() }
     }
 
     func removeProject() throws {
         guard let directory = state.projectDirectory else { return }
         try engine.denyWorkspace(directory.path)
         try change { $0.projectDirectory = nil }
+        Task { await checkTeamHealth() }
     }
 
     func restartOnboarding() {
@@ -313,7 +375,7 @@ final class AppModel: ObservableObject {
 
     var cachedOfficialModels: [String] { OfficialModels.codex(root: engine.root) }
 
-    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings) throws {
+    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings, allowDirectEdits: Bool? = nil) throws {
         try policy.validate(team: state.team)
         guard AdvisorSettings.rounds.contains(advisors.maxRounds), AdvisorSettings.minutes.contains(advisors.timeoutMinutes) else {
             throw FawalyError.invalid("Choose valid advisor rounds and timeout.")
@@ -323,7 +385,9 @@ final class AppModel: ObservableObject {
             $0.advisors.mode = advisors.mode
             $0.advisors.maxRounds = advisors.maxRounds
             $0.advisors.timeoutMinutes = advisors.timeoutMinutes
+            if let allowDirectEdits { $0.allowDirectEdits = allowDirectEdits ? true : nil }
         }
+        Task { await checkTeamHealth() }
     }
 
     func setArabic(_ value: Bool) {

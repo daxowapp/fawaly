@@ -110,7 +110,26 @@ extension EngineConfiguration {
         guard agent.isNative else { return }
         try prepareAuthDirectory(agent)
         try JSONEncoder().encode(required).write(to: nativeAuthDirectory(agent).appendingPathComponent("fawaly-reauth-required.json"), options: .atomic)
+        noteAcceptedSignIn(agent)
     }
+
+    private func rejectionFile(_ agent: EngineAgent) -> URL { nativeAuthDirectory(agent).appendingPathComponent("fawaly-rejections.json") }
+
+    /// One rejected request can be a service hiccup or a token refreshed at the same
+    /// moment, so only a second one in a row asks the user to sign in again. A Kimi
+    /// sign-in its own CLI has already given up on cannot recover and asks at once.
+    func noteRejectedSignIn(_ agent: EngineAgent) throws {
+        guard agent.isNative else { return }
+        let revoked = agent == .kimi && !KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
+        if revoked || FileManager.default.fileExists(atPath: rejectionFile(agent).path) {
+            try requireNativeSignIn(agent, required: true)
+        } else {
+            try prepareAuthDirectory(agent)
+            try Data("1".utf8).write(to: rejectionFile(agent), options: .atomic)
+        }
+    }
+
+    func noteAcceptedSignIn(_ agent: EngineAgent) { try? FileManager.default.removeItem(at: rejectionFile(agent)) }
 
     func nativeAuthDirectory(_ agent: EngineAgent) -> URL {
         root.appendingPathComponent("official", isDirectory: true).appendingPathComponent(agent.rawValue, isDirectory: true)

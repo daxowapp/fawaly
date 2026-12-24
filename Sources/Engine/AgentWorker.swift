@@ -10,9 +10,35 @@ struct AgentWorker: Sendable {
         let environment: [String: String]
     }
 
+    /// Another provider's subscription, used through Claude Code as that provider's
+    /// own instructions describe.
+    struct PlanCredential {
+        let plan: APIAssistant.Plan
+        let key: String
+        let model: String
+
+        var environment: [String: String] {
+            ["ANTHROPIC_BASE_URL": plan.base, "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_DEFAULT_HAIKU_MODEL": plan.smallModel,
+             "ANTHROPIC_DEFAULT_SONNET_MODEL": model, "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+             "API_TIMEOUT_MS": "3000000", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"]
+        }
+
+        /// `key` is given when a connection is tested before it is saved.
+        init(_ assistant: APIAssistant, key: String? = nil) throws {
+            guard assistant.usesPlan, let plan = APIAssistant.plan(assistant.agent) else {
+                throw FawalyError.invalid("This service has no subscription plan the app can use.")
+            }
+            self.plan = plan
+            self.key = try key ?? APIAssistantKeychain.read(assistant)
+            model = assistant.model
+            guard !self.key.isEmpty else { throw FawalyError.invalid("Enter this service's key first.") }
+        }
+    }
+
     static func invocation(
         _ agent: EngineAgent, executable: URL, directory: URL, workspace: URL?,
-        codexHome: URL, token: String?, claudeHome: URL? = nil, kimiHome: URL? = nil, model: String? = nil
+        codexHome: URL, token: String?, claudeHome: URL? = nil, kimiHome: URL? = nil, model: String? = nil,
+        plan: PlanCredential? = nil
     ) throws -> Invocation {
         var environment = [
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
@@ -45,9 +71,8 @@ struct AgentWorker: Sendable {
                          "--output-format", "stream-json", "--prompt", "Read brief.txt in the current directory and complete that assignment for the primary agent."]
             if let workspace { arguments += ["--add-dir", workspace.path] }
         case .claude:
-            guard token != nil || claudeHome != nil else {
-                throw FawalyError.invalid("Open Fawaly Services and connect Claude Code.")
-            }
+            if let plan { environment.merge(plan.environment) { _, new in new } }
+            else if token == nil && claudeHome == nil { throw FawalyError.invalid("Open Fawaly Services and connect Claude Code.") }
             if let token { environment["CLAUDE_CODE_OAUTH_TOKEN"] = token }
             environment["CLAUDE_CONFIG_DIR"] = (claudeHome ?? directory.appendingPathComponent("claude-config")).path
             arguments = ["--print", "--safe-mode", "--setting-sources", "", "--strict-mcp-config",
@@ -65,7 +90,7 @@ struct AgentWorker: Sendable {
         return Invocation(program: executable, arguments: arguments, environment: environment)
     }
 
-    func run(_ agent: EngineAgent, prompt: String, workspace: URL? = nil, timeout: Int = 120, managedSnapshot: Bool = false) async throws -> String {
+    func run(_ agent: EngineAgent, prompt: String, workspace: URL? = nil, timeout: Int = 120, managedSnapshot: Bool = false, planTest: (assistant: APIAssistant, key: String)? = nil) async throws -> String {
         guard !prompt.isEmpty, prompt.utf8.count <= 120 * 1_024 else { throw FawalyError.invalid("The worker brief must be 1 byte to 120 KB.") }
         guard ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false else {
             throw FawalyError.invalid("Nested Fawaly delegation is disabled.")
@@ -79,22 +104,28 @@ struct AgentWorker: Sendable {
         let workerLocks = try configuration.lockWorker(agent, workspace: authorizedWorkspace)
         defer { workerLocks.forEach { close($0) } }
         let prompt = ProjectSkillsContext.enrich(prompt, workspace: authorizedWorkspace)
+        var plan: PlanCredential?
         if !agent.isNative {
-            guard let assistant = try APIAssistantStore(root: configuration.root).load(agent), assistant.enabled else { throw FawalyError.invalid("Connect this assistant in Fawaly first.") }
+            guard let assistant = try planTest?.assistant ?? APIAssistantStore(root: configuration.root).load(agent), assistant.enabled else { throw FawalyError.invalid("Connect this assistant in Fawaly first.") }
             let preference = WorkerContext.modelPreference
             let selectedModel = preference?.agent == agent ? preference?.model : try WorkshopStore(root: configuration.root).load().workerModels?[agent.rawValue]
             var selected = assistant
-            if let selectedModel { selected.model = selectedModel }
-            return try await APIWorker(root: configuration.root).run(selected, prompt: prompt, workspace: authorizedWorkspace, timeout: timeout)
+            if let selectedModel, planTest == nil { selected.model = selectedModel }
+            guard selected.usesPlan else {
+                return try await APIWorker(root: configuration.root).run(selected, prompt: prompt, workspace: authorizedWorkspace, timeout: timeout)
+            }
+            plan = try PlanCredential(selected, key: planTest?.key)
         }
-        guard let executable = agent.executable(root: configuration.root) else { throw FawalyError.invalid(agent.label + " CLI is not installed.") }
+        let runner = plan == nil ? agent : EngineAgent.claude
+        guard let executable = runner.executable(root: configuration.root) else { throw FawalyError.invalid(runner.label + " CLI is not installed.") }
         if agent == .codex {
             try configuration.prepareCodexHome()
             guard configuration.isReady(.codex) else {
                 throw FawalyError.invalid("Open Fawaly Services and connect Codex.")
             }
         }
-        let claudeHome = configuration.hasNativeSignIn(.claude) ? configuration.nativeAuthDirectory(.claude) : nil
+        // A plan carries its own key and must never see the user's Claude sign-in.
+        let claudeHome = plan == nil && configuration.hasNativeSignIn(.claude) ? configuration.nativeAuthDirectory(.claude) : nil
         let token = agent == .claude && claudeHome == nil ? try EngineKeychain.claudeToken() : nil
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fawaly-worker-" + UUID().uuidString, isDirectory: true).resolvingSymlinksInPath()
@@ -103,10 +134,11 @@ struct AgentWorker: Sendable {
         let kimiHome = agent == .kimi ? configuration.nativeAuthDirectory(.kimi) : nil
         if let kimiHome { try KimiWorker.prepare(directory: directory, authentication: kimiHome, workspace: authorizedWorkspace) }
         let requestedModel: String?
-        if let preference = WorkerContext.modelPreference, preference.agent == agent { requestedModel = preference.model }
+        if let plan { requestedModel = plan.model }
+        else if let preference = WorkerContext.modelPreference, preference.agent == agent { requestedModel = preference.model }
         else { requestedModel = try WorkshopStore(root: configuration.root).load().workerModels?[agent.rawValue] }
-        let invocation = try Self.invocation(agent, executable: executable, directory: directory,
-                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, token: token, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel)
+        let invocation = try Self.invocation(runner, executable: executable, directory: directory,
+                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, token: token, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel, plan: plan)
         let profile = directory.appendingPathComponent("worker.sb")
         let comparisonMetadata = managedSnapshot ? authorizedWorkspace.map { [$0.deletingLastPathComponent().appendingPathComponent("baseline.git")] } ?? [] : []
         try Self.sandboxProfile(invocation: invocation, directory: directory, workspace: authorizedWorkspace,
@@ -118,10 +150,14 @@ struct AgentWorker: Sendable {
                                                   environment: invocation.environment, directory: directory,
                                                   workingDirectory: directory, prompt: workerPrompt, timeout: timeout, stopFile: WorkerContext.stopFile) }
         catch let error as WorkerAuthenticationError {
-            try? configuration.requireNativeSignIn(agent, required: true)
+            if plan != nil {
+                throw FawalyError.invalid(agent.label + " rejected this plan's key. Open Fawaly, check that the key belongs to your subscription, then save it again.")
+            }
+            try? configuration.noteRejectedSignIn(agent)
             throw FawalyError.invalid(error.localizedDescription)
         }
-        return try Self.answer(agent, directory: directory, output: output)
+        if plan == nil { configuration.noteAcceptedSignIn(agent) }
+        return try Self.answer(runner, directory: directory, output: output)
     }
 
     static func sandboxProfile(invocation: Invocation, directory: URL, workspace: URL?, codexHome: URL?, authKeychain: URL? = nil, protectGitMetadata: Bool = true, readOnly: [URL] = []) -> String {

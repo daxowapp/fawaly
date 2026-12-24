@@ -129,6 +129,8 @@ struct WorkshopState: Codable, Equatable {
     var preferences: WorkshopPreferences?
     var workerModels: [String: String]?
     var delegationPolicy: DelegationPolicy?
+    /// Lets Claude Code edit approved projects without delegating first. Nil means no.
+    var allowDirectEdits: Bool?
 }
 
 struct WorkshopStore {

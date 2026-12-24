@@ -101,11 +101,7 @@ enum WorkerProcess {
                 throw FawalyError.invalid("The worker sandbox could not start. The request was stopped.")
             }
             let response = (try? WorkerFiles.read(outputFD, limit: outputLimit)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-            let authenticationDetail = detail + response
-            let event = (try? JSONSerialization.jsonObject(with: Data(response.utf8))) as? [String: Any]
-            if event?["api_error_status"] as? Int == 401 || ["not logged in", "invalid api key", "failed to authenticate", "authentication failed", "401 unauthorized"].contains(where: { authenticationDetail.localizedCaseInsensitiveContains($0) }) {
-                throw WorkerAuthenticationError()
-            }
+            if reportsRejectedSignIn(output: response, diagnostics: detail) { throw WorkerAuthenticationError() }
             throw FawalyError.invalid("The worker exited before returning a result. Check its isolated sign-in and CLI version.")
         }
         // Recheck both streams after reaping: a fast, successful child can finish
@@ -114,6 +110,27 @@ enum WorkerProcess {
             throw FawalyError.invalid("The worker exceeded its output limit.")
         }
         return try WorkerFiles.read(outputFD, limit: outputLimit)
+    }
+
+    private static func namesRejectedSignIn(_ text: String) -> Bool {
+        ["not logged in", "invalid api key", "failed to authenticate", "authentication failed", "401 unauthorized"]
+            .contains { text.localizedCaseInsensitiveContains($0) }
+    }
+
+    /// A JSON stream also carries the task, files the worker read and its answers, and
+    /// any of those can mention a rejected key without the worker's own sign-in being
+    /// at fault. Only what the CLI itself reports as a failure counts.
+    static func reportsRejectedSignIn(output: String, diagnostics: String) -> Bool {
+        if namesRejectedSignIn(diagnostics) { return true }
+        return output.split(separator: "\n").contains { line in
+            guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+                return namesRejectedSignIn(String(line))
+            }
+            if event["api_error_status"] as? Int == 401 { return true }
+            guard event["is_error"] as? Bool == true || ["error", "turn.failed"].contains(event["type"] as? String ?? "") else { return false }
+            let details: [Any?] = [event["message"], event["result"], event["error"], (event["error"] as? [String: Any])?["message"]]
+            return details.contains { ($0 as? String).map(namesRejectedSignIn) == true }
+        }
     }
 
     private static var launchError: FawalyError { .invalid("Fawaly could not start the worker process.") }

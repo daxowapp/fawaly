@@ -35,6 +35,7 @@ struct APIServiceEditor: View {
     @State private var model = ""
     @State private var key = ""
     @State private var format = APIAssistant.Format.openAI
+    @State private var byPlan = false
     @State private var limitText = "100"
     @State private var roundsText = "12"
     @State private var replyText = String(APIAssistant.defaultOutputTokens)
@@ -54,13 +55,18 @@ struct APIServiceEditor: View {
     }
     private var localSettingsOnly: Bool {
         guard let saved else { return false }
-        return key.isEmpty && URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) == saved.endpoint && model.trimmingCharacters(in: .whitespacesAndNewlines) == saved.model && format == saved.format
+        return key.isEmpty && URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) == saved.endpoint && model.trimmingCharacters(in: .whitespacesAndNewlines) == saved.model && format == saved.format && byPlan == saved.usesPlan
     }
     private func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
+    private var planNote: String {
+        agent == .zai
+            ? text("الشغل بيتحسب على GLM Coding Plan، وبيتنفّذ من خلال Claude Code لأنه من الأدوات اللي الاشتراك بيدعمها. هات المفتاح من صفحة اشتراكك.", "Work counts against your GLM Coding Plan and runs through Claude Code, a tool the plan supports. Use the key from your plan page.")
+            : text("الشغل بيتحسب على اشتراك MiniMax، وبيتنفّذ من خلال Claude Code. استخدم مفتاح الاشتراك، مش مفتاح API العادي.", "Work counts against your MiniMax plan and runs through Claude Code. Use the plan key, not a pay-as-you-go API key.")
+    }
     private var keyPlaceholder: String {
         if hasSavedKey { return text("مفتاح جديد اختياري؛ المحفوظ يفضل في Keychain", "Optional replacement key; saved key stays in Keychain") }
-        if agent == .minimax { return text("مفتاح اشتراك MiniMax أو خدمة API", "MiniMax subscription or API key") }
-        if [.zai, .deepseek, .openrouter].contains(agent) { return text("مفتاح خدمة API", "API key") }
+        if byPlan { return text("مفتاح الاشتراك", "Subscription key") }
+        if [.zai, .minimax, .deepseek, .openrouter].contains(agent) { return text("مفتاح خدمة API", "API key") }
         return text("مفتاح الخدمة؛ اختياري للسيرفر المحلي", "Service key; optional for a local server")
     }
     var body: some View {
@@ -68,10 +74,12 @@ struct APIServiceEditor: View {
           ScrollView {
            VStack(alignment: .leading, spacing: 14) {
             Text(agent.label).font(.title2.weight(.semibold))
-            if agent == .zai {
-                Text(text("GLM Coding Plan له مفتاح من Personal Coding Plan ← Plan Overview، واستخدامه الرسمي محصور في أدوات مدعومة مثل Claude Code وZCode. الربط المباشر هنا لخدمة API برصيد مستقل؛ الفواعلي مش ضمن قائمة أدوات الاشتراك المدعومة حاليًا.", "GLM Coding Plan keys are under Personal Coding Plan → Plan Overview and are limited to supported tools such as Claude Code and ZCode. This direct connection is for a separately billed API account; Fawaly is not currently listed as a supported subscription tool.")).font(.caption).foregroundStyle(.secondary)
-            } else if agent == .minimax {
-                Text(text("لاستخدام اشتراك MiniMax، هات مفتاح M Plan / Coding Plan من صفحة الخطة. مفتاح الاشتراك منفصل عن مفتاح API العادي؛ الفواعلي ما بيحوّلش بينهم تلقائيًا.", "For your MiniMax subscription, use the M Plan / Coding Plan key from your plan page. It is separate from a pay-as-you-go API key; Fawaly never switches between them automatically.")).font(.caption).foregroundStyle(.secondary)
+            if APIAssistant.plan(agent) != nil {
+                Picker(text("الحساب والدفع", "How you pay"), selection: $byPlan) {
+                    Text(text("اشتراكي", "My subscription")).tag(true)
+                    Text(text("الدفع حسب الاستخدام", "Pay per use")).tag(false)
+                }.pickerStyle(.segmented)
+                Text(byPlan ? planNote : text("بيتحسب من رصيد حساب API المستقل، مش من اشتراكك.", "Charged to your separate API balance, not to your subscription.")).font(.caption).foregroundStyle(.secondary)
             }
             ServiceAccessLinks(agent: agent, arabic: arabic, endpoint: URL(string: endpoint))
             if agent == .openrouter {
@@ -79,7 +87,9 @@ struct APIServiceEditor: View {
                 Text(text("اربط من المتصفح أو أدخل مفتاحك. الطلبات تُحسب من رصيد OpenRouter، وليس اشتراكات المواقع الأخرى. القائمة تعرض موديلات نصية تدعم أدوات الفواعلي، ومفيش اختيار تلقائي لموديل بديل.", "Connect in your browser or enter a key. Requests use your OpenRouter credits, not other website subscriptions. The list shows text models supporting Fawaly's tools. No alternative model is selected automatically.")).font(.caption).foregroundStyle(.secondary)
                 if let signInFeedback { Text(signInFeedback).font(.caption) }
             }
-            TextField(text("رابط الطلب الكامل", "Full request endpoint"), text: $endpoint).textFieldStyle(.roundedBorder).environment(\.layoutDirection, .leftToRight)
+            if !byPlan {
+                TextField(text("رابط الطلب الكامل", "Full request endpoint"), text: $endpoint).textFieldStyle(.roundedBorder).environment(\.layoutDirection, .leftToRight)
+            }
             if [.openAIAPI, .anthropicAPI].contains(agent) {
                 Picker(text("صيغة الخدمة", "API format"), selection: $format) {
                     Text("OpenAI-compatible").tag(APIAssistant.Format.openAI)
@@ -136,7 +146,8 @@ struct APIServiceEditor: View {
         .onAppear {
             do {
                 saved = try APIAssistantStore(root: root).load(agent)
-                let profile = saved ?? .preset(agent)
+                let profile = saved ?? .suggested(agent)
+                byPlan = profile.usesPlan
                 endpoint = profile.endpoint.absoluteString; model = profile.model; format = profile.format
                 limitText = String(profile.dailyRequestLimit); roundsText = String(profile.maxRounds); enabled = profile.enabled
                 replyText = String(profile.maxOutputTokens ?? APIAssistant.defaultOutputTokens)
@@ -146,6 +157,12 @@ struct APIServiceEditor: View {
         }
         .onDisappear { operation?.cancel() }
         .onChange(of: endpoint) { _, _ in availableModels = [] }
+        .onChange(of: byPlan) { _, plan in
+            // The saved choice comes back as it was; the other way starts from its defaults.
+            let base = saved ?? .preset(agent)
+            guard let profile = base.usesPlan == plan ? base : base.billed(byPlan: plan) else { return }
+            endpoint = profile.endpoint.absoluteString; model = profile.model; format = profile.format
+        }
         .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
     }
     private func profile(modelOverride: String? = nil) throws -> APIAssistant {
@@ -155,7 +172,7 @@ struct APIServiceEditor: View {
         }
         guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw FawalyError.invalid("Enter a service URL.") }
         let profile = APIAssistant(agent: agent, endpoint: url, model: modelOverride ?? model.trimmingCharacters(in: .whitespacesAndNewlines), format: format, enabled: enabled, dailyRequestLimit: limit, maxRounds: rounds,
-                                   maxOutputTokens: reply == APIAssistant.defaultOutputTokens ? nil : reply)
+                                   maxOutputTokens: reply == APIAssistant.defaultOutputTokens ? nil : reply, subscription: byPlan ? true : nil)
         try profile.validate(); return profile
     }
     private func integer(_ input: String) -> Int? {
@@ -198,23 +215,33 @@ struct APIServiceEditor: View {
             defer { working = false; operation = nil }
             do {
                 let profile = try profile()
+                let old = try APIAssistantStore(root: root).load(agent)
+                let supplied = key
+                let credential = supplied.isEmpty ? try APIAssistantKeychain.carried(from: old, to: profile, allowInteraction: true) : supplied
+                guard !credential.contains(where: \.isNewline), credential.utf8.count <= 16384 else { throw FawalyError.invalid("Enter a valid service key.") }
+                // A plan runs as a worker, which cannot start while the lease is held.
+                if profile.usesPlan { try await testPlan(profile, credential) }
                 let lease = try WorkActivityLease(root: root)
                 defer { withExtendedLifetime(lease) {} }
-                let supplied = key
-                let credential = supplied.isEmpty ? try APIAssistantKeychain.read(profile, allowInteraction: true) : supplied
-                guard !credential.contains(where: \.isNewline), credential.utf8.count <= 16384 else { throw FawalyError.invalid("Enter a valid service key.") }
-                var worker = APIWorker(root: root)
-                worker.credential = { _ in credential }
-                _ = try await worker.run(profile, prompt: "Reply briefly: Fawaly connection ready.", workspace: nil, timeout: 45)
+                if !profile.usesPlan {
+                    var worker = APIWorker(root: root)
+                    worker.credential = { _ in credential }
+                    _ = try await worker.run(profile, prompt: Self.testPrompt, workspace: nil, timeout: 45)
+                }
                 try Task.checkCancellation()
-                if !supplied.isEmpty { try APIAssistantKeychain.save(supplied, for: profile) }
-                let old = try APIAssistantStore(root: root).load(agent)
+                if !credential.isEmpty, !supplied.isEmpty || !APIAssistantKeychain.contains(profile) { try APIAssistantKeychain.save(credential, for: profile) }
                 try APIAssistantStore(root: root).save(profile)
                 if let old, old.keyAccount != profile.keyAccount { try APIAssistantKeychain.remove(old) }
                 key = ""; changed(true); dismiss()
             } catch is CancellationError { issue = text("اتوقف الاختبار. الإعدادات الجديدة ما اتحفظتش.", "Test stopped. New settings were not saved.") }
             catch { issue = error.localizedDescription }
         }
+    }
+    private static let testPrompt = "Reply briefly: Fawaly connection ready."
+    private func testPlan(_ profile: APIAssistant, _ credential: String) async throws {
+        guard !credential.isEmpty else { throw FawalyError.invalid(text("اكتب مفتاح الاشتراك الأول.", "Enter your subscription key first.")) }
+        if EngineAgent.claude.executable(root: root) == nil { _ = try await RuntimeInstaller(root: root).repair(.claude) }
+        _ = try await AgentWorker(configuration: EngineConfiguration(root: root)).run(agent, prompt: Self.testPrompt, timeout: 90, planTest: (profile, credential))
     }
     private func remove() {
         do {
