@@ -17,20 +17,70 @@ struct RunningWorkerControls: View {
     }
 }
 
-struct RunningTeamPanel: View {
+/// Who on the team is working, resting or ready, in the order work reaches them.
+struct TeamCrewCard: View {
     @EnvironmentObject private var model: AppModel
+
     var body: some View {
-        let running = model.teamJobs.filter { $0.status == "running" }
-        if !running.isEmpty {
+        let crew = model.crew
+        if !crew.isEmpty {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(model.text("شغالين دلوقتي", "Working now")).font(.headline)
-                    ForEach(running) { job in
-                        Text(job.worker.label + " · " + job.title).font(.callout).lineLimit(2)
-                        RunningWorkerControls(job: job)
+                    HStack {
+                        Text(model.text("الفواعليه دلوقتي", "Your workers now")).font(.headline)
+                        Spacer()
+                        Text(summary(crew)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(crew) { member in
+                        if member.id != crew.first?.id { Divider() }
+                        CrewRow(member: member)
                     }
                 }
             }
+        }
+    }
+
+    private func summary(_ crew: [CrewMember]) -> String {
+        let working = crew.filter { if case .working = $0.doing { true } else { false } }.count
+        guard working > 0 else { return model.text("بالترتيب اللي اخترته", "In the order you chose") }
+        return working == 1 ? model.text("واحد شغّال", "1 working") : model.text("\(working) شغالين مع بعض", "\(working) working at the same time")
+    }
+}
+
+private struct CrewRow: View {
+    @EnvironmentObject private var model: AppModel
+    let member: CrewMember
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(member.place.map(String.init) ?? "✦").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.secondary).frame(width: 16)
+                Text(member.agent.label).font(.callout.weight(.semibold))
+                if member.place == nil { Text(model.text("مستشار التصميم", "Design advisor")).font(.caption).foregroundStyle(.secondary) }
+                Spacer(minLength: 8)
+                Text(member.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(color)
+                    .padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.15), in: Capsule())
+            }
+            Group {
+                Text(member.text(arabic: model.arabic)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(isWorking ? .primary : .secondary)
+                if case .working(let job) = member.doing {
+                    if let note = job.note(arabic: model.arabic) { Text(note).font(.caption).foregroundStyle(.secondary) }
+                    RunningWorkerControls(job: job).id(job.id)
+                }
+            }.padding(.leading, 24)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var isWorking: Bool { if case .working = member.doing { true } else { false } }
+
+    private var color: Color {
+        switch member.doing {
+        case .working: .blue
+        case .ready: .green
+        case .resting, .waitingTurn: Workshop.warning
+        case .needsUser: .red
         }
     }
 }

@@ -27,7 +27,7 @@ enum LedgerFilter: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum LedgerStatus: String, Equatable, Sendable {
-    case queued, running, needsReview, completed, accepted, changesRequested, rejected, failed, cancelled
+    case queued, running, needsReview, completed, accepted, changesRequested, rejected, failed, cancelled, handedOver
 
     init(jobStatus: String) {
         switch jobStatus {
@@ -38,6 +38,7 @@ enum LedgerStatus: String, Equatable, Sendable {
         case "rejected": self = .rejected
         case "completed": self = .completed
         case "cancelled": self = .cancelled
+        case "handed_over": self = .handedOver
         default: self = .failed
         }
     }
@@ -53,6 +54,7 @@ enum LedgerStatus: String, Equatable, Sendable {
         case .rejected: arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
         case .failed: arabic ? "فاشلة" : "Failed"
         case .cancelled: arabic ? "اتلغت" : "Cancelled"
+        case .handedOver: arabic ? "اتنقلت لعامل تاني" : "Handed to another worker"
         }
     }
 }
@@ -144,7 +146,7 @@ enum LedgerEntry: Identifiable, Equatable, Sendable {
     /// Finished team jobs the primary has not reviewed yet; the UI shows an
     /// explicit no-review note instead of pretending a review exists.
     var showsMissingReviewNotice: Bool {
-        isTeamJob && finished != nil && reviews.isEmpty
+        isTeamJob && finished != nil && reviews.isEmpty && status != .handedOver
     }
 
     var searchableText: String {
@@ -310,6 +312,7 @@ private struct LedgerEntryRow: View {
                 }
                 if let worker = entry.workerLabel {
                     Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)
+                    if case .job(let job) = entry, let note = job.note(arabic: model.arabic) { Text(note).font(.caption.weight(.medium)) }
                 }
                 if let result = entry.resultText, !result.isEmpty {
                     resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
@@ -349,7 +352,7 @@ private struct LedgerEntryRow: View {
         case .needsReview, .changesRequested: .orange
         case .completed, .accepted: .green
         case .rejected, .failed: .red
-        case .queued, .cancelled: .secondary
+        case .queued, .cancelled, .handedOver: .secondary
         }
     }
 
@@ -375,7 +378,7 @@ private struct LedgerEntryRow: View {
 
     @ViewBuilder private var reviewSection: some View {
         if entry.reviews.isEmpty {
-            if entry.finished != nil {
+            if entry.showsMissingReviewNotice {
                 Label(model.text("لسه مفيش مراجعة أساسي مستقلة متسجلة للمهمة دي.", "No independent primary review recorded for this job yet."),
                       systemImage: "questionmark.circle")
                     .font(.callout).foregroundStyle(.secondary)

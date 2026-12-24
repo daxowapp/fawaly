@@ -7,6 +7,8 @@ struct WorkspaceInventory: Sendable {
     struct Changes: Equatable, Sendable {
         var files: [String] = []
         var total = 0
+
+        init(_ all: [String] = []) { files = Array(all.prefix(WorkspaceInventory.listed)); total = all.count }
     }
     private struct Stamp: Equatable { let size: Int64, seconds: Int, nanoseconds: Int }
 
@@ -36,10 +38,11 @@ struct WorkspaceInventory: Sendable {
         }
     }
 
-    func changes(since before: Self) -> Changes {
+    func changes(since before: Self) -> Changes { Changes(changed(since: before)) }
+
+    func changed(since before: Self) -> [String] {
         let written = files.filter { before.files[$0.key] != $0.value }.keys
         let removed = before.files.keys.filter { files[$0] == nil }
-        let all = (written + removed).sorted()
-        return Changes(files: Array(all.prefix(Self.listed)), total: all.count)
+        return (written + removed).sorted()
     }
 }

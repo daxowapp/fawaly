@@ -15,7 +15,8 @@ extension WorkshopCopy {
         "The local work log could not be opened.": "سجل الشغل المحلي ما اتفتحش.",
         // Busy
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
-        "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
+        "This project is already in use by another task. Retry when it finishes.": "فيه مهمة تانية شغّالة في المشروع ده دلوقتي. استنى لما تخلص وجرّب تاني.",
+        "This assistant is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
         "Fawaly is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
         "A comparison is still active. Wait for it to finish.": "فيه مقارنة لسه شغّالة. استنى لحد ما تخلص.",
         // Preparing the tools
@@ -94,7 +95,7 @@ extension WorkshopCopy {
         "The API worker reached its time limit. Review any partial edits.": "العامل عدّى الوقت المسموح للمهمة. راجع أي تعديلات ما كملتش.",
         "The API worker reached its round limit. Review partial edits before continuing.": "العامل خلّص عدد الجولات المسموح. راجع أي تعديلات ما كملتش قبل ما تكمّل.",
         "The worker conversation reached its size limit.": "المحادثة مع العامل وصلت أقصى حجم. قسّم المهمة لأجزاء أصغر.",
-        "The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more. No automatic retry or paid fallback was sent.": "رد الخدمة وصل حده قبل ما يخلص. راجع أي تعديلات اتعملت، وقسّم المهمة أو زوّد حد الرد من إعدادات المساعد لو الموديل بيسمح. ما اتبعتش محاولة تانية ولا طلب مدفوع بديل.",
+        "The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more.": "رد الخدمة وصل حده قبل ما يخلص. راجع أي تعديلات اتعملت، وقسّم المهمة أو زوّد حد الرد من إعدادات المساعد لو الموديل بيسمح.",
         // Starting workers
         "Open Fawaly Services and connect Kimi.": "اربط Kimi من صفحة المساعدين والاشتراكات.",
         "Open Fawaly Services and connect Claude Code.": "اربط Claude Code من صفحة المساعدين والاشتراكات.",
@@ -151,7 +152,6 @@ extension WorkshopCopy {
         ("The account reached a limit at the service, or its balance ran out.", "الحساب وصل حد عند الخدمة، أو رصيده خلص."),
         ("The service has a problem on its side. Try again later.", "فيه مشكلة عند الخدمة نفسها. جرّب بعد شوية."),
         ("Check the key, model or provider limits.", "راجع المفتاح أو الموديل أو حدود الخدمة."),
-        (" No automatic retry or paid fallback was sent.", " ما اتبعتش محاولة تانية ولا طلب مدفوع بديل."),
         (" It said: ", " وده ردها: ")
     ]
 

@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var repairingTeam = false
     @Published private(set) var repairStep: TeamIssue?
     @Published private(set) var pulse = TeamPulse()
+    @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
     @Published private(set) var placement = AppPlacement()
     /// The setup check, shown when something needs the user.
     @Published var showSetupCheck = false
@@ -153,9 +154,10 @@ final class AppModel: ObservableObject {
             lastActivityFailure = snapshot.failure
             if let failure = snapshot.failure { problem = WorkshopCopy.report(failure, arabic: arabic) }
         }
+        await refreshCooldowns()
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
-        for job in logs.jobs where job.finished != nil {
+        for job in logs.jobs where job.finished != nil && job.handedTo == nil {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
             let language = arabic
@@ -170,6 +172,24 @@ final class AppModel: ObservableObject {
             activitySignature = logs.signature
         } else { activitySignature = nil }
         noteUnreadable(logs.unreadable)
+    }
+
+    /// Everyone on the team and what each is doing now.
+    var crew: [CrewMember] {
+        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? []) } ?? []
+    }
+
+    /// Who rests now, read at every check because a rest starts and ends by itself.
+    private func refreshCooldowns() async {
+        let configuration = engine
+        let latest = await Task.detached(priority: .utility) {
+            Dictionary(uniqueKeysWithValues: EngineAgent.allCases.compactMap { agent in configuration.cooldown(agent).map { (agent, $0) } })
+        }.value
+        guard latest != cooldowns else { return }
+        let resting = { (rests: [EngineAgent: Cooldown]) in Set(rests.filter { $0.value.refused }.keys) }
+        // The team's notes say who is resting, so they are read again with it.
+        if resting(latest) != resting(cooldowns) { lastWatch = .distantPast }
+        cooldowns = latest
     }
 
     private func refreshPulse() async {
@@ -227,8 +247,7 @@ final class AppModel: ObservableObject {
     /// The problem, and what it stops when it is the design advisor's.
     func describe(_ issue: TeamIssue) -> String {
         let said = issue.text(arabic: arabic)
-        let stops: Set<TeamIssue.Problem> = [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .limitReached, .planLimit, .failing]
-        guard let agent = issue.agent, agent == state.team?.designer, stops.contains(issue.problem) else { return said }
+        guard let agent = issue.agent, agent == state.team?.designer, issue.stopsItsAgent || [.planLimit, .failing].contains(issue.problem) else { return said }
         return said + text(" ده مستشار التصميم بتاعك، فشغل الواجهة (UI/UX) مستنيه.", " It is your design advisor, so interface work (UI/UX) waits for it.")
     }
 
@@ -252,7 +271,7 @@ final class AppModel: ObservableObject {
         Task { [engine] in
             var answered: Date?
             do {
-                _ = try await engine.notingPlanLimit(agent) { try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90) }
+                _ = try await engine.notingCooldown(agent) { try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90) }
                 answered = Date()
                 assistantTests[agent] = nil
             } catch {

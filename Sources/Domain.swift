@@ -41,10 +41,13 @@ enum OfficialClient: String {
 
 enum FawalyError: LocalizedError {
     case invalid(String)
+    /// Someone else is using what this needs. The same request can work a moment later.
+    case busy(String)
 
+    var isBusy: Bool { if case .busy = self { true } else { false } }
     var errorDescription: String? {
         switch self {
-        case .invalid(let message): message
+        case .invalid(let message), .busy(let message): message
         }
     }
 }

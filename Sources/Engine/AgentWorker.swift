@@ -104,7 +104,7 @@ struct AgentWorker: Sendable {
             if managedSnapshot { try validateManagedSnapshot(directory, agent: agent); return directory }
             return try configuration.approvedWorkspace(directory.path)
         }
-        let workerLocks = try configuration.lockWorker(agent, workspace: authorizedWorkspace)
+        let workerLocks = try configuration.lockWorker(agent, workspace: WorkerContext.projectHeld ? nil : authorizedWorkspace)
         defer { workerLocks.forEach { close($0) } }
         let prompt = ProjectSkillsContext.enrich(prompt, workspace: authorizedWorkspace)
         var plan: PlanCredential?

@@ -25,16 +25,16 @@ private struct LimitFixture {
 @Test func aSpentPlanHandsItsWorkToTheNextWorker() async throws {
     let fixture = try LimitFixture(workers: [.kimi, .codex]); defer { fixture.remove() }
     let bridge = fixture.bridge(limited: [.kimi])
-    #expect(try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil).finalMessage == "codex|x")
-    #expect(try bridge.standing(.kimi, WorkshopStore(root: fixture.root).load()) == .planLimit)
-    #expect(try bridge.status().providers[EngineAgent.kimi.providerID]?.status == "plan_limit_reached")
+    #expect(try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil).finalMessage.hasPrefix("codex|x\n\nAnother worker started this task"))
+    #expect(try bridge.standing(.kimi, WorkshopStore(root: fixture.root).load()) == .resting)
+    #expect(try bridge.status().providers[EngineAgent.kimi.providerID]?.status == "resting")
     let tried = try TeamJobLog(root: fixture.root).recent().filter { $0.worker == .kimi }
     #expect(tried.count == 1 && tried.first?.failed == true, "the refused try stays visible")
     #expect(try await bridge.delegate(brief: "y", cwd: nil, provider: nil, timeout: nil).finalMessage == "codex|y")
     #expect(try TeamJobLog(root: fixture.root).recent().filter { $0.worker == .kimi }.count == 1, "it is not asked again at once")
     // Asked by name it gets a try, and one answer ends the pause.
     _ = try await fixture.bridge(limited: []).delegate(brief: "z", cwd: nil, provider: EngineAgent.kimi.providerID, timeout: nil)
-    #expect(fixture.configuration.lastPlanLimit(.kimi) == nil)
+    #expect(fixture.configuration.lastCooldown(.kimi) == nil)
 }
 
 @Test func aTeamWithNoPlanLeftSaysSoInsteadOfBlamingTheSignIn() async throws {
@@ -43,11 +43,11 @@ private struct LimitFixture {
         do {
             _ = try await fixture.bridge(limited: [.kimi]).delegate(brief: "x", cwd: nil, provider: nil, timeout: nil)
             Issue.record("a spent plan cannot finish a task")
-        } catch { #expect(error.localizedDescription.contains("sign-in is fine") && error.localizedDescription.contains("Kimi")) }
+        } catch { #expect(error.localizedDescription.contains("sign-ins are fine") && error.localizedDescription.contains("Kimi")) }
     }
     let now = Date()
-    #expect(fixture.configuration.planLimit(.kimi, now: now) != nil)
-    #expect(fixture.configuration.planLimit(.kimi, now: now.addingTimeInterval(PlanLimit.pause + 1)) == nil, "it is tried again after the pause")
+    #expect(fixture.configuration.cooldown(.kimi, now: now) != nil)
+    #expect(fixture.configuration.cooldown(.kimi, now: now.addingTimeInterval(1_801)) == nil, "it is tried again after the pause")
 }
 
 @Test func aSpentDesignAdvisorIsNotReplacedInSilence() async throws {

@@ -212,8 +212,15 @@ struct DelegationRulesPage<Header: View>: View {
                     }
                 }
                 .accessibilityLabel(model.text("مهلة تنفيذ العامل بالدقائق", "Worker timeout in minutes"))
-                Label(model.text("الأساسي يتبع أول مساعد متاح في الترتيب، ويراجع النتيجة بنفسه.", "Your primary follows the order to the first available worker and reviews the result itself."), systemImage: "checkmark.shield")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: Binding(get: { policy.oneAtATime != true }, set: { policy.oneAtATime = $0 ? nil : true })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.text("شغّل أكتر من فواعلي في نفس الوقت", "Run several workers at the same time")).font(.callout.weight(.medium))
+                        Text(policy.oneAtATime == true
+                             ? model.text("واحد بس بيشتغل في المرة، بالترتيب اللي فوق.", "One works at a time, in the order above.")
+                             : model.text("المهمة اللي تتقسم بتتوزّع على كل المتاحين مع بعض، والنتيجة بترجع مجمّعة.", "A task that divides well is spread over everyone available, and the results come back together."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
                 Toggle(isOn: $subscriptionsOnly) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.text("استخدام الاشتراكات فقط بدون تكلفة إضافية", "Use subscriptions only, at no extra cost")).font(.callout.weight(.medium))
@@ -223,7 +230,7 @@ struct DelegationRulesPage<Header: View>: View {
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.toggleStyle(.switch)
-                Text(model.text("بعد فشل التنفيذ، مفيش إعادة محاولة أو تحويل مدفوع تلقائي.", "Execution failures do not trigger an automatic retry or paid fallback."))
+                Text(model.text("لو واحد وصل حده أو فشل أو طوّل، بياخد راحة مؤقتة واللي بعده بيستلم الشغل على طول. وهو بيرجع لوحده لما الراحة تخلص.", "When a worker reaches a limit, fails or takes too long, it rests for a while and the next one takes the task over at once. It comes back by itself after the rest."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

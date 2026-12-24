@@ -177,38 +177,33 @@ struct EngineConfiguration: Sendable {
         guard fd >= 0 else { throw FawalyError.invalid("The engine access lock could not be opened.") }
         guard flock(fd, LOCK_SH | LOCK_NB) == 0 else {
             close(fd)
-            throw FawalyError.invalid("Fawaly is changing its configuration. Retry after setup finishes.")
+            throw FawalyError.busy("Fawaly is changing its configuration. Retry after setup finishes.")
         }
         return fd
     }
 
+    static let projectInUse = "This project is already in use by another task. Retry when it finishes."
+
     func lockWorker(_ agent: EngineAgent, workspace: URL?) throws -> [Int32] {
+        let own = try lockWork("agent-" + agent.rawValue, busy: .busy("This assistant is already in use. Retry when its current task finishes."))
+        do { return try [own] + (workspace.map { [try lockProject($0)] } ?? []) }
+        catch { close(own); throw error }
+    }
+
+    func lockProject(_ workspace: URL) throws -> Int32 {
+        var info = stat()
+        guard stat(workspace.path, &info) == 0 else { throw FawalyError.invalid("The project folder is unavailable.") }
+        let digest = SHA256.hash(data: Data("\(info.st_dev):\(info.st_ino)".utf8)).map { String(format: "%02x", $0) }.joined()
+        return try lockWork("project-" + digest, busy: .invalid(Self.projectInUse))
+    }
+
+    private func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
         let folder = root.appendingPathComponent("work-locks")
         try Paths.ensurePrivateDirectory(folder)
-        var names = ["agent-" + agent.rawValue]
-        if let workspace {
-            var info = stat()
-            guard stat(workspace.path, &info) == 0 else { throw FawalyError.invalid("The project folder is unavailable.") }
-            let identity = "\(info.st_dev):\(info.st_ino)"
-            let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
-            names.append("project-" + digest)
-        }
-        var descriptors: [Int32] = []
-        do {
-            for name in names {
-                let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
-                guard fd >= 0 else { throw FawalyError.invalid("The worker lock could not be opened.") }
-                guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-                    close(fd)
-                    throw FawalyError.invalid("This assistant or project is already in use. Retry when its current task finishes.")
-                }
-                descriptors.append(fd)
-            }
-            return descriptors
-        } catch {
-            descriptors.forEach { close($0) }
-            throw error
-        }
+        let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw FawalyError.invalid("The worker lock could not be opened.") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw busy }
+        return fd
     }
 
     /// Held while one assistant's settings, key or sign-in change. It waits only for

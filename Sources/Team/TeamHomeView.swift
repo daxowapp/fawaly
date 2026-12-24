@@ -24,12 +24,6 @@ struct TeamHomeView: View {
                     Button(model.text("عدّل الفريق", "Edit team")) { model.editTeam() }.disabled(model.busy)
                     Button(model.text("حدّث نشاط الفريق", "Refresh team activity")) { model.load() }.disabled(model.busy)
                 }
-                ForEach(model.teamJobs.filter { $0.status == "running" }) { job in
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text(job.worker.label + " · " + job.title).font(.callout)
-                    }
-                }
                 Divider()
                 Text(model.text("صلاحية المشروع", "Project access")).font(.headline)
                 if let project = model.state.projectDirectory {

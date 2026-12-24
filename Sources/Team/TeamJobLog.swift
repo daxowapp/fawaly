@@ -37,6 +37,12 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     var kind: String?
     /// Interface files among the changed ones. Nil when there are none.
     var interfaceFiles: [String]?
+    /// Its place in a request that was split between workers.
+    struct Part: Codable, Equatable, Sendable { let batch: UUID, number: Int, of: Int }
+    var part: Part?
+    /// Who had this task before, and who took it over when this worker could not finish it.
+    var takenFrom: EngineAgent?
+    var handedTo: EngineAgent?
     var isDesign: Bool { kind == DelegationPolicy.Kind.design.rawValue }
 
     /// Its worker should have been stopped by now, with time left to list its changes.
@@ -55,6 +61,7 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
         case "reviewed": arabic ? "اتراجعت واتقبلت" : "Reviewed and accepted"
         case "changes_requested": arabic ? "محتاجة تعديل" : "Changes requested"
         case "rejected": arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
+        case "handed_over": arabic ? "اتنقلت لـ\(handedTo?.label ?? "عامل تاني")" : "Handed to \(handedTo?.label ?? "another worker")"
         case "interrupted": arabic ? "اتقطعت قبل ما تخلص" : "Interrupted"
         default: arabic ? "ما اكتملتش" : "Failed"
         }

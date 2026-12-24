@@ -212,7 +212,7 @@ struct WorkshopWindow: View {
         VStack(alignment: .leading, spacing: 18) {
             TeamHealthCard { page = $0 }
             TeamPulseCard()
-            RunningTeamPanel()
+            TeamCrewCard()
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 homeLink(.connection, subtitle: model.state.team?.primary.label ?? model.text("اربط الأساسي", "Connect your primary"))
                 homeLink(.contractors, subtitle: model.text("حساباتك الأصلية ومساعدوك", "Your native accounts and assistants"))

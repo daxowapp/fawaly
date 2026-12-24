@@ -145,5 +145,5 @@ private struct HookFixture {
 
 @Test func teamToolsStayVisibleToClaudeCode() {
     let visible = EngineMCP.tools.filter { ($0["_meta"] as? [String: Any])?["anthropic/alwaysLoad"] as? Bool == true }.compactMap { $0["name"] as? String }
-    #expect(Set(visible) == ["roster_get", "delegate", "consult", "review"])
+    #expect(Set(visible) == ["roster_get", "delegate", "delegate_batch", "consult", "review"])
 }

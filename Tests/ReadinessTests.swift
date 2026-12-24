@@ -122,8 +122,8 @@ private func temporaryRoot() throws -> URL {
     #expect(WorkshopCopy.report(missing, arabic: true) == "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة المساعدين والاشتراكات.")
     #expect(WorkshopCopy.report(missing, arabic: false) == missing)
     #expect(WorkshopCopy.report(missing + " Review the workspace for partial edits.", arabic: true).hasSuffix("ممكن يكون فيه تعديلات ما كملتش."))
-    let refused = WorkshopCopy.report("MiniMax returned HTTP 401. The service rejected the key. Check it in Assistants & plans. It said: bad key No automatic retry or paid fallback was sent.", arabic: true)
-    #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات. وده ردها: bad key ما اتبعتش محاولة تانية ولا طلب مدفوع بديل.")
+    let refused = WorkshopCopy.report("MiniMax returned HTTP 401. The service rejected the key. Check it in Assistants & plans. It said: bad key", arabic: true)
+    #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات. وده ردها: bad key")
     #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
 }

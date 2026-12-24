@@ -121,7 +121,7 @@ struct APIWorker: Sendable {
             let (data, status) = try await transport(request)
             try Self.checkStop(stopFile)
             guard (200..<300).contains(status) else {
-                throw FawalyError.invalid("\(assistant.agent.label) returned HTTP \(status). \(Self.refusal(status, data, key: key)) No automatic retry or paid fallback was sent.")
+                throw FawalyError.invalid("\(assistant.agent.label) returned HTTP \(status). \(Self.refusal(status, data, key: key))")
             }
             guard data.count <= 2 * 1024 * 1024, let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw FawalyError.invalid("The service returned invalid JSON.") }
             if let usage = reply["usage"] as? [String: Any],
@@ -202,7 +202,7 @@ struct APIWorker: Sendable {
     }
 
     private static func outputLimit() -> FawalyError {
-        .invalid("The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more. No automatic retry or paid fallback was sent.")
+        .invalid("The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more.")
     }
     private static func execute(_ name: String, arguments: [String: Any], files: APIWorkspace) -> String {
         do {

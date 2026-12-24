@@ -32,6 +32,9 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ## What’s new in 0.8.1
 
+- **Work does not stop with one worker.** When a worker reaches a limit, fails or runs out of time, it rests for a while and the next one in your order takes the task over at once, with whatever was half done. It comes back by itself. Your billing rule still decides who may be asked, and design work still waits for your design advisor.
+- **Several workers at the same time.** Your primary agent can split a task into parts and run them on two or more workers together. Each part owns its files, a part whose worker drops out goes to the others, and the results come back as one. Turn it off in **Delegation rules** to run one at a time.
+- **See who is doing what.** Home lists your workers in order: who is working and on which part, who is resting and until when, and who took over.
 - **The app checks itself.** On first launch, and any time from **Check the system**, it goes through your copies of the app, the official tools, the connection to your primary agent, sign-ins, each assistant and your project folders. Every step says what is ready and what is missing, with a button to settle it.
 - **It tells you when something breaks.** While it runs, it watches for an ended sign-in, a key it cannot read, an assistant that went back to pay per use, a broken connection, a stuck task, an assistant that keeps failing or a new version, and offers **Fix now**.
 - **Subscriptions only, if you want.** A worker billed per use gets no task while your team also has a subscription or local worker. **Use subscriptions only** in **Delegation rules** refuses pay-per-use work altogether, and allowing it asks you first.
@@ -117,7 +120,7 @@ Services include official account/key or local setup links. OpenRouter supports 
 Subscription keys are provider-specific: MiniMax's M Plan/Coding Plan key is separate from its pay-as-you-go key ([official guide](https://platform.minimax.io/docs/m-plan/quickstart)). Z.ai's GLM Coding Plan provides a key under Personal Coding Plan → Plan Overview, but [restricts subscription use to supported tools](https://docs.z.ai/devpack/tool/others), including Claude Code and ZCode. Fawaly itself is not listed, so it runs a plan key only through the official Claude Code CLI, in a separate configuration that never touches your own Claude Code provider settings. The pay-per-use preset still uses the standard, separately billed API endpoint. The plan route has fixture coverage and has not yet been verified with a live plan. Existing saved endpoints are preserved.
 - Signed-update infrastructure and a universal Developer ID/notarization packaging script. Ad-hoc previews cannot self-update; see [distribution](Docs/Distribution.md).
 
-Official subscription balances and dollar spending caps are unavailable. There is no automatic paid retry/fallback. Compatible APIs can list their models; Anthropic-compatible services keep the explicitly configured ID. New API adapters have fixture coverage; live cloud-provider verification requires the user’s keys and is not claimed. Complete old app/widget parity is not claimed. Account availability and local job counts are not quota measurements.
+Official subscription balances and dollar spending caps are unavailable. A task moves to another worker by itself only within the user’s billing rule, so never to a pay-per-use worker while subscriptions only is on. Compatible APIs can list their models; Anthropic-compatible services keep the explicitly configured ID. New API adapters have fixture coverage; live cloud-provider verification requires the user’s keys and is not claimed. Complete old app/widget parity is not claimed. Account availability and local job counts are not quota measurements.
 
 ## Build and test
 
@@ -167,6 +170,9 @@ Private modifications do not automatically require a public repository, and the 
 
 ### إيه الجديد في 0.8.1؟
 
+- **الشغل ما بيقفش عند واحد.** لو فواعلي وصل حده أو فشل أو وقته خلص، بياخد راحة مؤقتة واللي بعده في ترتيبك بيستلم المهمة على طول ومعاها اللي اتعمل منها. وبيرجع لوحده. وقاعدة الدفع بتاعتك هي اللي بتحدد مين ينفع ياخد شغل، وشغل التصميم بيفضل مستني مستشار التصميم.
+- **أكتر من فواعلي في نفس الوقت.** الوكيل الأساسي يقدر يقسّم المهمة ويشغّل اتنين أو أكتر مع بعض. كل جزء له ملفاته، ولو واحد وقف جزءه بيروح للباقيين، والنتيجة بترجع مجمّعة. تقدر تخليهم واحد في المرة من **قواعد التفويض**.
+- **شايف مين بيعمل إيه.** الرئيسية فيها الفواعليه بالترتيب: مين شغّال وعلى أنهي جزء، ومين في راحة ولحد إمتى، ومين استلم مكانه.
 - **التطبيق بيفحص نفسه.** أول ما تفتحه، وأي وقت من **فحص جاهزية النظام**، بيراجع نسخ التطبيق والأدوات الرسمية والربط مع الوكيل الأساسي وتسجيل الدخول وكل مساعد وفولدرات مشاريعك. كل خطوة بتقول إيه الجاهز وإيه الناقص، وجنبها زرار يحلّها.
 - **وبينبّهك لو حاجة وقعت.** وهو شغّال بيراقب لو تسجيل دخول انتهى، أو مفتاح ما اتقراش، أو مساعد رجع للدفع بالاستخدام، أو الربط اتقطع، أو مهمة علّقت، أو مساعد بيفشل كذا مرة ورا بعض، أو فيه نسخة جديدة، ومعاه زرار **أصلح الآن**.
 - **الاشتراكات بس، لو عايز.** المساعد اللي بالدفع حسب الاستخدام مش بياخد شغل طول ما في الفريق اشتراك أو موديل محلي. واختيار **استخدام الاشتراكات فقط بدون تكلفة إضافية** في **قواعد التفويض** بيمنعه خالص، ولو سمحت بيه بيسألك الأول.

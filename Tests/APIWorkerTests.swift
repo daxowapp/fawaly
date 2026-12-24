@@ -70,7 +70,7 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     configured.transport = { try await fixture.send($0) }
     let worker = configured
     var state = WorkshopState()
-    state.team = TeamSettings(primary: .claude, advisor: .codex, workers: [profile.agent, .kimi])
+    state.team = TeamSettings(primary: .claude, advisor: .codex, workers: [profile.agent])
     state.allowPaidWorkers = true
     try WorkshopStore(root: root).save(state)
     let bridge = EngineBridge(configuration: .init(root: root), client: .claude, worker: { _, brief, workspace, timeout in

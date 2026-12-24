@@ -8,6 +8,9 @@ struct DelegationPolicy: Codable, Equatable, Sendable {
     var timeoutSeconds = 900
     /// Only assigned workers may appear here. An empty order uses the saved team order.
     var orders: [String: [EngineAgent]] = [:]
+    /// The user wants one worker at a time. Otherwise the primary may split work that
+    /// divides well between several. Nil in rules saved before the choice existed.
+    var oneAtATime: Bool?
 
     func validate(team: TeamSettings?) throws {
         guard (1...3600).contains(timeoutSeconds), orders.allSatisfy({ key, order in
