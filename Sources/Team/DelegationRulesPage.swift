@@ -81,7 +81,7 @@ struct DelegationRulesPage<Header: View>: View {
                     Button(model.text("تعديل الفريق", "Edit team")) { model.editTeam() }
                         .disabled(!model.loaded || model.busy)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 3), alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 4), alignment: .leading, spacing: 12) {
                     roleSummary(model.text("الوكيل الرئيسي", "Primary agent"),
                                 value: model.state.team?.primary.label ?? model.text("غير محدد", "Not assigned"),
                                 detail: model.text("يخطّط ويراجع النتيجة", "Plans and reviews the result"), icon: "person.crop.circle.badge.checkmark")
@@ -91,6 +91,9 @@ struct DelegationRulesPage<Header: View>: View {
                     roleSummary(model.text("الفواعلي", "Workers"),
                                 value: workerNames,
                                 detail: model.text("ينفّذوا المهام المفوّضة", "Carry out delegated tasks"), icon: "hammer")
+                    roleSummary(model.text("مستشار التصميم", "Design advisor"),
+                                value: model.state.team?.designer?.label ?? model.text("غير محدد", "Not assigned"),
+                                detail: model.text("يستلم كل شغل الـUI/UX", "Takes all UI/UX work"), icon: "paintbrush")
                 }
             }
         }
@@ -174,7 +177,7 @@ struct DelegationRulesPage<Header: View>: View {
                 Text(model.text("اختار لكل نوع شغل مساعد أول يشيل أغلب التنفيذ المفوّض، ورتّب باقي المساعدين بعده.", "Choose a lead for each task type to handle most delegated work, then order the other assistants."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker(model.text("نوع المهمة", "Task type"), selection: $selectedKind) {
-                    ForEach(DelegationPolicy.Kind.allCases, id: \.self) { kind in
+                    ForEach(DelegationPolicy.Kind.ordered, id: \.self) { kind in
                         Text(kindTitle(kind)).tag(kind)
                     }
                 }.pickerStyle(.segmented)
@@ -352,6 +355,7 @@ struct DelegationRulesPage<Header: View>: View {
         case .code: model.text("برمجة", "Code")
         case .research: model.text("بحث", "Research")
         case .review: model.text("مراجعة", "Review")
+        case .design: model.text("تصميم", "Design")
         }
     }
 

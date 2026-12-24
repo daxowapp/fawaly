@@ -183,14 +183,14 @@ struct TeamHealth: Sendable {
             APIAssistant.plan(agent) != nil && configuration.isReady(agent) && configuration.billingLabel(agent) == "provider_account"
                 && !configuration.waitsForPaidApproval(agent, state)
         }.map { TeamIssue(problem: .planAvailable, agent: $0) }
-        if state.allowPaidWorkers == nil, !team.workers.isEmpty, configuration.paidWorkersAllowed(state) { issues.append(TeamIssue(problem: .paidTeam)) }
+        if state.allowPaidWorkers == nil, !team.taskTakers.isEmpty, configuration.paidWorkersAllowed(state) { issues.append(TeamIssue(problem: .paidTeam)) }
         let bridge = EngineBridge(configuration: configuration, client: team.primary)
         var notes: [TeamIssue] = [], ready = false
-        for agent in team.workers {
+        for agent in team.taskTakers {
             switch try bridge.standing(agent, state) {
             case .payPerUse: notes.append(TeamIssue(problem: .paidUse, agent: agent))
             case .limitReached: notes.append(TeamIssue(problem: .limitReached, agent: agent))
-            case .ready: ready = true
+            case .ready: ready = ready || team.workers.contains(agent)
             case .notConnected: break
             }
         }

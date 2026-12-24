@@ -130,10 +130,10 @@ struct ClaudeHookResponder {
               let input = try? JSONSerialization.jsonObject(with: input) as? [String: Any] else { return nil }
         switch event {
         case "session-start": return sessionStarted(state, team, input)
-        case "prompt": return promptSubmitted(team, input)
-        case "pre-tool-use": return beforeEdit(state, input)
-        case "post-tool-use": afterEdit(input); return nil
-        case "stop": return stopped(state, input)
+        case "prompt": return promptSubmitted(state, team, input)
+        case "pre-tool-use": return beforeEdit(state, team, input)
+        case "post-tool-use": afterEdit(team, input); return nil
+        case "stop": return stopped(state, team, input)
         default: return nil
         }
     }
@@ -161,6 +161,7 @@ struct ClaudeHookResponder {
         if let advisor = team.advisor, ready.contains(advisor), state.advisors.mode == .important {
             text += " Consult \(advisor.label) on your plan before the first project delegation."
         }
+        if let designer = team.designer { text += " " + designOrder(designer) }
         if !waiting.isEmpty { text += " Not connected: \(names(waiting)). If the user expects them, tell the user to open Sudo Interns and press Fix everything." }
 
         var notice: String
@@ -169,6 +170,11 @@ struct ClaudeHookResponder {
         case (false, false): notice = "Sudo Interns is on. Claude will hand work to: \(names(workers))."
         case (true, true): notice = "الفواعلي متوصل، بس مفيش عامل جاهز، فالشغل مش هيتوزّع. افتح التطبيق واضغط «صلّح كل حاجة»."
         case (true, false): notice = "Sudo Interns is connected, but no worker is ready, so no work will be handed over. Open the app and press Fix everything."
+        }
+        if let designer = team.designer {
+            if let problem = bridge.designerProblem(arabic: state.arabic) {
+                notice += state.arabic ? " ⚠️ مستشار التصميم مش متاح: \(problem). افتح التطبيق واضغط «أصلح الآن»." : " ⚠️ Your design advisor is not available: \(problem). Open the app and press Fix now."
+            } else { notice += state.arabic ? " وشغل التصميم (UI/UX) هيروح لـ\(designer.label)." : " UI/UX work goes to \(designer.label)." }
         }
         if !limited.isEmpty { notice += state.arabic ? " وصل حد الطلبات اليومي: \(names(limited))." : " Reached its daily request limit: \(names(limited))." }
         if !paid.isEmpty { notice += state.arabic ? " مش بياخد شغل لأنه بالدفع حسب الاستخدام: \(names(paid))." : " Gets no work because it bills per use: \(names(paid))." }
@@ -181,14 +187,25 @@ struct ClaudeHookResponder {
         return ["systemMessage": notice, "hookSpecificOutput": ["hookEventName": "SessionStart", "additionalContext": text]]
     }
 
+    /// The rule for interface work, or what to do while the design advisor cannot take it.
+    private func designOrder(_ designer: EngineAgent) -> String {
+        if let problem = bridge.designerProblem(arabic: false) {
+            return "The user's design advisor for UI/UX is \(designer.label), and it cannot take work now: \(problem). If this request has a UI or UX part, tell the user so before anything else, and ask whether to wait for it or go on without it. Never do the design silently yourself."
+        }
+        return "The user's design advisor is \(designer.label), the reference for UI and UX: screens, components, colours, layout, responsive behaviour, design systems, usability and reviews of how something looks. Split every such part out and hand it over with the fawaly_team delegate tool and kind \"design\", before or while the rest is built. Do not design it yourself or give it to another worker."
+    }
+
     /// Every request restates the order, because a long conversation forgets its start.
-    private func promptSubmitted(_ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
+    private func promptSubmitted(_ state: WorkshopState, _ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
         guard let file = file(input) else { return nil }
         var session = ClaudeSession.load(file) ?? ClaudeSession()
         session.beginRequest()
         session.save(file)
-        guard let workers = try? bridge.projectWorkers(), !workers.isEmpty else { return nil }
-        let text = "Fawaly is on for this request. If it needs file changes or investigation, split it into bounded pieces and hand them to the team with the fawaly_team delegate tool (\(names(workers))) before doing any of it yourself, then review the results. Answer questions and make one-line changes directly."
+        let workers = (try? bridge.projectWorkers()) ?? []
+        let design = team.designer.map(designOrder)
+        guard !workers.isEmpty else { return design.map { ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": "Fawaly is on for this request. " + $0]] } }
+        var text = "Fawaly is on for this request. If it needs file changes or investigation, split it into bounded pieces and hand them to the team with the fawaly_team delegate tool (\(names(workers))) before doing any of it yourself, then review the results. Answer questions and make one-line changes directly."
+        if let design { text += " " + design }
         return ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": text]]
     }
 
@@ -217,10 +234,44 @@ struct ClaudeHookResponder {
         return [old, new].allSatisfy { $0.split(separator: "\n", omittingEmptySubsequences: false).count <= smallEditLines }
     }
 
-    private func beforeEdit(_ state: WorkshopState, _ input: [String: Any]) -> [String: Any]? {
+    private static func isInterface(_ input: [String: Any]) -> Bool {
+        guard let tool = input["tool_input"] as? [String: Any], let path = tool["file_path"] as? String else { return false }
+        let parts = [tool] + (tool["edits"] as? [[String: Any]] ?? [])
+        return DesignWork.isInterface(path, content: parts.flatMap { part in ["content", "old_string", "new_string"].compactMap { part[$0] as? String } }.joined(separator: "\n"))
+    }
+
+    private func designed(_ session: ClaudeSession) -> Bool {
+        (try? session.delegated(root: configuration.root))?.contains(where: \.isDesign) == true
+    }
+
+    /// Interface files wait for the design advisor. When it cannot take work, the user
+    /// decides, so nobody finds out later that the design was made without it.
+    private func holdDesign(_ state: WorkshopState, _ designer: EngineAgent, _ project: String, _ session: inout ClaudeSession, _ file: URL) -> [String: Any]? {
+        let problem = bridge.designerProblem(arabic: state.arabic)
+        let first = session.designHeld == nil && problem == nil
+        session.designHeld = first ? .refused : .asked
+        guard session.save(file) else { return nil }
+        if first {
+            return decision("deny", "This is an interface file, and the user's design advisor, \(designer.label), is the reference for UI/UX. Call the fawaly_team delegate tool with kind \"design\", cwd \"\(project)\" and a precise brief: the screen, its purpose, its states and the constraints. After it has answered you can edit here to build on or fix the result. If this is one small change the user spelled out, make the edit again and the user will be asked.")
+        }
+        if let problem {
+            return decision("ask", state.arabic
+                ? "⚠️ الفواعلي: مستشار التصميم مش متاح (\(problem))، وClaude عايز يعمل جزء التصميم بنفسه. توافق؟ أو ارفض، وافتح الفواعلي واضغط «أصلح الآن»."
+                : "⚠️ Sudo Interns: your design advisor is not available (\(problem)), and Claude wants to do the design part itself. Allow it? Or decline, open Sudo Interns and press Fix now.")
+        }
+        return decision("ask", state.arabic
+            ? "الفواعلي: Claude عايز يعدّل واجهة بنفسه من غير ما يرجع لمستشار التصميم (\(designer.label)). توافق؟"
+            : "Sudo Interns: Claude wants to change an interface itself without your design advisor (\(designer.label)). Allow it?")
+    }
+
+    private func beforeEdit(_ state: WorkshopState, _ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
         guard state.allowDirectEdits != true, let project = project(input), let file = file(input) else { return nil }
         var session = ClaudeSession.load(file) ?? ClaudeSession()
         let small = Self.isSmall(input) && session.direct < Self.smallEditsPerRequest
+        if !small, let designer = team.designer, Self.isInterface(input) {
+            if session.designHeld == .allowed { return nil }
+            if !designed(session) { return holdDesign(state, designer, project, &session, file) }
+        }
         guard !small, session.held != .allowed, (try? session.delegated(root: configuration.root).isEmpty) == true,
               let workers = try? bridge.projectWorkers(), !workers.isEmpty else { return nil }
         let repeated = session.held != .notYet
@@ -241,8 +292,12 @@ struct ClaudeHookResponder {
 
     /// Counts an edit Claude Code made itself. One that went through after the user was
     /// asked means they agreed, so they are not asked again for the same request.
-    private func afterEdit(_ input: [String: Any]) {
+    private func afterEdit(_ team: TeamSettings, _ input: [String: Any]) {
         guard project(input) != nil, let file = file(input), var session = ClaudeSession.load(file) else { return }
+        if team.designer != nil, !Self.isSmall(input), Self.isInterface(input) {
+            session.interfaceEdits = (session.interfaceEdits ?? 0) + 1
+            if session.designHeld == .asked { session.designHeld = .allowed }
+        }
         if session.held == .asked { session.held = .allowed }
         session.direct += 1
         session.directTotal += 1
@@ -251,13 +306,29 @@ struct ClaudeHookResponder {
     }
 
     /// Tells the user who did the work. A reply that changed nothing says nothing.
-    private func stopped(_ state: WorkshopState, _ input: [String: Any]) -> [String: Any]? {
-        guard let session = file(input).flatMap(ClaudeSession.load), let jobs = try? session.delegated(root: configuration.root) else { return nil }
+    private func stopped(_ state: WorkshopState, _ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
+        guard let file = file(input), var session = ClaudeSession.load(file), let jobs = try? session.delegated(root: configuration.root) else { return nil }
         let direct = session.direct
+        var missedDesign = ""
+        if let designer = team.designer, !jobs.contains(where: \.isDesign),
+           (session.interfaceEdits ?? 0) > 0 || jobs.contains(where: { $0.interfaceFiles != nil }) {
+            let problem = bridge.designerProblem(arabic: state.arabic)
+            if problem == nil, state.allowDirectEdits != true, session.designHeld != .allowed, session.designReminded != true, input["stop_hook_active"] as? Bool != true {
+                session.designReminded = true
+                // Without a record of it, this could hold the conversation again and again.
+                if session.save(file) {
+                    return ["decision": "block", "reason": "Interface files changed in this request, and the user's design advisor, \(designer.label), has not seen them. Call the fawaly_team delegate tool with kind \"design\" to review and improve that part, act on what it finds, then finish."]
+                }
+            }
+            missedDesign = state.arabic
+                ? " ⚠️ جزء التصميم ما راحش لمستشار التصميم (\(designer.label))" + (problem.map { "، لأن \($0)" } ?? "") + "."
+                : " ⚠️ The design part did not go to your design advisor (\(designer.label))" + (problem.map { ", because \($0)" } ?? "") + "."
+        }
         guard !jobs.isEmpty || direct > 0 else { return nil }
         let workers = EngineAgent.allCases.compactMap { agent -> String? in
-            let count = jobs.filter { $0.worker == agent }.count
-            return count == 0 ? nil : "\(agent.label) × \(count)"
+            let own = jobs.filter { $0.worker == agent }, design = own.filter(\.isDesign).count
+            guard !own.isEmpty else { return nil }
+            return "\(agent.label) × \(own.count)" + (design == 0 ? "" : state.arabic ? " (تصميم \(design))" : " (design \(design))")
         }.joined(separator: ", ")
         let notice: String
         if jobs.isEmpty {
@@ -267,7 +338,7 @@ struct ClaudeHookResponder {
         } else {
             notice = state.arabic ? "الفواعلي: الشغل اتوزّع على \(workers). وClaude عمل \(direct) تعديل بنفسه." : "Sudo Interns: work was handed to \(workers). Claude also made \(direct) edits itself."
         }
-        return ["systemMessage": notice]
+        return ["systemMessage": notice + missedDesign]
     }
 }
 
@@ -283,6 +354,11 @@ struct ClaudeSession: Codable {
     /// Files changed without a worker, for the latest request and in total.
     var direct = 0
     var directTotal = 0
+    /// The same for interface files, which wait for the design advisor. Nil in older records.
+    var designHeld: Held?
+    var interfaceEdits: Int?
+    /// Claude Code was already sent back once to ask the design advisor.
+    var designReminded: Bool?
 
     static func folder(root: URL) -> URL { root.appendingPathComponent("claude-sessions", isDirectory: true) }
 
@@ -318,6 +394,9 @@ struct ClaudeSession: Codable {
         seen = request
         held = .notYet
         direct = 0
+        designHeld = nil
+        interfaceEdits = nil
+        designReminded = nil
     }
 
     /// Work handed over for the latest request. Work from an earlier one still

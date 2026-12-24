@@ -1,19 +1,24 @@
 import Foundation
 
 struct DelegationPolicy: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, CaseIterable { case general, code, research, review }
+    enum Kind: String, Codable, CaseIterable { case general, code, research, review, design
+        /// The kinds with an order of workers. Design work belongs to one person.
+        static let ordered: [Kind] = [.general, .code, .research, .review]
+    }
     var timeoutSeconds = 900
     /// Only assigned workers may appear here. An empty order uses the saved team order.
     var orders: [String: [EngineAgent]] = [:]
 
     func validate(team: TeamSettings?) throws {
         guard (1...3600).contains(timeoutSeconds), orders.allSatisfy({ key, order in
-            Kind(rawValue: key) != nil && Set(order).count == order.count && order.allSatisfy { team?.workers.contains($0) == true }
+            Kind(rawValue: key).map(Kind.ordered.contains) == true && Set(order).count == order.count && order.allSatisfy { team?.workers.contains($0) == true }
         }) else { throw FawalyError.invalid("Choose a timeout from 1 to 3600 seconds and an order of assigned workers.") }
     }
 
     func workers(kind: String?, team: TeamSettings) -> [EngineAgent] {
-        following(team).orders[kind.flatMap(Kind.init)?.rawValue ?? Kind.general.rawValue] ?? team.workers
+        let kind = kind.flatMap(Kind.init) ?? .general
+        if kind == .design, let designer = team.designer { return [designer] }
+        return following(team).orders[(kind == .design ? .general : kind).rawValue] ?? team.workers
     }
 
     /// Saved orders outlive a team edit. Workers who left the team are dropped, and a

@@ -33,6 +33,11 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     /// The worker itself ended with an error. A project task then still waits for a review,
     /// so its status alone does not say so. Nil in records from before it was saved.
     var failed: Bool?
+    /// The kind of work the primary asked for. Nil in records from before it was saved.
+    var kind: String?
+    /// Interface files among the changed ones. Nil when there are none.
+    var interfaceFiles: [String]?
+    var isDesign: Bool { kind == DelegationPolicy.Kind.design.rawValue }
 
     /// Its worker should have been stopped by now, with time left to list its changes.
     func isStuck(now: Date = Date()) -> Bool {

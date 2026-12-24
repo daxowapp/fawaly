@@ -114,11 +114,11 @@ struct EngineConfiguration: Sendable {
     /// Whether workers billed per use take tasks. Until the user decides, they do only in
     /// a team that has no other kind.
     func paidWorkersAllowed(_ state: WorkshopState) -> Bool {
-        state.allowPaidWorkers ?? (state.team?.workers.allSatisfy(paid) ?? false)
+        state.allowPaidWorkers ?? (state.team?.taskTakers.allSatisfy(paid) ?? false)
     }
 
     func waitsForPaidApproval(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
-        state.team?.workers.contains(agent) == true && paid(agent) && !paidWorkersAllowed(state)
+        state.team?.taskTakers.contains(agent) == true && paid(agent) && !paidWorkersAllowed(state)
     }
 
     private func usesPlan(_ agent: EngineAgent) -> Bool {

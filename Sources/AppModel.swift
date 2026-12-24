@@ -206,7 +206,7 @@ final class AppModel: ObservableObject {
         guard let known, !showSetupCheck, !showOnboarding, let fresh = TeamIssue.fresh(in: found, known: known) else { return }
         alert = fresh
         guard state.preferences?.notifications == true else { return }
-        let message = fresh.text(arabic: arabic), language = arabic
+        let message = describe(fresh), language = arabic
         Task { await WorkshopNotifications.warn(message, arabic: language) }
     }
 
@@ -222,6 +222,14 @@ final class AppModel: ObservableObject {
         guard let latest = await Task.detached(priority: .utility, operation: { try? await checker.check() }).value, !repairingTeam, !busy else { return }
         // One that is already known was tried before.
         if idle, latest.contains(where: { $0.unattended && knownIssues?.contains($0.key) != true }) { repairTeam(unattended: true) } else { note(latest) }
+    }
+
+    /// The problem, and what it stops when it is the design advisor's.
+    func describe(_ issue: TeamIssue) -> String {
+        let said = issue.text(arabic: arabic)
+        let stops: Set<TeamIssue.Problem> = [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .limitReached, .failing]
+        guard let agent = issue.agent, agent == state.team?.designer, stops.contains(issue.problem) else { return said }
+        return said + text(" ده مستشار التصميم بتاعك، فشغل الواجهة (UI/UX) مستنيه.", " It is your design advisor, so interface work (UI/UX) waits for it.")
     }
 
     /// Settles an alert: at once when the app can, and in the setup check otherwise.

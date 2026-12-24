@@ -9,10 +9,11 @@ struct TeamHomeView: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 16) {
                 Text(model.text("فريقك", "Your team")).font(.title2.weight(.semibold))
-                HStack(alignment: .top, spacing: 24) {
-                    role(model.text("الأساسي", "Primary"), name: team.primary.label, detail: model.text("يقود الشغل وياخد القرار", "Leads the work and makes decisions"))
-                    role(model.text("المستشار", "Advisor"), name: team.advisor?.label ?? model.text("اختياري", "Optional"), detail: model.text("يراجع ويقدّم رأي مستقل", "Reviews and gives an independent opinion"))
-                    role(model.text("الفواعلي", "Workers"), name: team.workers.map(\.label).joined(separator: ", ").isEmpty ? model.text("مفيش فواعلي متعينين", "No workers assigned") : team.workers.map(\.label).joined(separator: ", "), detail: model.text("ينفّذوا المهام المفوّضة", "Handle delegated tasks"))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: 2), alignment: .leading, spacing: 18) {
+                    role(model.text("الأساسي", "Primary"), [], none: team.primary.label, detail: model.text("يقود الشغل وياخد القرار", "Leads the work and makes decisions"))
+                    role(model.text("المستشار", "Advisor"), team.advisor.map { [$0] } ?? [], none: model.text("اختياري", "Optional"), detail: model.text("يراجع ويقدّم رأي مستقل", "Reviews and gives an independent opinion"))
+                    role(model.text("الفواعلي", "Workers"), team.workers, none: model.text("مفيش فواعلي متعينين", "No workers assigned"), detail: model.text("ينفّذوا المهام المفوّضة", "Handle delegated tasks"))
+                    role(model.text("مستشار التصميم (UI/UX)", "Design advisor (UI/UX)"), team.designer.map { [$0] } ?? [], none: model.text("اختياري", "Optional"), detail: model.text("يستلم كل شغل الواجهة وتجربة الاستخدام", "Takes all interface and usability work"))
                 }
                 Text(model.text("ابدأ محادثتك في \(team.primary.label). الأساسي يخطّط ويستخدم الفريق حسب القواعد المحفوظة، ويراجع تغييرات العامل وأدلة التحقق قبل تسجيل قراره. النتائج والقرارات هتظهر في السجل.", "Start your chat in \(team.primary.label). The primary plans, uses the team according to saved rules, and independently checks worker changes and verification evidence before recording its decision. Results and decisions appear in the ledger.")).font(.callout)
                 if team.primary == .claude {
@@ -44,10 +45,20 @@ struct TeamHomeView: View {
         }
     }
 
-    private func role(_ title: String, name: String, detail: String) -> some View {
+    private func role(_ title: String, _ agents: [EngineAgent], none: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(name).font(.headline)
+            if agents.isEmpty { Text(none).font(.headline) }
+            ForEach(agents, id: \.self) { agent in
+                HStack(spacing: 8) {
+                    Text(agent.label).font(.headline)
+                    if model.health?.contains(where: { $0.agent == agent && !$0.advisory }) == true {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Workshop.warning).accessibilityLabel(model.text("محتاج إصلاح", "Needs attention"))
+                    }
+                    Spacer(minLength: 4)
+                    AssistantModelPicker(agent: agent)
+                }
+            }
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

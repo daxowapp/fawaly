@@ -38,6 +38,25 @@ struct EngineBridge: Sendable {
         return try (state.team?.workers ?? []).filter { try standing($0, state) == .ready }
     }
 
+    /// Nil when the team has no design advisor.
+    func designerStanding() throws -> (agent: EngineAgent, standing: Standing)? {
+        let state = try WorkshopStore(root: configuration.root).load()
+        return try state.team?.designer.map { ($0, try standing($0, state)) }
+    }
+
+    /// Why the design advisor cannot take work, for the user and the primary to read.
+    func designerProblem(arabic: Bool) -> String? {
+        guard let designer = try? designerStanding(), designer.standing != .ready else { return nil }
+        let name = designer.agent.label
+        switch (designer.standing, configuration.problem(designer.agent)) {
+        case (.limitReached, _): return arabic ? "\(name) وصل حد الطلبات اليومي" : "\(name) reached its daily request limit"
+        case (.payPerUse, _): return arabic ? "\(name) بيتحاسب بالاستخدام وإنت مختار الاشتراكات بس" : "\(name) bills per use, and you chose subscriptions only"
+        case (_, .keyNeeded), (_, .keyUnreadable): return arabic ? "مفتاح \(name) ناقص أو مش مقروء" : "\(name)'s key is missing or cannot be read"
+        case (_, .assistantPaused): return arabic ? "\(name) متوقف" : "\(name) is paused"
+        default: return arabic ? "\(name) مش متوصل أو دخوله انتهى" : "\(name) is not connected, or its sign-in ended"
+        }
+    }
+
     struct Result: Encodable {
         let status: String
         let provider: String
@@ -50,6 +69,8 @@ struct EngineBridge: Sendable {
         let schema = "delegate-relay.result.v1"
         var jobId = UUID()
         var billing = "subscription"
+        /// What the primary still has to do for the user's team rules, if anything.
+        var nextStep: String?
     }
 
     struct Status: Encodable {
@@ -99,12 +120,14 @@ struct EngineBridge: Sendable {
         let effectiveTimeout = timeout ?? policy.timeoutSeconds
         guard (1...3600).contains(effectiveTimeout) else { throw FawalyError.invalid("Invalid worker timeout.") }
         let agent = try select(provider, kind: kind)
+        let design = state.team?.designer == agent && kind == DelegationPolicy.Kind.design.rawValue
         let workspace = try cwd.map(configuration.approvedWorkspace)
         let log = TeamJobLog(root: configuration.root)
         let shortTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard shortTitle.map({ $0.utf8.count <= 240 && !$0.contains(where: \.isNewline) }) ?? true else { throw FawalyError.invalid("Use a short, single-line task title.") }
         var job = TeamJob(primary: client, worker: agent, title: shortTitle.flatMap { $0.isEmpty ? nil : $0 } ?? String(brief.prefix(180)))
         job.timeout = effectiveTimeout
+        job.kind = kind.flatMap(DelegationPolicy.Kind.init)?.rawValue
         let selectedModel = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         try log.save(job)
         let stopFile = configuration.stopFile(job.id)
@@ -115,18 +138,25 @@ struct EngineBridge: Sendable {
             let changes = after.changes(since: before)
             job.changedFiles = changes.files
             job.changedFileCount = changes.total
+            let interface = DesignWork.interfaceFiles(changes.files, in: workspace)
+            job.interfaceFiles = interface.isEmpty ? nil : interface
+        }
+        /// Interface work done by someone else still goes past the design advisor.
+        func nextStep() -> String? {
+            guard !design, let designer = state.team?.designer, let files = job.interfaceFiles else { return nil }
+            return "This task changed interface files (\(files.prefix(8).joined(separator: ", "))). The user's design advisor, \(designer.label), is the reference for UI/UX: delegate a design review of them with kind design before you finish, and act on what it finds."
         }
         let result: Result
         do {
             let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
                 try await WorkerContext.$stopFile.withValue(stopFile) {
-                    try await worker(agent, brief, workspace, effectiveTimeout)
+                    try await worker(agent, design ? DesignWork.brief + brief : brief, workspace, effectiveTimeout)
                 }
             }
             noteChanges()
             result = Result(status: workspace == nil ? "completed" : "needs_handoff",
                             provider: agent.providerID, model: selectedModel ?? agent.modelLabel, finalMessage: answer,
-                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent))
+                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent), nextStep: nextStep())
         } catch is WorkerStopped {
             noteChanges()
             job.status = workspace == nil ? "cancelled" : "needs_handoff"
@@ -155,7 +185,7 @@ struct EngineBridge: Sendable {
             guard workspace != nil else { throw error }
             return Result(status: "needs_handoff", provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
                           finalMessage: error.localizedDescription + " Review the workspace for partial edits.",
-                          reviewRequired: true, changedFiles: job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent))
+                          reviewRequired: true, changedFiles: job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent), nextStep: nextStep())
         }
         job.status = result.status
         job.finished = Date()
@@ -265,7 +295,18 @@ struct EngineBridge: Sendable {
             let policy = state.delegationPolicy ?? DelegationPolicy()
             // The user picked their one advisor by name, so its billing needs no second yes.
             let unpaid: (EngineAgent) -> Bool = { !consultation && configuration.waitsForPaidApproval($0, state) }
-            let allowed = consultation ? team.advisor.map { [$0] } ?? [] : policy.workers(kind: kind, team: team)
+            let designed = !consultation && kind == DelegationPolicy.Kind.design.rawValue && team.designer != nil
+            var allowed = consultation ? team.advisor.map { [$0] } ?? [] : policy.workers(kind: kind, team: team)
+            if designed, let designer = team.designer {
+                if let pinned, EngineAgent(provider: pinned) != designer {
+                    throw FawalyError.invalid("Design work goes to the user's design advisor, \(designer.label). Delegate it again without a provider.")
+                }
+                do { return try available(designer, unpaid: unpaid) } catch {
+                    throw FawalyError.invalid(error.localizedDescription + " This is the user's design advisor. Tell the user now that the design part is waiting for it. Do not design it yourself or give it to another worker unless the user agrees.")
+                }
+            }
+            // Asked for by name, the design advisor may take other work too.
+            if !consultation, let pinned, let designer = team.designer, EngineAgent(provider: pinned) == designer, !allowed.contains(designer) { allowed.append(designer) }
             let candidate: EngineAgent?
             if let pinned { candidate = EngineAgent(provider: pinned) }
             else { candidate = try allowed.first(where: { try ready($0) && !unpaid($0) && !configuration.isWorking($0) && hasCapacity($0) }) }
@@ -278,10 +319,7 @@ struct EngineBridge: Sendable {
             guard let candidate, allowed.contains(candidate) else {
                 throw FawalyError.invalid(consultation ? "Choose a connected advisor in Fawaly team setup." : "Choose a worker in Fawaly team setup before delegating.")
             }
-            guard ready(candidate) else { throw unavailable([candidate]) }
-            if unpaid(candidate) { throw Self.paidUse(candidate) }
-            guard try hasCapacity(candidate) else { throw FawalyError.invalid("This assistant reached its local daily request cap. No provider request was sent.") }
-            return candidate
+            return try available(candidate, unpaid: unpaid)
         }
         if let pinned {
             guard let agent = EngineAgent(provider: pinned) else {
@@ -294,6 +332,13 @@ struct EngineBridge: Sendable {
         guard let agent = EngineAgent.nativeAgents.first(where: { $0 != client && ready($0) }) else {
             throw FawalyError.invalid("Connect the other CLI in Fawaly Services before delegating.")
         }
+        return agent
+    }
+
+    private func available(_ agent: EngineAgent, unpaid: (EngineAgent) -> Bool) throws -> EngineAgent {
+        guard ready(agent) else { throw unavailable([agent]) }
+        if unpaid(agent) { throw Self.paidUse(agent) }
+        guard try hasCapacity(agent) else { throw FawalyError.invalid("This assistant reached its local daily request cap. No provider request was sent.") }
         return agent
     }
 

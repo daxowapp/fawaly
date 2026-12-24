@@ -28,7 +28,7 @@ private struct TeamIssueRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: issue.advisory ? "info.circle.fill" : "exclamationmark.circle.fill")
                     .foregroundStyle(issue.advisory ? Color.secondary : Workshop.warning).accessibilityHidden(true)
-                Text(issue.text(arabic: model.arabic)).fixedSize(horizontal: false, vertical: true)
+                Text(model.describe(issue)).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if issue.problem == .primarySignedOut, !setup.primarySigningIn {
                     Button(model.text("بستخدم تطبيق سطح المكتب بس", "I only use the desktop app")) { model.useDesktopPrimary() }.disabled(setup.busy)

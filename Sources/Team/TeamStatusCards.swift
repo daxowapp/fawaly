@@ -78,7 +78,7 @@ struct HealthAlertBanner: View {
         if let issue = model.alert {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Workshop.warning).accessibilityHidden(true)
-                Text(issue.text(arabic: model.arabic)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(model.describe(issue)).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button(model.text("أصلح الآن", "Fix now")) { model.settleAlert() }.buttonStyle(WorkshopPrimaryButtonStyle())
                 Button { model.alert = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(model.text("إخفاء التنبيه", "Dismiss"))
