@@ -33,6 +33,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case paidTeam
         /// A task runs past the time its worker was given.
         case taskStuck
+        /// Its latest tasks failed, one after the other.
+        case failing
         case updateAvailable
     }
     let problem: Problem
@@ -45,13 +47,13 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
     /// Worth telling, but the team works without it.
-    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck, .updateAvailable].contains(problem) }
+    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck, .failing, .updateAvailable].contains(problem) }
     /// Decides which copy of the app runs, so it comes before any setup.
     var aboutThisCopy: Bool { [.misplaced, .olderInstalled, .secondCopy].contains(problem) }
     var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
 
     /// What the user can do about it right where they read it.
-    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules, stopTask, update }
+    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules, stopTask, test, update }
     var action: Action? {
         switch problem {
         case .toolMissing, .launcherMissing, .notConnected, .delegationNotEnforced, .keyUnreadable: .repair
@@ -66,6 +68,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .paidUse: hasPlan ? .editAssistant : .rules
         case .paidTeam: .rules
         case .taskStuck: .stopTask
+        case .failing: .test
         case .updateAvailable: .update
         case .noProject: .chooseProject
         case .connectedElsewhere, .settingsUnreadable: nil
@@ -103,6 +106,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
         case .paidTeam: return text("كل الفواعلي في فريقك بيتحاسبوا بالاستخدام، فكل مهمة بتتخصم من رصيدك. وافق على ده أو اقفله من قواعد التفويض.", "Every worker on your team bills per use, so each task is charged to your balance. Allow this or turn it off in Delegation rules.")
         case .taskStuck: return text("مهمة عند \(name) عدّت وقتها ولسه شغّالة. وقّفها وراجع اللي اتعمل.", "A task given to \(name) has run past its time. Stop it and review what it did.")
+        case .failing: return text("آخر \(TeamJobLog.failuresInARow) مهام عند \(name) فشلوا ورا بعض. السبب في المهام والمراجعات. جرّب الاتصال عشان تتأكد إنه بيرد.", "The last \(TeamJobLog.failuresInARow) tasks given to \(name) failed. The reason is under Tasks & reviews. Test the connection to see whether it answers.")
         case .updateAvailable: return text("فيه نسخة أحدث من التطبيق.", "A newer version of the app is available.")
         case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
         }
@@ -136,15 +140,6 @@ struct TeamHealth: Sendable {
     func toolsNeeded(_ team: TeamSettings) -> [EngineAgent] {
         let needed = Set(([team.primary] + team.supporters).compactMap(configuration.runner))
         return EngineAgent.nativeAgents.filter(needed.contains)
-    }
-
-    private func assistantProblem(_ agent: EngineAgent) -> TeamIssue.Problem? {
-        if agent.isNative { return configuration.executable(agent) == nil || configuration.isReady(agent) ? nil : .signInNeeded }
-        guard let assistant = try? APIAssistantStore(root: root).load(agent) else { return .keyNeeded }
-        if !assistant.enabled { return .assistantPaused }
-        if assistant.local { return nil }
-        guard APIAssistantKeychain.contains(assistant) else { return .keyNeeded }
-        return APIAssistantKeychain.readableQuietly(assistant) ? nil : .keyUnreadable
     }
 
     func check() async throws -> [TeamIssue] {
@@ -182,7 +177,7 @@ struct TeamHealth: Sendable {
                 }
             }
         }
-        issues += team.supporters.compactMap { agent in assistantProblem(agent).map { TeamIssue(problem: $0, agent: agent) } }
+        issues += team.supporters.compactMap { agent in configuration.problem(agent).map { TeamIssue(problem: $0, agent: agent) } }
         // The advisor is not held back by its billing, and neither is a worker the user allowed.
         issues += team.supporters.filter { agent in
             APIAssistant.plan(agent) != nil && configuration.isReady(agent) && configuration.billingLabel(agent) == "provider_account"
@@ -204,7 +199,10 @@ struct TeamHealth: Sendable {
         }
         issues += notes
         if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
-        let stuck = Set(try TeamJobLog(root: root).recent(limit: nil).filter { $0.isStuck() }.map(\.worker))
+        let jobs = try TeamJobLog(root: root).recent(limit: nil), stuck = Set(jobs.filter { $0.isStuck() }.map(\.worker))
+        issues += team.supporters.filter { agent in
+            !issues.contains { $0.agent == agent } && TeamJobLog.keepsFailing(agent, jobs, answered: state.testedAssistants?[agent.rawValue])
+        }.map { TeamIssue(problem: .failing, agent: $0) }
         issues += EngineAgent.allCases.filter(stuck.contains).map { TeamIssue(problem: .taskStuck, agent: $0) }
         return issues
     }
@@ -242,4 +240,16 @@ struct TeamHealth: Sendable {
 
 private extension EngineConfiguration {
     func executable(_ agent: EngineAgent) -> URL? { agent.executable(root: root) }
+}
+
+extension EngineConfiguration {
+    /// What keeps an assistant from starting any task. A missing tool is reported apart.
+    func problem(_ agent: EngineAgent) -> TeamIssue.Problem? {
+        if agent.isNative { return executable(agent) == nil || isReady(agent) ? nil : .signInNeeded }
+        guard let assistant = try? APIAssistantStore(root: root).load(agent) else { return .keyNeeded }
+        if !assistant.enabled { return .assistantPaused }
+        if assistant.local { return nil }
+        guard APIAssistantKeychain.contains(assistant) else { return .keyNeeded }
+        return APIAssistantKeychain.readableQuietly(assistant) ? nil : .keyUnreadable
+    }
 }

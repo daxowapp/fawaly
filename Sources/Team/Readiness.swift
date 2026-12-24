@@ -36,7 +36,7 @@ extension TeamIssue {
         case .launcherMissing, .notConnected, .connectedElsewhere, .settingsUnreadable, .delegationNotEnforced: .connection
         case .primaryMissing, .primarySignedOut: .signIn
         case .noProject: .project
-        case .noTeam, .noWorkers, .noReadyWorker, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck: .assistants
+        case .noTeam, .noWorkers, .noReadyWorker, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck, .failing: .assistants
         }
     }
 

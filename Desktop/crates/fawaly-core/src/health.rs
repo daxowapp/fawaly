@@ -79,7 +79,8 @@ pub fn tools_needed(engine: &Engine, team: &TeamSettings) -> Vec<Agent> {
     needed
 }
 
-fn assistant_problem(engine: &Engine, agent: Agent) -> Option<Problem> {
+/// What keeps an assistant from starting any task.
+pub fn assistant_problem(engine: &Engine, agent: Agent) -> Option<Problem> {
     if engine.is_ready(agent) {
         return None;
     }

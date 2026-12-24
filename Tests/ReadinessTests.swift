@@ -136,3 +136,31 @@ private func temporaryRoot() throws -> URL {
     #expect(WorkshopCopy.time(date, arabic: false, year: false).contains("Dec"))
     #expect(!WorkshopCopy.time(date, arabic: true, year: false).contains("2025"))
 }
+
+@Test func anAssistantThatKeepsFailingIsNamed() {
+    let now = Date()
+    func job(_ minutes: Double, _ status: String, _ worker: EngineAgent = .kimi) -> TeamJob {
+        var job = TeamJob(primary: .claude, worker: worker, title: "t"); job.started = now.addingTimeInterval(-60 * minutes); job.status = status; return job
+    }
+    let failed = [job(1, "running"), job(2, "failed"), job(3, "completed", .minimax), job(4, "failed"), job(5, "failed"), job(6, "completed")]
+    #expect(TeamJobLog.keepsFailing(.kimi, failed, answered: nil, now: now))
+    #expect(!TeamJobLog.keepsFailing(.minimax, failed, answered: nil, now: now))
+    #expect(!TeamJobLog.keepsFailing(.kimi, failed, answered: now, now: now), "it answered a test since")
+    #expect(!TeamJobLog.keepsFailing(.kimi, failed, answered: nil, now: now.addingTimeInterval(2 * 86_400)), "old news")
+    #expect(!TeamJobLog.keepsFailing(.kimi, [job(1, "completed")] + failed.dropFirst(), answered: nil, now: now))
+}
+
+@Test func aWorkerThatCannotStartSaysWhatTheUserCanDo() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    var paused = APIAssistant.preset(.ollama); paused.model = "m"; paused.enabled = false
+    try APIAssistantStore(root: root).save(paused)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.ollama])
+    try WorkshopStore(root: root).save(state)
+    let bridge = EngineBridge(configuration: EngineConfiguration(root: root), client: .claude)
+    for provider in [nil, EngineAgent.ollama.providerID] {
+        do {
+            _ = try await bridge.delegate(brief: "x", cwd: nil, provider: provider, timeout: nil)
+            Issue.record("a paused worker cannot start")
+        } catch { #expect(error.localizedDescription.contains("is paused by the user.") && error.localizedDescription.contains("Check the system")) }
+    }
+}

@@ -98,6 +98,16 @@ struct TeamJobLog: Sendable {
         }
     }
 
+    static let failuresInARow = 3
+
+    /// Whether an assistant's latest tasks all failed today, with no answer from it since.
+    /// The jobs come newest first.
+    static func keepsFailing(_ agent: EngineAgent, _ jobs: [TeamJob], answered: Date?, now: Date = Date()) -> Bool {
+        let latest = jobs.lazy.filter { $0.worker == agent && $0.status != "running" }.prefix(failuresInARow)
+        guard latest.count == failuresInARow, let last = latest.first?.started, last > now.addingTimeInterval(-86_400) else { return false }
+        return latest.allSatisfy { $0.status == "failed" } && (answered ?? .distantPast) < last
+    }
+
     /// Closes jobs whose process ended without saying so, such as after a restart. A
     /// running worker holds its assistant's lock, so a free lock means it is gone.
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {

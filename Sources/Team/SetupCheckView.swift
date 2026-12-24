@@ -73,6 +73,8 @@ private struct TeamIssueRow: View {
         case .chooseProject: model.text("اختار الفولدر", "Choose folder")
         case .rules: model.text("قواعد التفويض", "Delegation rules")
         case .stopTask: model.text("وقّف المهمة", "Stop the task")
+        // The check lists each assistant with its own test.
+        case .test: model.showSetupCheck ? nil : model.text("جرّب الاتصال", "Test")
         case .update: model.text("حدّث", "Update")
         // The sign-in controls below the text have their own button.
         case .signIn, nil: nil
@@ -93,6 +95,7 @@ private struct TeamIssueRow: View {
         case .chooseProject: ProjectPicker.choose(model)
         case .rules: model.showSetupCheck = false; open(.rules)
         case .stopTask: if let agent = issue.agent { model.stopStuckTasks(agent) }
+        case .test: model.openSetupCheck()
         case .update: model.showSetupCheck = false; open(.settings); model.updates.check(arabic: model.arabic)
         case .signIn, nil: break
         }

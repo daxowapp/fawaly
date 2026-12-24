@@ -50,7 +50,19 @@ pub fn stop_on_shutdown_signals() {
 
 pub const OUTPUT_LIMIT: u64 = 1_048_576;
 const LOGIN_OUTPUT_LIMIT: usize = 131_072;
-const AUTH_MARKERS: [&str; 5] = ["not logged in", "invalid api key", "failed to authenticate", "authentication failed", "401 unauthorized"];
+const AUTH_MARKERS: [&str; 10] = [
+    "not logged in",
+    "invalid api key",
+    "failed to authenticate",
+    "authentication failed",
+    "401 unauthorized",
+    // Kimi's own words for a sign-in it can no longer use.
+    "requires login",
+    "re-login required",
+    "run /login",
+    "login_required",
+    "token refresh unauthorized",
+];
 
 fn names_rejected_sign_in(text: &str) -> bool {
     let text = text.to_lowercase();
@@ -574,6 +586,7 @@ mod tests {
         assert!(reports_rejected_sign_in(br#"{"is_error":true,"api_error_status":401,"result":"x"}"#, ""));
         assert!(reports_rejected_sign_in(br#"{"is_error":true,"result":"Invalid API key"}"#, ""));
         assert!(reports_rejected_sign_in(b"Not logged in. Run login first.", ""));
+        assert!(reports_rejected_sign_in(b"", "OAuth provider managed:kimi-code requires login before use"));
     }
 
     #[test]

@@ -246,7 +246,7 @@ final class AppModel: ObservableObject {
                 if engine.isWorking(agent) { return }
             }
             noteAnswer(agent, answered)
-            if answered == nil { refreshEngine(); await checkTeamHealth() }
+            if answered == nil || health?.contains(TeamIssue(problem: .failing, agent: agent)) == true { refreshEngine(); await checkTeamHealth() }
         }
     }
 

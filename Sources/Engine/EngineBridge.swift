@@ -273,10 +273,11 @@ struct EngineBridge: Sendable {
                 if try allowed.contains(where: { try ready($0) && !unpaid($0) && !hasCapacity($0) }) { throw FawalyError.invalid("Assigned workers reached their local daily request cap. Adjust it in Fawaly or wait for the next UTC day.") }
                 throw FawalyError.invalid(consultation ? "Your advisor is busy. Retry when its current task finishes." : "Your assigned workers are busy. Retry after a current task finishes.")
             }
+            if pinned == nil, candidate == nil, !allowed.isEmpty { throw unavailable(allowed) }
             guard let candidate, allowed.contains(candidate) else {
                 throw FawalyError.invalid(consultation ? "Choose a connected advisor in Fawaly team setup." : "Choose a worker in Fawaly team setup before delegating.")
             }
-            guard ready(candidate) else { throw FawalyError.invalid(candidate.label + " is not connected to Fawaly.") }
+            guard ready(candidate) else { throw unavailable([candidate]) }
             if unpaid(candidate) { throw Self.paidUse(candidate) }
             guard try hasCapacity(candidate) else { throw FawalyError.invalid("This assistant reached its local daily request cap. No provider request was sent.") }
             return candidate
@@ -286,13 +287,28 @@ struct EngineBridge: Sendable {
                 throw FawalyError.invalid("Choose a connected provider from the Fawaly team roster.")
             }
             guard agent != client else { throw FawalyError.invalid("Choose the other CLI as the worker to avoid recursion.") }
-            guard ready(agent) else { throw FawalyError.invalid(agent.label + " is not connected to Fawaly.") }
+            guard ready(agent) else { throw unavailable([agent]) }
             return agent
         }
         guard let agent = EngineAgent.nativeAgents.first(where: { $0 != client && ready($0) }) else {
             throw FawalyError.invalid("Connect the other CLI in Fawaly Services before delegating.")
         }
         return agent
+    }
+
+    /// Tells the primary what is wrong, so that it can tell the user instead of giving up.
+    private func unavailable(_ agents: [EngineAgent]) -> FawalyError {
+        let reasons = agents.map { agent in
+            let reason = switch configuration.problem(agent) {
+            case .signInNeeded: " needs the user to sign in again."
+            case .keyNeeded: " has no saved key."
+            case .keyUnreadable: " has a saved key, but this Mac does not let the app read it."
+            case .assistantPaused: " is paused by the user."
+            default: " is not ready, or its tool is not installed."
+            }
+            return agent.label + reason
+        }
+        return .invalid(reasons.joined(separator: " ") + " No request was sent. Tell the user to open Sudo Interns and choose Check the system, which has a button to fix this.")
     }
 
     private static func paidUse(_ agent: EngineAgent) -> FawalyError {

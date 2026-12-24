@@ -1,6 +1,7 @@
 use crate::changes::Inventory;
 use crate::confine::{self, Confinement};
 use crate::engine::Engine;
+use crate::health::{assistant_problem, Problem};
 use crate::log::{ApiUsage, ConsultLog, TeamJobLog};
 use crate::model::*;
 use crate::native::{self, WorkerOutcome};
@@ -302,11 +303,14 @@ impl Bridge {
                 }
                 return Err(Error::invalid(if consultation { "Your advisor is busy. Retry when its current task finishes." } else { "Your assigned workers are busy. Retry after a current task finishes." }));
             }
+            if pinned.is_none() && candidate.is_none() && !allowed.is_empty() {
+                return Err(self.unavailable(&allowed));
+            }
             let candidate = candidate.filter(|agent| allowed.contains(agent)).ok_or_else(|| {
                 Error::invalid(if consultation { "Choose a connected advisor in team setup." } else { "Choose a worker in team setup before delegating." })
             })?;
             if !(self.ready)(candidate) {
-                return Err(Error::invalid(format!("{} is not connected to Sudo Interns.", candidate.label())));
+                return Err(self.unavailable(&[candidate]));
             }
             if !self.has_capacity(candidate)? {
                 return Err(Error::invalid("This assistant reached its local daily request cap. No provider request was sent."));
@@ -317,6 +321,24 @@ impl Bridge {
             return Ok(candidate);
         }
         Err(Error::invalid("Set up your team in Sudo Interns before delegating."))
+    }
+
+    /// Tells the primary what is wrong, so that it can tell the user instead of giving up.
+    fn unavailable(&self, agents: &[Agent]) -> Error {
+        let reasons: Vec<String> = agents
+            .iter()
+            .map(|agent| {
+                let reason = match assistant_problem(&self.engine, *agent) {
+                    Some(Problem::SignInNeeded) if self.engine.executable(*agent).is_some() => "needs the user to sign in again.",
+                    Some(Problem::KeyNeeded) => "has no saved key.",
+                    Some(Problem::KeyUnreadable) => "has a saved key, but this computer does not let the app read it.",
+                    Some(Problem::AssistantPaused) => "is paused by the user.",
+                    _ => "is not ready, or its tool is not installed.",
+                };
+                format!("{} {reason}", agent.label())
+            })
+            .collect();
+        Error::invalid(format!("{} No request was sent. Tell the user to open Sudo Interns and choose Check the system, which has a button to fix this.", reasons.join(" ")))
     }
 
     /// Closes jobs left running by an engine that died. A job whose worker lock
