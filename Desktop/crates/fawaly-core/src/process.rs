@@ -50,7 +50,7 @@ pub fn stop_on_shutdown_signals() {
 
 pub const OUTPUT_LIMIT: u64 = 1_048_576;
 const LOGIN_OUTPUT_LIMIT: usize = 131_072;
-const AUTH_MARKERS: [&str; 10] = [
+const AUTH_MARKERS: [&str; 11] = [
     "not logged in",
     "invalid api key",
     "failed to authenticate",
@@ -62,6 +62,7 @@ const AUTH_MARKERS: [&str; 10] = [
     "run /login",
     "login_required",
     "token refresh unauthorized",
+    "llm not set",
 ];
 
 fn names_rejected_sign_in(text: &str) -> bool {

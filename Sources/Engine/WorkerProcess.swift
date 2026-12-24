@@ -118,7 +118,7 @@ enum WorkerProcess {
     private static func namesRejectedSignIn(_ text: String) -> Bool {
         ["not logged in", "invalid api key", "failed to authenticate", "authentication failed", "401 unauthorized",
          // Kimi's own words for a sign-in it can no longer use.
-         "requires login", "re-login required", "run /login", "login_required", "token refresh unauthorized"]
+         "requires login", "re-login required", "run /login", "login_required", "token refresh unauthorized", "llm not set"]
             .contains { text.localizedCaseInsensitiveContains($0) }
     }
 

@@ -169,6 +169,15 @@ struct WorkshopWindow: View {
         .sheet(isPresented: $model.showOnboarding, onDismiss: { Task { await model.offerSetupCheck() } }) { OnboardingView(setup: model.setup) }
         .sheet(isPresented: $model.showSetupCheck, onDismiss: model.postponeAdvice) { SetupCheckView(setup: model.setup) { page = $0 } }
         .sheet(isPresented: $model.showProviderSheet) { ProviderSheet() }
+        .alert(model.text("فيه نسخة جديدة من الفواعلي", "A new version of Sudo Interns is out"), isPresented: Binding(
+            get: { model.offeredUpdate != nil },
+            set: { if !$0 { model.offeredUpdate = nil } }
+        )) {
+            Button(model.text("حدّث دلوقتي", "Update now")) { model.startUpdate() }
+            Button(model.text("بعدين", "Later"), role: .cancel) { model.offeredUpdate = nil }
+        } message: {
+            Text(model.text("نسخة \(model.offeredUpdate ?? "") نزلت، وهتاخد مكان النسخة اللي عندك. إعداداتك ومفاتيحك هتفضل زي ما هي.", "Version \(model.offeredUpdate ?? "") is available and takes the place of the one you have. Your settings and keys stay."))
+        }
         .alert(model.text("الفواعلي", "Fawaly"), isPresented: Binding(
             get: { model.problem != nil },
             set: { if !$0 { model.problem = nil } }

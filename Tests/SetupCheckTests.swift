@@ -30,6 +30,22 @@ private func makeApp(_ url: URL, _ version: String, identifier: String = AppCopy
     #expect(state(installed, [personal]) == .superseded(by: personal))
 }
 
+@Test func theAppKeepsOneCopyByItself() {
+    let installed = copy("/Applications/Sudo Interns.app", "0.8.0"), newer = copy("/Users/someone/Downloads/Sudo Interns.app", "0.9.0")
+    func step(_ running: AppCopy, _ others: [AppCopy]) -> AppPlacement.Step? { AppPlacement(running: running, others: others, home: home).step }
+    #expect(step(newer, [installed]) == .replace(installed))
+    #expect(step(newer, []) == nil, "a first install is the user's to start")
+    #expect(step(copy("/Users/someone/Downloads/a.app", "0.7.0"), [installed]) == .open(installed))
+    #expect(step(installed, []) == nil)
+    let updated = copy("/Applications/Sudo Interns.app", "0.9.0")
+    #expect(step(updated, [newer]) == .remove([newer]), "the download it was installed from")
+    for folder in ["dev/Build/Products/Release", "Library/Developer/Xcode/DerivedData/x", "Builds/x.noindex"] {
+        let build = copy("/Users/someone/\(folder)/Sudo Interns.app", "1.0")
+        #expect(step(build, [installed]) == nil, "a build being tested never takes over")
+        #expect(step(updated, [copy(build.url.path, "0.1")]) == nil)
+    }
+}
+
 @Test func onlyOldCopiesTheUserCouldOpenAreOfferedForRemoval() {
     let installed = copy("/Applications/Sudo Interns.app", "0.8.1")
     let old = copy("/Users/someone/Downloads/Sudo Interns.app", "0.7.0"), named = copy("/Applications/Fawaly.app", "0.7.0")

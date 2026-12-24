@@ -34,6 +34,21 @@ struct AppPlacement: Equatable, Sendable {
     var state = State.installed
     /// Copies that are not newer than this installed one.
     var leftovers: [AppCopy] = []
+    private var isBuildProduct = false
+    /// A developer's build folders. What is in them is a product of that work, not a copy to tidy up.
+    private static let buildFolders = ["/Library/", "/Build/", "/DerivedData/", ".xcarchive/", ".noindex/"]
+
+    /// What keeps one copy on the Mac, done without asking.
+    enum Step: Equatable, Sendable { case replace(AppCopy), open(AppCopy), remove([AppCopy]) }
+    var step: Step? {
+        guard !isBuildProduct else { return nil }
+        return switch state {
+        // The first install puts an app where there was none, so the user starts that one.
+        case .movable(let older): older.map(Step.replace)
+        case .superseded(let copy): .open(copy)
+        case .installed: leftovers.isEmpty ? nil : .remove(leftovers)
+        }
+    }
 
     init() {}
 
@@ -43,11 +58,11 @@ struct AppPlacement: Equatable, Sendable {
         let others = others.filter { copy in
             copy.url != running.url && !["/.Trash/", "/AppTranslocation/"].contains(where: copy.url.path.contains) && !copy.url.path.hasPrefix("/Volumes/")
         }
+        isBuildProduct = Self.buildFolders.contains(where: running.url.path.contains)
         let newest = others.filter(installed).max { $0.isOlder(than: $1) }
         if installed(running) {
             if let newest, running.isOlder(than: newest) { state = .superseded(by: newest) }
-            // Copies in a developer's build folders are products of that work, not leftovers.
-            else { leftovers = others.filter { copy in !running.isOlder(than: copy) && !["/Library/", "/Build/", "/DerivedData/", ".xcarchive/"].contains(where: copy.url.path.contains) } }
+            else { leftovers = others.filter { copy in !running.isOlder(than: copy) && !Self.buildFolders.contains(where: copy.url.path.contains) } }
         } else if let newest, !newest.isOlder(than: running) { state = .superseded(by: newest) }
         else { state = .movable(replacing: newest) }
     }

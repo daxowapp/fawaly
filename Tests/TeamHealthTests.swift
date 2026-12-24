@@ -77,7 +77,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(WorkerProcess.reportsRejectedSignIn(output: #"{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}"#, diagnostics: ""))
     #expect(WorkerProcess.reportsRejectedSignIn(output: #"{"is_error":true,"api_error_status":401,"result":"x"}"#, diagnostics: ""))
     #expect(WorkerProcess.reportsRejectedSignIn(output: "Not logged in. Run login first.", diagnostics: ""))
-    for kimi in ["OAuth provider managed:kimi-code requires login before use", "error: Token refresh unauthorized (401)", "Your sign-in ended. Please run /login again."] {
+    for kimi in ["OAuth provider managed:kimi-code requires login before use", "error: Token refresh unauthorized (401)", "Your sign-in ended. Please run /login again.", "LLM not set, send \"/login\" to login"] {
         #expect(WorkerProcess.reportsRejectedSignIn(output: "", diagnostics: kimi))
     }
 }

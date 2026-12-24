@@ -30,6 +30,9 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     var changedFileCount: Int?
     /// The seconds the worker was given. Nil in records from before it was saved.
     var timeout: Int?
+    /// The worker itself ended with an error. A project task then still waits for a review,
+    /// so its status alone does not say so. Nil in records from before it was saved.
+    var failed: Bool?
 
     /// Its worker should have been stopped by now, with time left to list its changes.
     func isStuck(now: Date = Date()) -> Bool {
@@ -105,7 +108,7 @@ struct TeamJobLog: Sendable {
     static func keepsFailing(_ agent: EngineAgent, _ jobs: [TeamJob], answered: Date?, now: Date = Date()) -> Bool {
         let latest = jobs.lazy.filter { $0.worker == agent && $0.status != "running" }.prefix(failuresInARow)
         guard latest.count == failuresInARow, let last = latest.first?.started, last > now.addingTimeInterval(-86_400) else { return false }
-        return latest.allSatisfy { $0.status == "failed" } && (answered ?? .distantPast) < last
+        return latest.allSatisfy { $0.failed ?? ($0.status == "failed") } && (answered ?? .distantPast) < last
     }
 
     /// Closes jobs whose process ended without saying so, such as after a restart. A

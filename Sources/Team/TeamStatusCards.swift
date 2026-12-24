@@ -61,6 +61,20 @@ struct ReadinessButton: View {
 struct HealthAlertBanner: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
+        if model.movingApp {
+            HStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                Text(model.text("بنقفل النسخة القديمة ونسيب الجديدة بس…", "Closing the old copy and keeping only the new one…")).font(.callout)
+                Spacer()
+            }.padding(.horizontal, 24).padding(.vertical, 10)
+        } else if let notice = model.notice {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                Text(notice).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button { model.notice = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(model.text("إخفاء", "Dismiss"))
+            }.padding(.horizontal, 24).padding(.vertical, 10)
+        }
         if let issue = model.alert {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Workshop.warning).accessibilityHidden(true)

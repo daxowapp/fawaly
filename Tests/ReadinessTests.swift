@@ -150,6 +150,28 @@ private func temporaryRoot() throws -> URL {
     #expect(!TeamJobLog.keepsFailing(.kimi, [job(1, "completed")] + failed.dropFirst(), answered: nil, now: now))
 }
 
+/// A project task that failed waits for the primary's review like one that worked, so
+/// the worker's failure is kept beside its status.
+@Test(arguments: [false, true]) func failedProjectTasksCountAsFailures(inProject: Bool) async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let project = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-failing-project-" + UUID().uuidString)
+    try Paths.ensurePrivateDirectory(project); defer { try? FileManager.default.removeItem(at: project) }
+    let config = EngineConfiguration(root: root)
+    _ = try config.allowWorkspace(project.path)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .codex, advisor: nil, workers: [.kimi])
+    try WorkshopStore(root: root).save(state)
+    func run(_ worker: @escaping @Sendable (EngineAgent, String, URL?, Int) async throws -> String) async throws {
+        _ = try? await EngineBridge(configuration: config, client: .codex, worker: worker, ready: { _ in true })
+            .delegate(brief: "x", cwd: inProject ? project.path : nil, provider: nil, timeout: 5)
+    }
+    let log = TeamJobLog(root: root)
+    for _ in 0..<TeamJobLog.failuresInARow { try await run { _, _, _, _ in throw FawalyError.invalid("broken") } }
+    #expect(TeamJobLog.keepsFailing(.kimi, try log.recent(), answered: nil))
+    #expect(try log.recent().first?.status == (inProject ? "needs_handoff" : "failed"))
+    try await run { _, _, _, _ in "done" }
+    #expect(!TeamJobLog.keepsFailing(.kimi, try log.recent(), answered: nil))
+}
+
 @Test func aWorkerThatCannotStartSaysWhatTheUserCanDo() async throws {
     let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     var paused = APIAssistant.preset(.ollama); paused.model = "m"; paused.enabled = false

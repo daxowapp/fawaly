@@ -30,6 +30,13 @@ final class AppModel: ObservableObject {
     /// The setup check, shown when something needs the user.
     @Published var showSetupCheck = false
     @Published private(set) var movingApp = false
+    /// Something the app did by itself that the user should know about.
+    @Published var notice: String?
+    /// A newer version the user has not answered about.
+    @Published var offeredUpdate: String?
+    private var lastOffer: (version: String, date: Date)?
+    private var lastCopyCheck = Date.distantPast
+    private var unsettledCopies: AppPlacement?
     /// A problem that appeared while the app was running, until it is settled or dismissed.
     @Published var alert: TeamIssue?
     enum AssistantTest: Equatable { case running, failed(String) }
@@ -76,6 +83,7 @@ final class AppModel: ObservableObject {
         consultLog = ConsultLog(root: root)
         engine = EngineConfiguration(root: root)
         load()
+        updates.found = { [weak self] in self?.offerUpdate($0) }
         updates.canBegin = { [weak self] in
             guard let self else { return false }
             return self.loaded && !self.busy && !self.setup.busy && !self.showOnboarding && self.activeWorkCount == 0
@@ -211,7 +219,6 @@ final class AppModel: ObservableObject {
         lastWatch = now
         let idle = !teamJobs.contains { $0.status == "running" }
         if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
-        updates.look()
         guard let latest = await Task.detached(priority: .utility, operation: { try? await checker.check() }).value, !repairingTeam, !busy else { return }
         // One that is already known was tried before.
         if idle, latest.contains(where: { $0.unattended && knownIssues?.contains($0.key) != true }) { repairTeam(unattended: true) } else { note(latest) }
@@ -317,6 +324,53 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Nobody should have two copies of the app. A newer one closes and replaces the
+    /// installed one, an older one gives way to it, and what is left over goes to the
+    /// Trash. It waits while any task runs, and tries the same thing once.
+    func keepOneCopy() async {
+        #if !DEBUG
+        let now = Date()
+        guard now.timeIntervalSince(lastCopyCheck) >= 60, !movingApp, !busy, !setup.busy, !repairingTeam else { return }
+        lastCopyCheck = now
+        let place = await Task.detached(priority: .utility) { AppInstaller.placement() }.value
+        guard let step = place.step, place != unsettledCopies, !movingApp, !busy, !setup.busy,
+              (try? WorkActivityLease(root: engine.root)) != nil else { return }
+        placement = place
+        movingApp = true
+        defer { movingApp = false }
+        do {
+            switch step {
+            case .replace(let older): try await AppInstaller.open(AppInstaller.installRunningCopy(replacing: older, root: engine.root))
+            case .open(let copy): try await AppInstaller.open(copy.url)
+            case .remove(let copies):
+                try await AppInstaller.remove(copies)
+                notice = text("نقلنا النسخ القديمة من التطبيق للـTrash (\(copies.count))، وفضلت النسخة دي بس. إعداداتك ومفاتيحك زي ما هي.",
+                              "Old copies of the app went to the Trash (\(copies.count)). Only this one is left, and your settings and keys are unchanged.")
+            }
+        } catch {
+            unsettledCopies = place
+            report(error)
+        }
+        #endif
+    }
+
+    /// Asks about a newer version once a day, in the window and as a notification.
+    func offerUpdate(_ version: String) {
+        guard loaded, !showOnboarding, !showSetupCheck, !movingApp, offeredUpdate == nil,
+              lastOffer.map({ $0.version != version || Date().timeIntervalSince($0.date) >= 86_400 }) ?? true else { return }
+        lastOffer = (version, Date())
+        offeredUpdate = version
+        guard state.preferences?.notifications == true else { return }
+        let message = TeamIssue(problem: .updateAvailable).text(arabic: arabic), language = arabic
+        Task { await WorkshopNotifications.warn(message, arabic: language) }
+    }
+
+    func startUpdate() {
+        offeredUpdate = nil
+        requestedPage = .settings
+        updates.check(arabic: arabic)
+    }
+
     /// `unattended` is the repair at launch. It installs what the team runs on and
     /// keeps an existing connection working, and never shows a prompt.
     func repairTeam(unattended: Bool = false) {
@@ -354,6 +408,8 @@ final class AppModel: ObservableObject {
     func startMonitoring() {
         guard monitor == nil else { return }
         monitor = Task { [weak self] in
+            // Which copy runs comes before anything it would check or repair.
+            await self?.keepOneCopy()
             // A sign-in that ended since the last time is found now, not in the middle of work.
             await self?.checkAccountsNow()
             await self?.checkTeamHealth()
@@ -371,7 +427,10 @@ final class AppModel: ObservableObject {
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
                 await self.checkAccountsIfDue()
+                await self.keepOneCopy()
                 await self.watchTeam()
+                self.updates.look()
+                if let version = self.updates.available { self.offerUpdate(version) }
                 await self.preferencesSync.poll(state: self.state, idle: !self.busy && !self.setup.busy && !self.showOnboarding && !self.checkingAccounts && self.activeWorkCount == 0)
             }
         }

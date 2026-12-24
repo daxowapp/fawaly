@@ -147,6 +147,7 @@ struct EngineBridge: Sendable {
         } catch {
             noteChanges()
             job.status = workspace == nil ? "failed" : "needs_handoff"
+            job.failed = true
             job.finished = Date()
             job.result = error.localizedDescription
             job.reviewRequired = workspace != nil
