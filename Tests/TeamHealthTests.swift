@@ -177,3 +177,59 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(try TeamJobLog(root: root).recent().first { $0.id == result.jobId }?.changedFiles == result.changedFiles)
     #expect(WorkspaceInventory(project, limit: 1) == nil, "a huge project is unknown, not unchanged")
 }
+
+@Test func paidWorkersWaitForTheUserWhileASubscriptionIsOnTheTeam() async throws {
+    let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = WorkshopStore(root: root), assistants = APIAssistantStore(root: root)
+    try assistants.save(.preset(.minimax))
+    #expect(try assistants.load(.minimax)?.dailyRequestLimit == 5000)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.minimax, .kimi])
+    try store.save(state)
+    func bridge(_ ready: Set<EngineAgent>) -> EngineBridge {
+        EngineBridge(configuration: .init(root: root), client: .claude, worker: { _, _, _, _ in "ok" }, ready: { ready.contains($0) })
+    }
+    func provider(_ ready: Set<EngineAgent>, _ pinned: String? = nil) async throws -> String {
+        try await bridge(ready).delegate(brief: "x", cwd: nil, provider: pinned, timeout: nil).provider
+    }
+    let all: Set<EngineAgent> = [.minimax, .kimi]
+    #expect(try await provider(all) == EngineAgent.kimi.providerID, "the subscription goes first whatever the order")
+    #expect(try bridge(all).projectWorkers() == [.kimi])
+    #expect(try bridge(all).status().providers[EngineAgent.minimax.providerID]?.status == "paid_use_not_allowed")
+    await #expect(throws: FawalyError.self) { try await provider([.minimax]) }
+    await #expect(throws: FawalyError.self) { try await provider(all, EngineAgent.minimax.providerID) }
+    state.allowPaidWorkers = true; try store.save(state)
+    #expect(try await provider(all) == EngineAgent.minimax.providerID)
+    state.allowPaidWorkers = nil; try store.save(state)
+    try assistants.save(#require(APIAssistant.preset(.minimax).billed(byPlan: true)))
+    #expect(try await provider(all) == EngineAgent.minimax.providerID, "a plan is not paid per use")
+    try assistants.save(.preset(.minimax))
+    state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.minimax]); try store.save(state)
+    #expect(try await provider(all) == EngineAgent.minimax.providerID, "a team of only paid workers was the user's choice")
+}
+
+@Test func aSecondCopyOfTheAppDoesNotTakeTheTeamFromTheInstalledOne() async throws {
+    let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    // Outside the temporary folders a connection may not point to.
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-copy-test-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try Paths.ensurePrivateDirectory(folder)
+    let installed = folder.appendingPathComponent("it's installed"), copy = folder.appendingPathComponent("copy")
+    for file in [installed, copy] {
+        try Data("#!/bin/sh\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+    }
+    let launcher = ClientLauncher(root: root)
+    try launcher.prepare(application: installed)
+    let before = try String(contentsOf: launcher.url, encoding: .utf8)
+    try launcher.follow(copy)
+    #expect(throws: FawalyError.self) { try launcher.refuseSecondCopy(copy) }
+    try launcher.refuseSecondCopy(installed)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi])
+    try WorkshopStore(root: root).save(state)
+    let health = TeamHealth(link: ClientLink(root: root, application: copy), works: { _ in false }, install: { _ in Issue.record("a second copy repairs nothing") })
+    #expect(try await health.repair(unattended: false).issues == [TeamIssue(problem: .secondCopy)])
+    #expect(try String(contentsOf: launcher.url, encoding: .utf8) == before)
+    try FileManager.default.removeItem(at: installed)
+    try launcher.follow(copy)
+    #expect(try String(contentsOf: launcher.url, encoding: .utf8).contains(copy.path), "the installed app is gone, so the launcher follows")
+}

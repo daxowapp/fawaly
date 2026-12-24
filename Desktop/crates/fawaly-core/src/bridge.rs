@@ -268,7 +268,11 @@ impl Bridge {
                 return Err(Error::invalid("Open this team from its configured primary agent."));
             }
             let policy = state.delegation_policy.clone().unwrap_or_default();
-            let allowed: Vec<Agent> = if consultation { team.advisor.into_iter().collect() } else { policy.workers(kind, team) };
+            let mut allowed: Vec<Agent> = if consultation { team.advisor.into_iter().collect() } else { policy.workers(kind, team) };
+            if !consultation && !state.allow_paid_fallback {
+                // Whatever the saved order, work goes first to workers that cost nothing extra.
+                allowed.sort_by_key(|agent| self.engine.billing(*agent) == "provider_account");
+            }
             let mut skipped = None;
             let candidate = match pinned {
                 Some(value) => Agent::from_provider(value),
@@ -893,6 +897,13 @@ mod tests {
         WorkshopStore::new(&harness.engine.root).save(&state).unwrap();
         let bridge = harness.bridge(Agent::Claude, &[Agent::Kimi]);
         assert_eq!(bridge.delegate(harness.delegate("Do it")).unwrap().provider, "deepseek-official");
+    }
+
+    #[test]
+    fn a_subscription_goes_before_a_paid_worker_whatever_the_order() {
+        let harness = Harness::new(TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Deepseek, Agent::Kimi] });
+        assert_eq!(harness.bridge(Agent::Claude, &[]).delegate(harness.delegate("x")).unwrap().provider, "kimi-official");
+        assert!(harness.bridge(Agent::Claude, &[Agent::Kimi]).delegate(harness.delegate("x")).is_err(), "it never stands in unasked");
     }
 
     #[test]

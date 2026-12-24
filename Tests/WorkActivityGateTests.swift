@@ -45,7 +45,8 @@ import Darwin
     #expect(try engine.allowWorkspace(project.path).path == project.resolvingSymlinksInPath().path)
     do { _ = try engine.lockAssistant(.zai); Issue.record("Its own task must finish first") }
     catch { #expect(WorkshopCopy.problem(error, arabic: true).contains("المساعد ده شغّال")) }
-    #expect(throws: FawalyError.self) { try engine.denyWorkspace(project.path) }
+    try engine.denyWorkspace(project.path)
+    #expect(throws: FawalyError.self) { try engine.approvedWorkspace(project.path) }
     task.forEach { close($0) }
     let update = try engine.lockJob()
     #expect(throws: FawalyError.self) { try engine.lockAssistant(.zai) }

@@ -109,6 +109,14 @@ struct EngineConfiguration: Sendable {
 
     func billingLabel(_ agent: EngineAgent) -> String { usesPlan(agent) ? "subscription" : agent.billingLabel }
 
+    /// A worker billed per use stays out while the team also has workers that cost
+    /// nothing extra, until the user allows it. A team of only paid workers was a choice.
+    func waitsForPaidApproval(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
+        func paid(_ agent: EngineAgent) -> Bool { billingLabel(agent) == "provider_account" }
+        guard state.allowPaidWorkers != true, let workers = state.team?.workers, workers.contains(agent) else { return false }
+        return paid(agent) && !workers.allSatisfy(paid)
+    }
+
     private func usesPlan(_ agent: EngineAgent) -> Bool {
         !agent.isNative && (try? APIAssistantStore(root: root).load(agent))?.usesPlan == true
     }
@@ -125,23 +133,14 @@ struct EngineConfiguration: Sendable {
 
     func allowWorkspace(_ path: String) throws -> URL {
         let directory = try canonicalWorkspace(path)
-        // A new approval takes nothing from a running worker, so it does not wait for one.
-        let access = try lockWorkerAccess()
-        defer { close(access) }
-        var current = try readWorkspaces()
-        current.insert(directory.path)
-        try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
+        try changeWorkspaces { $0.insert(directory.path) }
         return directory
     }
 
     func denyWorkspace(_ path: String) throws {
         guard path.hasPrefix("/") else { throw FawalyError.invalid("Pass the absolute path of one project directory.") }
         let directory = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-        try withJobLock {
-            var current = try readWorkspaces()
-            current.remove(directory.path)
-            try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
-        }
+        try changeWorkspaces { $0.remove(directory.path) }
     }
     
     private func canonicalWorkspace(_ path: String) throws -> URL {
@@ -234,10 +233,16 @@ struct EngineConfiguration: Sendable {
         return fd
     }
 
-    private func withJobLock(_ action: () throws -> Void) throws {
-        let fd = try lockJob()
+    /// Never waits for a worker: access must be removable at any time. A task that is
+    /// already running keeps what it was given until it ends or is stopped.
+    private func changeWorkspaces(_ change: (inout Set<String>) -> Void) throws {
+        try Paths.ensurePrivateDirectory(root)
+        let fd = open(root.appendingPathComponent("workspaces.lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw FawalyError.invalid("The list of approved projects could not be opened.") }
         defer { close(fd) }
-        try action()
+        var current = try readWorkspaces()
+        change(&current)
+        try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
     }
 }
 

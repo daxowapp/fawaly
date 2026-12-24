@@ -30,6 +30,13 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
+## What’s new in 0.8.1
+
+- **Subscriptions first.** A worker billed per use gets no task while your team also has a subscription or local worker, unless you allow it in **Delegation rules**. The app says when a worker is skipped for this or for its daily limit.
+- **Settings no longer wait.** You can save one assistant, or remove a project’s access, while another assistant works.
+- **MiniMax starts at 5,000 requests a day.** This is the app’s own limit for new pay-per-use connections. A saved limit stays as you set it.
+- **A second copy keeps its hands off.** It no longer takes the team or its keys from the installed app.
+
 ## What’s new in 0.8.0
 
 - **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
@@ -153,6 +160,13 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### إيه الجديد في 0.8.1؟
+
+- **الاشتراكات الأول.** المساعد اللي بالدفع حسب الاستخدام مش بياخد شغل طول ما في الفريق اشتراك أو موديل محلي، إلا لو سمحت من **قواعد التفويض**. والتطبيق بيقولك لو مساعد اتخطّى للسبب ده أو عشان وصل حده اليومي.
+- **الإعدادات ما بتستناش.** تقدر تحفظ مساعد أو تشيل إذن مشروع ومساعد تاني شغّال.
+- **MiniMax بيبدأ بـ5000 طلب في اليوم.** ده حد التطبيق للربط الجديد بالدفع حسب الاستخدام. الحد المحفوظ عندك بيفضل زي ما هو.
+- **النسخة التانية ما تلمسش حاجة.** ما بقتش تاخد الفريق أو المفاتيح من النسخة المتسطّبة.
 
 ### إيه الجديد في 0.8.0؟
 

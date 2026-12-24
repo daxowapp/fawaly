@@ -7,12 +7,14 @@ struct DelegationRulesPage<Header: View>: View {
     @State private var advisors = AdvisorSettings()
     @State private var selectedKind = DelegationPolicy.Kind.general
     @State private var enforced = true
+    @State private var paidAllowed = false
     @State private var saved = false
     @State private var showLimits = false
 
     private var hasChanges: Bool {
         policy != (model.state.delegationPolicy ?? DelegationPolicy()) ||
         enforced == (model.state.allowDirectEdits == true) ||
+        paidAllowed != (model.state.allowPaidWorkers == true) ||
         advisors.mode != model.state.advisors.mode ||
         advisors.maxRounds != model.state.advisors.maxRounds ||
         advisors.timeoutMinutes != model.state.advisors.timeoutMinutes
@@ -54,6 +56,7 @@ struct DelegationRulesPage<Header: View>: View {
         .onChange(of: policy) { _, _ in saved = false }
         .onChange(of: advisors) { _, _ in saved = false }
         .onChange(of: enforced) { _, _ in saved = false }
+        .onChange(of: paidAllowed) { _, _ in saved = false }
     }
 
     private var teamOverview: some View {
@@ -196,6 +199,13 @@ struct DelegationRulesPage<Header: View>: View {
                 .accessibilityLabel(model.text("مهلة تنفيذ العامل بالدقائق", "Worker timeout in minutes"))
                 Label(model.text("الأساسي يتبع أول مساعد متاح في الترتيب، ويراجع النتيجة بنفسه.", "Your primary follows the order to the first available worker and reviews the result itself."), systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $paidAllowed) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.text("اسمح بمساعدين بالدفع حسب الاستخدام", "Allow workers billed per use")).font(.callout.weight(.medium))
+                        Text(model.text("مقفول: الشغل بيروح للاشتراكات والموديلات المحلية بس، طول ما في الفريق واحد منهم.", "Off: work goes only to subscriptions and local models while the team has any."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
                 Text(model.text("بعد فشل التنفيذ، مفيش إعادة محاولة أو تحويل مدفوع تلقائي.", "Execution failures do not trigger an automatic retry or paid fallback."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -278,7 +288,7 @@ struct DelegationRulesPage<Header: View>: View {
                     .disabled(model.busy)
             }
             Button(model.text("حفظ القواعد", "Save rules")) {
-                do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced); saved = true }
+                do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced, allowPaidWorkers: paidAllowed); saved = true }
                 catch { model.report(error) }
             }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!model.loaded || model.busy || !hasChanges)
         }
@@ -292,6 +302,7 @@ struct DelegationRulesPage<Header: View>: View {
         policy = model.state.delegationPolicy ?? DelegationPolicy()
         advisors = model.state.advisors
         enforced = model.state.allowDirectEdits != true
+        paidAllowed = model.state.allowPaidWorkers == true
         saved = false
     }
 

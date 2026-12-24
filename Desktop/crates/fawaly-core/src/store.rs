@@ -297,7 +297,7 @@ impl ApiAssistant {
             Agent::AnthropicApi => ("https://api.anthropic.com/v1/messages", "", ApiFormat::Anthropic),
             _ => ("https://api.openai.com/v1/chat/completions", "", ApiFormat::OpenAi),
         };
-        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit: 100, max_rounds: 12, subscription: false }
+        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit: if agent == Agent::Minimax { 5000 } else { 100 }, max_rounds: 12, subscription: false }
     }
 
     pub fn is_local(&self) -> bool {

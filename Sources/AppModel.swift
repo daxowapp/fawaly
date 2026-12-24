@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
         let launcher = ClientLauncher(root: dataDirectory)
         guard FileManager.default.fileExists(atPath: launcher.url.path), let lease = try? WorkActivityLease(root: dataDirectory) else { return }
         defer { withExtendedLifetime(lease) {} }
-        do { try launcher.prepare(application: application); launcherChecked = true }
+        do { try launcher.follow(application); launcherChecked = true }
         catch { launcherChecked = true; report(error) }
     }
 
@@ -375,7 +375,7 @@ final class AppModel: ObservableObject {
 
     var cachedOfficialModels: [String] { OfficialModels.codex(root: engine.root) }
 
-    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings, allowDirectEdits: Bool? = nil) throws {
+    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings, allowDirectEdits: Bool? = nil, allowPaidWorkers: Bool? = nil) throws {
         try policy.validate(team: state.team)
         guard AdvisorSettings.rounds.contains(advisors.maxRounds), AdvisorSettings.minutes.contains(advisors.timeoutMinutes) else {
             throw FawalyError.invalid("Choose valid advisor rounds and timeout.")
@@ -386,6 +386,7 @@ final class AppModel: ObservableObject {
             $0.advisors.maxRounds = advisors.maxRounds
             $0.advisors.timeoutMinutes = advisors.timeoutMinutes
             if let allowDirectEdits { $0.allowDirectEdits = allowDirectEdits ? true : nil }
+            if let allowPaidWorkers { $0.allowPaidWorkers = allowPaidWorkers ? true : nil }
         }
         Task { await checkTeamHealth() }
     }

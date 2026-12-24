@@ -21,6 +21,7 @@ struct ClientLink: Sendable {
         let lease = try WorkActivityLease(root: root)
         defer { withExtendedLifetime(lease) {} }
         let launcher = ClientLauncher(root: root)
+        try launcher.refuseSecondCopy(application)
         let expected = ["mcp", "--client", primary.rawValue]
         var savedEntry = try await entry(primary, executable: binary)
         if let existing = savedEntry, !isDeadCopy(existing, expected: expected) {
@@ -80,7 +81,7 @@ struct ClientLink: Sendable {
 
     func checkEngine(_ primary: EngineAgent) async throws {
         let requests: [[String: Any]] = [
-            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.8.0"]]],
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.8.1"]]],
             ["jsonrpc": "2.0", "method": "notifications/initialized"],
             ["jsonrpc": "2.0", "id": 2, "method": "tools/list"]
         ]

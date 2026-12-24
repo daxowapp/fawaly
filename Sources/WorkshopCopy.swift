@@ -20,6 +20,7 @@ enum WorkshopCopy {
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
         "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
         "Fawaly is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
+        "This is a second copy of the app. Quit it and open the installed one.": "دي نسخة تانية من التطبيق. اقفلها وافتح المتسطّبة.",
         "A comparison is still active. Wait for it to finish.": "فيه مقارنة لسه شغّالة. استنى لحد ما تخلص."
     ]
     private static let voice: [String: (ar: String, en: String)] = [

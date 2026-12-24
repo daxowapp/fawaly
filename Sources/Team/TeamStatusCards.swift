@@ -50,7 +50,7 @@ struct TeamHealthCard: View {
     private func page(_ issue: TeamIssue) -> AppPage? {
         switch issue.problem {
         case .noProject: .connection
-        case .signInNeeded, .keyNeeded, .assistantPaused: .contractors
+        case .signInNeeded, .keyNeeded, .assistantPaused, .paidUse, .limitReached: .contractors
         default: nil
         }
     }

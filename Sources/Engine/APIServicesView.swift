@@ -202,6 +202,7 @@ struct APIServiceEditor: View {
         guard authorizedKey, agent == .openrouter else { return }
         do {
             let value = try profile()
+            try ClientLauncher(root: root).refuseSecondCopy(Bundle.main.executableURL)
             let locks = try EngineConfiguration(root: root).lockAssistant(agent)
             defer { locks.forEach { close($0) } }
             try APIAssistantKeychain.save(key, for: value)
@@ -215,6 +216,7 @@ struct APIServiceEditor: View {
             defer { working = false; operation = nil }
             do {
                 let profile = try profile()
+                try ClientLauncher(root: root).refuseSecondCopy(Bundle.main.executableURL)
                 let old = try APIAssistantStore(root: root).load(agent)
                 let supplied = key
                 let credential = supplied.isEmpty ? try APIAssistantKeychain.carried(from: old, to: profile, allowInteraction: true) : supplied

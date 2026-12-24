@@ -149,7 +149,9 @@ struct ClaudeHookResponder {
         // A resumed or compacted conversation keeps what it already did.
         if let file = file(input), ClaudeSession.load(file) == nil { ClaudeSession().save(file) }
         let ready = team.supporters.filter(bridge.isReady), waiting = team.supporters.filter { !ready.contains($0) }
-        let workers = team.workers.filter { ready.contains($0) }
+        let workers = (try? bridge.projectWorkers()) ?? []
+        let limited = team.workers.filter { (try? bridge.standing($0, state)) == .limitReached }
+        let paid = team.workers.filter { (try? bridge.standing($0, state)) == .payPerUse }
         var text = "The user set up a Fawaly team in Sudo Interns and wants you to use it. You are its primary agent, and it is reached through the fawaly_team MCP tools."
         if workers.isEmpty { text += " No worker is connected right now, so do the work yourself." }
         else {
@@ -168,6 +170,8 @@ struct ClaudeHookResponder {
         case (true, true): notice = "الفواعلي متوصل، بس مفيش عامل جاهز، فالشغل مش هيتوزّع. افتح التطبيق واضغط «صلّح كل حاجة»."
         case (true, false): notice = "Sudo Interns is connected, but no worker is ready, so no work will be handed over. Open the app and press Fix everything."
         }
+        if !limited.isEmpty { notice += state.arabic ? " وصل حد الطلبات اليومي: \(names(limited))." : " Reached its daily request limit: \(names(limited))." }
+        if !paid.isEmpty { notice += state.arabic ? " مش بياخد شغل لأنه بالدفع حسب الاستخدام: \(names(paid))." : " Gets no work because it bills per use: \(names(paid))." }
         if !workers.isEmpty {
             if !waiting.isEmpty { notice += state.arabic ? " مش متوصل: \(names(waiting))." : " Not connected: \(names(waiting))." }
             if (try? configuration.approvedWorkspaces().isEmpty) == true {
@@ -183,8 +187,7 @@ struct ClaudeHookResponder {
         var session = ClaudeSession.load(file) ?? ClaudeSession()
         session.beginRequest()
         session.save(file)
-        let workers = team.workers.filter(bridge.isReady)
-        guard !workers.isEmpty else { return nil }
+        guard let workers = try? bridge.projectWorkers(), !workers.isEmpty else { return nil }
         let text = "Fawaly is on for this request. If it needs file changes or investigation, split it into bounded pieces and hand them to the team with the fawaly_team delegate tool (\(names(workers))) before doing any of it yourself, then review the results. Answer questions and make one-line changes directly."
         return ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": text]]
     }

@@ -3,6 +3,8 @@ import Foundation
 /// One thing that keeps the team from working.
 struct TeamIssue: Equatable, Hashable, Sendable {
     enum Problem: Sendable {
+        /// Another, installed copy of the app runs this team.
+        case secondCopy
         /// An official CLI the team needs is not on this Mac, or is damaged.
         case toolMissing
         case launcherMissing, notConnected
@@ -12,7 +14,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case settingsUnreadable
         /// Claude Code is connected but may skip the team.
         case delegationNotEnforced
-        case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject
+        case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, limitReached
     }
     let problem: Problem
     var agent: EngineAgent?
@@ -27,6 +29,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         let name = agent?.label ?? ""
         func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
         switch problem {
+        case .secondCopy: return text("دي نسخة تانية من التطبيق، والفريق متوصل بالمتسطّبة. اقفل دي وافتح المتسطّبة.", "This is a second copy of the app, and your team runs on the installed one. Quit this copy and open that one.")
         case .toolMissing: return text("\(name) مش متسطّب أو نسخته تالفة. هنسطّبه.", "\(name) is missing or damaged. The app will install it.")
         case .launcherMissing: return text("ملف تشغيل الفريق ناقص. هنرجّعه.", "The team's launcher is missing. The app will restore it.")
         case .notConnected: return text("الفريق مش متوصل بـ\(name).", "The team is not connected to \(name).")
@@ -37,6 +40,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .keyNeeded: return text("\(name) محتاج مفتاحك.", "\(name) needs your key.")
         case .keyUnreadable: return text("مفتاح \(name) محفوظ بس الماك مش سامح نقراه. وافق على الطلب اللي هيظهر.", "\(name)'s key is saved, but this Mac will not let the app read it. Approve the request that appears.")
         case .assistantPaused: return text("\(name) متوقف.", "\(name) is paused.")
+        case .paidUse: return text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل. لو عندك اشتراك حوّله عليه، أو اسمح بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work. Switch it to your subscription, or allow paid workers in Delegation rules.")
+        case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
         case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
         }
     }
@@ -82,6 +87,8 @@ struct TeamHealth: Sendable {
     func check() async throws -> [TeamIssue] {
         let state = try WorkshopStore(root: root).load()
         guard let team = state.team else { return [] }
+        // Nothing here is for this copy to judge or repair.
+        if ClientLauncher(root: root).isSecondCopy(link.application) { return [TeamIssue(problem: .secondCopy)] }
         var issues: [TeamIssue] = []
         for agent in toolsNeeded(team) {
             var usable = configuration.executable(agent) != nil
@@ -101,6 +108,14 @@ struct TeamHealth: Sendable {
             }
         }
         issues += team.supporters.compactMap { agent in assistantProblem(agent).map { TeamIssue(problem: $0, agent: agent) } }
+        let bridge = EngineBridge(configuration: configuration, client: team.primary)
+        for agent in team.workers {
+            switch try bridge.standing(agent, state) {
+            case .payPerUse: issues.append(TeamIssue(problem: .paidUse, agent: agent))
+            case .limitReached: issues.append(TeamIssue(problem: .limitReached, agent: agent))
+            case .ready, .notConnected: break
+            }
+        }
         if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
         return issues
     }

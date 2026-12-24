@@ -225,8 +225,7 @@ impl Engine {
 
     pub fn allow_workspace(&self, path: &str) -> Result<PathBuf> {
         let directory = self.canonical_workspace(path)?;
-        // A new approval takes nothing from a running worker, so it does not wait for one.
-        let _lock = self.lock_worker_access()?;
+        let _lock = self.lock_workspaces()?;
         let mut current = self.read_workspaces()?;
         let text = directory.to_string_lossy().to_string();
         if !current.contains(&text) {
@@ -239,9 +238,17 @@ impl Engine {
 
     pub fn deny_workspace(&self, path: &str) -> Result<()> {
         let target = dunce::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
-        let _lock = self.lock_job()?;
+        let _lock = self.lock_workspaces()?;
         let current: Vec<String> = self.read_workspaces()?.into_iter().filter(|known| !same_path(Path::new(known), &target)).collect();
         paths::write_atomic(&self.workspaces_file(), &serde_json::to_vec(&current)?)
+    }
+
+    /// Never waits for a worker: access must be removable at any time. A task that is
+    /// already running keeps what it was given until it ends or is stopped.
+    fn lock_workspaces(&self) -> Result<File> {
+        let file = self.open_lock(&self.root.join("workspaces.lock"))?;
+        file.lock()?;
+        Ok(file)
     }
 
     fn open_lock(&self, path: &Path) -> Result<File> {
@@ -423,7 +430,8 @@ mod tests {
         assert!(engine.lock_assistant(Agent::Deepseek).is_ok());
         assert!(engine.lock_assistant(Agent::Zai).is_err(), "its own task finishes first");
         engine.allow_workspace(&project.to_string_lossy()).unwrap();
-        assert!(engine.deny_workspace(&project.to_string_lossy()).is_err(), "a running worker may be using it");
+        engine.deny_workspace(&project.to_string_lossy()).unwrap();
+        assert!(engine.approved_workspace(&project.to_string_lossy()).is_err(), "access is removed even while a task runs");
         drop(task);
         let _update = engine.lock_job().unwrap();
         assert!(engine.lock_assistant(Agent::Zai).is_err());
