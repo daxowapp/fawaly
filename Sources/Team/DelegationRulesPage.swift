@@ -307,6 +307,7 @@ struct DelegationRulesPage<Header: View>: View {
         }
         .confirmationDialog(model.text("تسمح بمهام بفلوس؟", "Allow tasks that cost money?"), isPresented: $confirmingPaidUse) {
             Button(model.text("اسمح بالدفع حسب الاستخدام", "Allow pay per use")) { saveRules() }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("المهام اللي هتروح لمساعد بيتحاسب بالاستخدام هتتخصم من رصيدك، ومش هنسألك قبل كل مهمة.", "Tasks given to a worker billed per use are charged to your balance, and you are not asked before each one."))
         }

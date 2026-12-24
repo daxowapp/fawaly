@@ -156,7 +156,7 @@ struct SetupCheckView: View {
     }
 
     private var title: String {
-        if model.health == nil { return model.text("بنفحص جاهزية النظام…", "Checking the system…") }
+        if model.health == nil { return model.text("بنفحص جاهزية النظام", "Checking the system…") }
         if !readiness.complete { return model.text("ناقص كام حاجة عشان الفريق يشتغل", "A few things are missing before the team can work") }
         if !untested.isEmpty { return model.text("كل حاجة متوصلة، فاضل تجربة الاتصال", "Everything is connected. Test the assistants next") }
         return model.text("الفريق جاهز", "The team is ready")
@@ -259,7 +259,7 @@ private struct AssistantReadinessRow: View {
                     Text(model.text("بنجرّبه…", "Testing…")).font(.caption)
                 } else if !blocked {
                     if failure == nil, let answered = model.lastAnswer(agent) {
-                        Label { Text(model.text("ردّ ", "Answered ")) + Text(answered, format: .dateTime.day().month().hour().minute()) } icon: { Image(systemName: "checkmark.circle.fill") }
+                        Label { Text(model.text("ردّ ", "Answered ") + WorkshopCopy.time(answered, arabic: model.arabic, year: false)) } icon: { Image(systemName: "checkmark.circle.fill") }
                             .font(.caption).foregroundStyle(.green)
                     } else if failure == nil {
                         Text(model.text("لسه ما اتجرّبش", "Not tested yet")).font(.caption).foregroundStyle(.secondary)
@@ -272,6 +272,7 @@ private struct AssistantReadinessRow: View {
         }
         .confirmationDialog(model.text("الاختبار ده بفلوس", "This test costs money"), isPresented: $confirming) {
             Button(model.text("ابعت الاختبار", "Send the test")) { model.testAssistant(agent) }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("هنبعت طلب قصير واحد لـ\(agent.label)، وهيتخصم من رصيد الدفع بالاستخدام.", "One short request goes to \(agent.label) and is charged to your pay-per-use balance."))
         }

@@ -158,6 +158,7 @@ struct WorkshopWindow: View {
         }
         .confirmationDialog(model.text("إنهاء الفواعلي؟", "Quit Fawaly?"), isPresented: $model.confirmQuit) {
             Button(model.text("إنهاء وإيقاف المهام التابعة للتطبيق", "Quit and stop app-owned work"), role: .destructive) { WorkshopLifecycle.allowQuitOnce = true; NSApp.terminate(nil) }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("فيه شغل لسه شغّال. المهام التابعة للواجهة هتتوقف وقد تترك تعديلات جزئية تحتاج مراجعة. مهام MCP في برنامج الأساسي منفصلة.", "Work is still active. App-owned work will stop and may leave partial edits to review. MCP jobs in your primary client run separately."))
         }
@@ -349,6 +350,7 @@ struct TasksPage: View {
             Button(model.text("إرسال", "Send")) {
                 if let sending { run(sending, provider: sendingProvider) }
             }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(sendMessage)
         }

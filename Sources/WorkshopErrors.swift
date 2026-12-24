@@ -54,7 +54,7 @@ extension WorkshopCopy {
         "The team connection could not be saved in your primary agent. Please retry.": "ربط الفريق ما اتحفظش عند الأجنت الأساسي. جرّب تاني.",
         "The primary agent has not confirmed its team settings. Please retry.": "الأجنت الأساسي ما أكدش إعدادات الفريق. جرّب تاني.",
         "The team connection was saved, but its engine check failed. Please retry.": "الربط اتحفظ، بس فحص تشغيله فشل. جرّب تاني.",
-        "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.": "ملف إعدادات Claude Code ما اتقراش، فسبناه زي ما هو. صلّح ~/.claude/settings.json وجرّب تاني.",
+        "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.": "ملف إعدادات Claude Code ما اتقراش، فسبناه زي ما هو. صلّح \u{2066}~/.claude/settings.json\u{2069} وجرّب تاني.",
         "Claude Desktop settings could not be read safely.": "إعدادات Claude Desktop ما اتقرتش.",
         "Claude Desktop has invalid MCP settings. Review them before reconnecting.": "إعدادات MCP في Claude Desktop فيها غلط. راجعها قبل ما تربط تاني.",
         "Claude Desktop has an invalid Fawaly connection.": "ربط الفواعلي في Claude Desktop مش سليم.",

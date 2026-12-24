@@ -127,3 +127,12 @@ private func temporaryRoot() throws -> URL {
     #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
 }
+
+@Test func timesFollowTheWorkshopLanguage() {
+    let date = Date(timeIntervalSince1970: 1_766_600_000)
+    let arabic = WorkshopCopy.time(date, arabic: true)
+    #expect(arabic.contains("ديسمبر") && arabic.contains("2025"))
+    #expect(!arabic.unicodeScalars.contains { ("a"..."z").contains($0) || ("A"..."Z").contains($0) })
+    #expect(WorkshopCopy.time(date, arabic: false, year: false).contains("Dec"))
+    #expect(!WorkshopCopy.time(date, arabic: true, year: false).contains("2025"))
+}

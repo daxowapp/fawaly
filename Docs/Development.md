@@ -1,6 +1,6 @@
 # Local development installs
 
-A **Debug** build is an app of its own: **Sudo Interns Dev**, identifier `com.daxow.fawaly.dev`, with its own data folder (`Fawaly Dev`) and its own Keychain items. It cannot read or replace the keys, settings or team connection of the installed app, and macOS shows the two as different apps. Tests run in this build. Only a **Release** build carries the installed app’s identity, so do not leave a runnable Release copy outside `/Applications`.
+A **Debug** build is an app of its own: **Sudo Interns Dev**, identifier `com.daxow.fawaly.dev`, with its own data folder (`Fawaly Dev`) and its own Keychain items. It cannot read or replace the keys, settings or team connection of the installed app, and macOS shows the two as different apps. Claude Code and Codex have one settings file each for both apps: do not connect a team or install an all-projects skill from a development build on a Mac you also work on. Tests run in this build. Only a **Release** build carries the installed app’s identity, so do not leave a runnable Release copy outside `/Applications`.
 
 Keep one installed workshop: **`/Applications/Sudo Interns.app`**. The app’s storage, Keychain service names, bundle identifier and MCP configuration keep their existing identity across the English rebrand. The Arabic name remains **الفواعلي**.
 

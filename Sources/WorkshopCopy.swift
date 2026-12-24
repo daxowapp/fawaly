@@ -10,6 +10,12 @@ enum WorkshopCopy {
         if let copy = voice[englishText] { return arabic ? ordered(copy.ar) : brand(copy.en) }
         return arabic ? ordered(arabicText) : brand(englishText)
     }
+    /// Dates follow the workshop's language, not the Mac's. Mixed, they come out scrambled.
+    static func time(_ date: Date, arabic: Bool, year: Bool = true) -> String {
+        let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
+        let style = Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).day().month().hour().minute()
+        return date.formatted(year ? style.year() : style)
+    }
     /// The engine words its errors in English, because agents read them too. The ones a
     /// user meets while a task runs are shown in the workshop's language.
     static func problem(_ error: Error, arabic: Bool) -> String { report(error.localizedDescription, arabic: arabic) }

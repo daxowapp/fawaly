@@ -174,6 +174,7 @@ private func skillFixture(_ id: String = "fixture-skill", kind: String = "skill"
     #expect(plan.scope == .allProjects && plan.warnings.contains { $0.hasPrefix("Global installation") })
     try await store.install(plan)
     #expect(store.status(item) == .installed)
+    #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent("Library/Application Support/\(AppIdentity.folder)/skills-global/receipts/\(item.id).json").path))
     for path in [".claude/CLAUDE.md", ".codex/AGENTS.md"] { #expect(try String(contentsOf: home.appendingPathComponent(path)).hasPrefix(userRules)) }
     #expect(try String(contentsOf: home.appendingPathComponent(".codex/config.toml")) == "User MCP configuration")
     #expect(try String(contentsOf: home.appendingPathComponent("AGENTS.md")) == "Home ancestor rules must not change")

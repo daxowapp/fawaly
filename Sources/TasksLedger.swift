@@ -323,7 +323,7 @@ private struct LedgerEntryRow: View {
     }
 
     private var timestampLine: String {
-        let when = entry.sortDate.formatted(date: .abbreviated, time: .shortened)
+        let when = WorkshopCopy.time(entry.sortDate, arabic: model.arabic)
         return entry.sourceLabel(model.arabic) + " · " + when
     }
 
@@ -402,7 +402,7 @@ private struct LedgerEntryRow: View {
                     .foregroundStyle(decisionColor(review.decision))
                 Text(review.primary.label).font(.caption).foregroundStyle(.secondary)
                 Text("·").foregroundStyle(.secondary)
-                Text(review.created.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                Text(WorkshopCopy.time(review.created, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
                 if let score = review.score {
                     Text("·").foregroundStyle(.secondary)
                     Text(model.text("التقييم ", "Score ") + "\(score)/5").font(.caption).foregroundStyle(.secondary)
