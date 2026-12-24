@@ -261,7 +261,10 @@ private struct TeamMemberView: View {
                     VStack(alignment: .leading, spacing: 6) { payment; AssistantModelPicker(agent: agent) }
                 }
             }
-            if case .resting = member.doing { note } else if case .waitingTurn = member.doing { note } else if case .working = member.doing { note }
+            switch member.doing {
+            case .resting, .waitingTurn, .working, .setAside: note
+            case .ready, .needsUser: EmptyView()
+            }
             if !issues.isEmpty { TeamIssueList(issues: issues, open: open, narrow: true).font(.callout) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

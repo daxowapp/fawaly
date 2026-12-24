@@ -125,6 +125,12 @@ struct EngineConfiguration: Sendable {
         state.team?.taskTakers.contains(agent) == true && paid(agent) && !paidWorkersAllowed(state)
     }
 
+    /// A worker without a subscription, on a team whose user chose subscriptions only. It
+    /// stays idle because they want it to, so nothing about it needs their attention.
+    func isSetAside(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
+        state.allowPaidWorkers == false && agent != state.team?.designer && APIAssistant.plan(agent) == nil && waitsForPaidApproval(agent, state)
+    }
+
     private func usesPlan(_ agent: EngineAgent) -> Bool {
         !agent.isNative && (try? APIAssistantStore(root: root).load(agent))?.usesPlan == true
     }

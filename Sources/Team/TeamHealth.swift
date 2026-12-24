@@ -193,7 +193,7 @@ struct TeamHealth: Sendable {
         var notes: [TeamIssue] = [], ready = false
         for agent in team.taskTakers {
             switch try bridge.standing(agent, state) {
-            case .payPerUse: notes.append(TeamIssue(problem: .paidUse, agent: agent))
+            case .payPerUse: if !configuration.isSetAside(agent, state) { notes.append(TeamIssue(problem: .paidUse, agent: agent)) }
             case .limitReached: notes.append(TeamIssue(problem: .limitReached, agent: agent))
             case .resting: notes.append(TeamIssue(problem: .planLimit, agent: agent))
             case .ready: ready = ready || team.workers.contains(agent)

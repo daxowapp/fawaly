@@ -60,6 +60,29 @@ private func temporaryRoot() throws -> URL {
     await #expect(throws: FawalyError.self) { try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil) }
 }
 
+@Test func aWorkerTheUserTurnedOffForItsPriceIsNotAProblem() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = WorkshopStore(root: root), configuration = EngineConfiguration(root: root), assistants = APIAssistantStore(root: root)
+    try assistants.save(.preset(.deepseek))
+    try assistants.save(#require(APIAssistant.preset(.minimax).billed(byPlan: false)))
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi, .deepseek, .minimax])
+    #expect(!configuration.isSetAside(.deepseek, state), "nobody was asked yet, so the app may still ask")
+    state.allowPaidWorkers = true
+    #expect(!configuration.isSetAside(.deepseek, state))
+    state.allowPaidWorkers = false
+    #expect(configuration.isSetAside(.deepseek, state))
+    #expect(!configuration.isSetAside(.minimax, state), "it has a subscription to switch to")
+    #expect(!configuration.isSetAside(.kimi, state), "a subscription always works")
+    state.team?.designer = .deepseek
+    #expect(!configuration.isSetAside(.deepseek, state), "design work waits for it, so the user has to know")
+    state.team?.designer = nil
+    try store.save(state)
+    let bridge = EngineBridge(configuration: configuration, client: .claude, worker: { _, _, _, _ in "ok" }, ready: { _ in true })
+    #expect(try bridge.standing(.deepseek, state) == .payPerUse, "it still gets no work")
+    let crew = CrewMember.crew(state.team!, policy: nil, jobs: [], cooldowns: [:], issues: [], aside: [.deepseek])
+    #expect(crew.map(\.doing) == [.ready, .setAside, .ready] && crew[1].label(arabic: true) == "متوقف باختيارك")
+}
+
 @Test func aTaskPastItsTimeIsReported() async throws {
     let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     var job = TeamJob(primary: .claude, worker: .kimi, title: "slow"); job.timeout = 600

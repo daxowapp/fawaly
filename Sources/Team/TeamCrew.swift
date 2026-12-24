@@ -10,6 +10,8 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         /// It reached a limit and gets no work until this ends.
         case resting(Cooldown)
         case needsUser(TeamIssue)
+        /// It bills per use, and the user chose subscriptions only.
+        case setAside
     }
     let agent: EngineAgent
     /// Its place in the user's order. Nil for the design advisor.
@@ -20,18 +22,19 @@ struct CrewMember: Identifiable, Equatable, Sendable {
     var id: EngineAgent { agent }
 
     /// The workers in the user's order, then the design advisor. The jobs come newest first.
-    static func crew(_ team: TeamSettings, policy: DelegationPolicy?, jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], issues: [TeamIssue], now: Date = Date()) -> [CrewMember] {
+    static func crew(_ team: TeamSettings, policy: DelegationPolicy?, jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], issues: [TeamIssue], aside: Set<EngineAgent> = [], now: Date = Date()) -> [CrewMember] {
         let ordered = (policy ?? DelegationPolicy()).workers(kind: nil, team: team)
         let everyone = ordered + (team.designer.map { ordered.contains($0) ? [] : [$0] } ?? [])
         return everyone.map { agent in
-            member(agent, place: ordered.firstIndex(of: agent).map { $0 + 1 }, jobs: jobs, cooldowns: cooldowns, issues: issues, now: now)
+            member(agent, place: ordered.firstIndex(of: agent).map { $0 + 1 }, jobs: jobs, cooldowns: cooldowns, issues: issues, aside: aside, now: now)
         }
     }
 
-    static func member(_ agent: EngineAgent, place: Int?, jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], issues: [TeamIssue], now: Date = Date()) -> CrewMember {
+    static func member(_ agent: EngineAgent, place: Int?, jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], issues: [TeamIssue], aside: Set<EngineAgent> = [], now: Date = Date()) -> CrewMember {
         if let job = jobs.first(where: { $0.worker == agent && $0.status == "running" }) { return CrewMember(agent: agent, place: place, doing: .working(job)) }
         // The rest has its own line here, with its end.
         if let issue = issues.first(where: { $0.agent == agent && $0.stopsItsAgent }) { return CrewMember(agent: agent, place: place, doing: .needsUser(issue)) }
+        if aside.contains(agent) { return CrewMember(agent: agent, place: place, doing: .setAside) }
         guard let cooldown = cooldowns[agent], cooldown.until > now else { return CrewMember(agent: agent, place: place, doing: .ready) }
         let heir = jobs.first { $0.worker == agent && $0.handedTo != nil && ($0.finished ?? $0.started) >= cooldown.since.addingTimeInterval(-60) }?.handedTo
         return CrewMember(agent: agent, place: place, doing: cooldown.refused ? .resting(cooldown) : .waitingTurn(cooldown), replacedBy: heir)
@@ -50,6 +53,7 @@ struct CrewMember: Identifiable, Equatable, Sendable {
                 ? text("حد الاشتراك خلص دلوقتي. هنجرّبه تاني \(time(rest.until)).", "Its plan has no use left for now. It is tried again at \(time(rest.until)).")
                 : text("وصله طلبات كتير في وقت قليل. هيرجع \(time(rest.until)).", "It had too many requests in a short time. It is back at \(time(rest.until)).")) + heir
         case .needsUser(let issue): return issue.text(arabic: arabic)
+        case .setAside: return text("بيتحاسب بالاستخدام، وإنت مختار الاشتراكات بس، فمش بياخد شغل.", "It bills per use and you chose subscriptions only, so it gets no work.")
         }
     }
 
@@ -60,6 +64,7 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         case .waitingTurn: WorkshopCopy.text("بعد الباقيين", "After the others", arabic: arabic)
         case .resting: WorkshopCopy.text("في راحة", "Resting", arabic: arabic)
         case .needsUser: WorkshopCopy.text("محتاجك", "Needs you", arabic: arabic)
+        case .setAside: WorkshopCopy.text("متوقف باختيارك", "Off by your choice", arabic: arabic)
         }
     }
 }

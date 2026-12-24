@@ -176,7 +176,7 @@ final class AppModel: ObservableObject {
 
     /// Everyone on the team and what each is doing now.
     var crew: [CrewMember] {
-        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? []) } ?? []
+        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })) } ?? []
     }
 
     func member(_ agent: EngineAgent) -> CrewMember {

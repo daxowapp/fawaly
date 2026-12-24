@@ -83,6 +83,7 @@ extension CrewMember {
         case .ready: .green
         case .resting, .waitingTurn: Workshop.warning
         case .needsUser: .red
+        case .setAside: .secondary
         }
     }
 }
