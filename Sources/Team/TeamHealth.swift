@@ -78,6 +78,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .connectedElsewhere, .settingsUnreadable: nil
         }
     }
+    /// Its settings open ready for the subscription.
+    var offersPlan: Bool { [.paidUse, .planAvailable].contains(problem) && hasPlan }
     private var hasPlan: Bool { agent.flatMap(APIAssistant.plan) != nil }
 
     func text(arabic: Bool) -> String {

@@ -29,6 +29,8 @@ struct APIServiceEditor: View {
     let agent: EngineAgent
     let root: URL
     let arabic: Bool
+    /// Opened to move from pay per use to the subscription.
+    var toPlan = false
     let changed: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var endpoint = ""
@@ -65,8 +67,10 @@ struct APIServiceEditor: View {
             ? text("الشغل بيتحسب على GLM Coding Plan، وبيتنفّذ من خلال Claude Code لأنه من الأدوات اللي الاشتراك بيدعمها. هات المفتاح من صفحة اشتراكك.", "Work counts against your GLM Coding Plan and runs through Claude Code, a tool the plan supports. Use the key from your plan page.")
             : text("الشغل بيتحسب على اشتراك MiniMax، وبيتنفّذ من خلال Claude Code. استخدم مفتاح الاشتراك، مش مفتاح API العادي.", "Work counts against your MiniMax plan and runs through Claude Code. Use the plan key, not a pay-as-you-go API key.")
     }
+    /// The saved key is for paying per use, and the plan has a key of its own.
+    private var needsPlanKey: Bool { byPlan && saved.map { !$0.usesPlan } == true }
     private var keyPlaceholder: String {
-        if hasSavedKey { return text("مفتاح جديد اختياري؛ المحفوظ يفضل في Keychain", "Optional replacement key; saved key stays in Keychain") }
+        if hasSavedKey, saved?.usesPlan == byPlan { return text("مفتاح جديد اختياري؛ المحفوظ يفضل في Keychain", "Optional replacement key; saved key stays in Keychain") }
         if byPlan { return text("مفتاح الاشتراك", "Subscription key") }
         if [.zai, .minimax, .deepseek, .geminiAPI, .openrouter].contains(agent) { return text("مفتاح خدمة API", "API key") }
         return text("مفتاح الخدمة؛ اختياري للسيرفر المحلي", "Service key; optional for a local server")
@@ -82,6 +86,10 @@ struct APIServiceEditor: View {
                     Text(text("الدفع حسب الاستخدام", "Pay per use")).tag(false)
                 }.pickerStyle(.segmented)
                 Text(byPlan ? planNote : text("بيتحسب من رصيد حساب API المستقل، مش من اشتراكك.", "Charged to your separate API balance, not to your subscription.")).font(.caption).foregroundStyle(.secondary)
+            }
+            if needsPlanKey {
+                Label(text("مفتاحك المحفوظ بتاع الدفع بالاستخدام، والخدمة بتحاسبك على حسب نوع المفتاح. هات مفتاح الاشتراك من صفحة حسابك وحطه هنا مرة واحدة.", "Your saved key is for pay per use, and the service bills by the kind of key. Get your subscription key from your account page and enter it here once."), systemImage: "key.fill")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             ServiceAccessLinks(agent: agent, arabic: arabic, endpoint: URL(string: endpoint))
             if agent == .openrouter {
@@ -140,7 +148,7 @@ struct APIServiceEditor: View {
                 }
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
-                Button(text("حفظ واختبار", "Save & test")) { saveAndTest() }.disabled(working || model.isEmpty)
+                Button(text("حفظ واختبار", "Save & test")) { saveAndTest() }.disabled(working || model.isEmpty || needsPlanKey && key.isEmpty)
                 if authorizedKey { Button(text("احفظ الربط", "Save connection")) { saveAuthorizedConnection() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working || model.isEmpty) }
                 if localSettingsOnly { Button(text("احفظ الإعدادات", "Save settings")) { saveLocalSettings() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working) }
             }
@@ -153,7 +161,7 @@ struct APIServiceEditor: View {
             typingKey = true
             do {
                 saved = try APIAssistantStore(root: root).load(agent)
-                let profile = saved ?? .suggested(agent)
+                let profile = toPlan ? saved?.billed(byPlan: true) ?? .suggested(agent) : saved ?? .suggested(agent)
                 byPlan = profile.usesPlan
                 endpoint = profile.endpoint.absoluteString; model = profile.model; format = profile.format
                 limitText = String(profile.dailyRequestLimit); roundsText = String(profile.maxRounds); enabled = profile.enabled
@@ -227,6 +235,9 @@ struct APIServiceEditor: View {
                 let old = try APIAssistantStore(root: root).load(agent)
                 let supplied = key
                 let credential = supplied.isEmpty ? try APIAssistantKeychain.carried(from: old, to: profile, allowInteraction: true) : supplied
+                if agent == .minimax, profile.usesPlan, let old, !old.usesPlan, !supplied.isEmpty, supplied == (try? APIAssistantKeychain.read(old, allowInteraction: true)) {
+                    throw FawalyError.invalid("This is your pay-per-use key. Enter the key from your MiniMax subscription page.")
+                }
                 guard !credential.contains(where: \.isNewline), credential.utf8.count <= 16384 else { throw FawalyError.invalid("Enter a valid service key.") }
                 // A plan runs as a worker, which cannot start while its assistant is locked.
                 if profile.usesPlan { try await testPlan(profile, credential) }

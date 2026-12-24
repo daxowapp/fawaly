@@ -92,13 +92,15 @@ final class SetupCoordinator: ObservableObject {
         }
     }
 
-    func prepare() {
-        guard !busy, !selected.isEmpty else { return }
+    /// Installs what the chosen services need, or one of them from outside the setup.
+    func prepare(only: EngineAgent? = nil) {
+        let services = only.map { [$0] } ?? selected
+        guard !busy, !services.isEmpty else { return }
         begin()
         operation = Task { [weak self] in
             guard let self else { return }
             defer { finishOperation() }
-            let needed = Set(selected.compactMap(dependencies.runner))
+            let needed = Set(services.compactMap(dependencies.runner))
             for agent in EngineAgent.nativeAgents where needed.contains(agent) {
                 activeAgent = agent
                 do {
@@ -121,7 +123,7 @@ final class SetupCoordinator: ObservableObject {
                     phases[agent] = .failed(error.localizedDescription)
                 }
             }
-            if dependencies.executable(team.primary) != nil { step = .accounts }
+            if only == nil, dependencies.executable(team.primary) != nil { step = .accounts }
         }
     }
 
@@ -174,13 +176,13 @@ final class SetupCoordinator: ObservableObject {
     /// A check outside this screen found that a saved sign-in no longer works.
     func noteSignedOut(_ agent: EngineAgent) { if !busy, phases[agent] == .connected { phases[agent] = .available } }
 
-    func verifyConnections() {
-        guard !busy else { return }
+    func verifyConnections(only: EngineAgent? = nil) {
+        guard !busy, only.map({ dependencies.executable($0) != nil }) ?? true else { return }
         begin()
         operation = Task { [weak self] in
             guard let self else { return }
             defer { finishOperation() }
-            for agent in EngineAgent.nativeAgents where dependencies.executable(agent) != nil {
+            for agent in EngineAgent.nativeAgents where (only ?? agent) == agent && dependencies.executable(agent) != nil {
                 activeAgent = agent
                 phases[agent] = .verifying
                 do { phases[agent] = try await dependencies.verify(agent) ? .connected : .available }

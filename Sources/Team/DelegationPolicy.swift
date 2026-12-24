@@ -24,6 +24,17 @@ struct DelegationPolicy: Codable, Equatable, Sendable {
         return following(team).orders[(kind == .design ? .general : kind).rawValue] ?? team.workers
     }
 
+    /// The team with one of its workers earlier or later, and the orders that go with it.
+    func moving(_ worker: EngineAgent, by offset: Int, in team: TeamSettings) -> (policy: DelegationPolicy, team: TeamSettings) {
+        var order = workers(kind: nil, team: team)
+        guard let index = order.firstIndex(of: worker), order.indices.contains(index + offset) else { return (self, team) }
+        order.swapAt(index, index + offset)
+        var policy = self, team = team
+        team.workers = order
+        if policy.orders[Kind.general.rawValue] != nil { policy.orders[Kind.general.rawValue] = order }
+        return (policy, team)
+    }
+
     /// Saved orders outlive a team edit. Workers who left the team are dropped, and a
     /// worker who joined goes last, because the rules page can only reorder.
     func following(_ team: TeamSettings) -> DelegationPolicy {

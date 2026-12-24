@@ -128,7 +128,7 @@ struct WorkshopWindow: View {
                                 case .worklog:
                                     Button(model.text("اكتب مهمة محلية", "Compose a local task")) { page = .shift }
                                     TasksLedger()
-                                case .connection: PrimaryConnectionPage()
+                                case .connection: PrimaryConnectionPage { page = $0 }
                                 case .rules: EmptyView()
                                 case .hires: WorkerModelsPage()
                                 case .contest: ComparisonPage()

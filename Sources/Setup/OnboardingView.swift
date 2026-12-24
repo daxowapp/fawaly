@@ -194,7 +194,7 @@ struct ConnectionList: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var setup: SetupCoordinator
     let agents: [EngineAgent]
-    @State private var editing: EngineAgent?
+    @State private var editing: AssistantEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -215,16 +215,18 @@ struct ConnectionList: View {
                     }
                     HStack {
                         if !agent.isNative {
-                            Button(setup.phases[agent] == .connected ? model.text("إدارة الربط…", "Manage connection…") : agent.billingLabel == "local_endpoint" ? model.text("ظبّط \(agent.label)", "Set up \(agent.label)") : model.text("اكتب مفتاح \(agent.label)", "Enter your \(agent.label) key")) { editing = agent }
+                            Button(setup.phases[agent] == .connected ? model.text("إدارة الربط…", "Manage connection…") : agent.billingLabel == "local_endpoint" ? model.text("ظبّط \(agent.label)", "Set up \(agent.label)") : model.text("اكتب مفتاح \(agent.label)", "Enter your \(agent.label) key")) { editing = AssistantEdit(agent: agent) }
                                 .disabled(setup.busy)
                         } else if setup.phases[agent] == .connected {
                             Button(model.text("تسجيل خروج", "Sign out")) { setup.disconnect(agent) }.disabled(setup.busy)
                         } else {
                             if setup.needsInstall(agent) {
-                                Button(model.text("سطّب تاني", "Install again")) { setup.prepare() }.disabled(setup.busy)
+                                Button(model.text("سطّب \(agent.label)", "Install \(agent.label)")) { setup.prepare(only: agent) }
+                                    .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy)
+                            } else {
+                                Button(model.text("اربط", "Connect") + " " + agent.label) { setup.connect(agent) }
+                                    .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy)
                             }
-                            Button(model.text("اربط", "Connect") + " " + agent.label) { setup.connect(agent) }
-                                .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.needsInstall(agent))
                         }
                         if agent == .gemini, setup.phases[agent] == .connected {
                             Text(model.text("بيستخدم دخول أداة جوجل نفسها، فالخروج من هنا بيخرّجك منها كمان.", "This is the sign-in of Google's own tool, so signing out here signs you out there too.")).font(.caption).foregroundStyle(.secondary)

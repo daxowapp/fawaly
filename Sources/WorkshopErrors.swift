@@ -69,6 +69,7 @@ extension WorkshopCopy {
         "No key is saved for this service. Enter it in Assistants & plans.": "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة المساعدين والاشتراكات.",
         "Keychain access is unavailable. In Fawaly, open Assistants & plans, manage this service, and choose Save & test to approve access or enter its key again. No provider request was sent.": "الماك مش سامح نقرا المفتاح المحفوظ. من صفحة المساعدين والاشتراكات افتح الخدمة واضغط حفظ واختبار عشان توافق، أو اكتب المفتاح تاني. ما اتبعتش أي طلب.",
         "Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.": "الماك ما سمحش نستخدم المفتاح في الخلفية. افتح إعدادات الخدمة واحفظ المفتاح تاني.",
+        "This is your pay-per-use key. Enter the key from your MiniMax subscription page.": "ده مفتاح الدفع بالاستخدام نفسه. حط المفتاح اللي في صفحة اشتراكك في MiniMax.",
         "Enter a valid service key.": "المفتاح اللي كتبته مش سليم. انسخه تاني كامل.",
         "Enter this service's key first.": "اكتب مفتاح الخدمة الأول.",
         "Add this service’s key in Fawaly.": "ضيف مفتاح الخدمة دي في الفواعلي.",

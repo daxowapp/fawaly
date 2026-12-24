@@ -24,14 +24,17 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         let ordered = (policy ?? DelegationPolicy()).workers(kind: nil, team: team)
         let everyone = ordered + (team.designer.map { ordered.contains($0) ? [] : [$0] } ?? [])
         return everyone.map { agent in
-            let place = ordered.firstIndex(of: agent).map { $0 + 1 }
-            if let job = jobs.first(where: { $0.worker == agent && $0.status == "running" }) { return CrewMember(agent: agent, place: place, doing: .working(job)) }
-            // The rest has its own line here, with its end.
-            if let issue = issues.first(where: { $0.agent == agent && $0.stopsItsAgent }) { return CrewMember(agent: agent, place: place, doing: .needsUser(issue)) }
-            guard let cooldown = cooldowns[agent], cooldown.until > now else { return CrewMember(agent: agent, place: place, doing: .ready) }
-            let heir = jobs.first { $0.worker == agent && $0.handedTo != nil && ($0.finished ?? $0.started) >= cooldown.since.addingTimeInterval(-60) }?.handedTo
-            return CrewMember(agent: agent, place: place, doing: cooldown.refused ? .resting(cooldown) : .waitingTurn(cooldown), replacedBy: heir)
+            member(agent, place: ordered.firstIndex(of: agent).map { $0 + 1 }, jobs: jobs, cooldowns: cooldowns, issues: issues, now: now)
         }
+    }
+
+    static func member(_ agent: EngineAgent, place: Int?, jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], issues: [TeamIssue], now: Date = Date()) -> CrewMember {
+        if let job = jobs.first(where: { $0.worker == agent && $0.status == "running" }) { return CrewMember(agent: agent, place: place, doing: .working(job)) }
+        // The rest has its own line here, with its end.
+        if let issue = issues.first(where: { $0.agent == agent && $0.stopsItsAgent }) { return CrewMember(agent: agent, place: place, doing: .needsUser(issue)) }
+        guard let cooldown = cooldowns[agent], cooldown.until > now else { return CrewMember(agent: agent, place: place, doing: .ready) }
+        let heir = jobs.first { $0.worker == agent && $0.handedTo != nil && ($0.finished ?? $0.started) >= cooldown.since.addingTimeInterval(-60) }?.handedTo
+        return CrewMember(agent: agent, place: place, doing: cooldown.refused ? .resting(cooldown) : .waitingTurn(cooldown), replacedBy: heir)
     }
 
     func text(arabic: Bool) -> String {

@@ -4,11 +4,7 @@ struct TeamRoleEditor: View {
     @EnvironmentObject private var model: AppModel
     @Binding var team: TeamSettings
     @Binding var advisorMode: AdvisorMode
-    private var selectable: [EngineAgent] {
-        let configured = (try? APIAssistantStore(root: model.dataDirectory).all().map(\.agent)) ?? []
-        let assigned = model.state.team?.supporters ?? []
-        return EngineAgent.nativeAgents + EngineAgent.allCases.filter { !$0.isNative && (configured.contains($0) || assigned.contains($0) || APIAssistant.plan($0) != nil) }
-    }
+    private var selectable: [EngineAgent] { model.selectableAssistants }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

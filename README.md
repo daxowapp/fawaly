@@ -35,7 +35,8 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 - **No surprise charges.** A worker billed per use gets no task until you allow it in **Delegation rules**, even when the whole team bills per use. The app says so and offers to switch to your subscription.
 - **Gemini on the team.** It can be the primary, the advisor, the design advisor or a worker. It runs on your Google AI plan through Google’s official Antigravity CLI (`agy`). The app installs it, checks its signature and signs you in from the browser. You can add a Gemini API key instead, which is pay-per-use.
 - **A design advisor.** A separate role for screens and user experience. The primary has to hand it every UI/UX part, and its edit to an interface file is held if it has not asked. When the design advisor is not ready, the app and the primary tell you, so nobody quietly designs without it.
-- **Clear roles, and a model in one click.** The team page shows each role, who has it and on which model. Change them in place, or type a model name yourself.
+- **A new team page.** Each role has its own card, and workers are numbered in the order they get work. You see who is ready or resting, who runs on a subscription and who bills per use. Fill a role, change its model or reorder workers in place, and settle whatever an assistant needs from its own card.
+- **Use my subscription really switches.** The button opens the assistant on its plan and asks for the plan key. A pay-per-use key is never reused, because MiniMax and Z.AI bill by the kind of key.
 
 ## What’s new in 0.8.1
 
@@ -181,7 +182,8 @@ Private modifications do not automatically require a public repository, and the 
 - **مفيش خصم من غير موافقتك.** المساعد اللي بالدفع حسب الاستخدام مش بياخد أي مهمة لحد ما تسمح بده من **قواعد التفويض**، حتى لو الفريق كله كده. والتطبيق بيقولك، ويعرض عليك تحوّل لاشتراكك.
 - **Gemini في الفريق.** ينفع يبقى أساسي أو مستشار أو مستشار تصميم أو عامل. بيشتغل على اشتراك Google AI بتاعك من خلال أداة جوجل الرسمية Antigravity (الأمر `agy`)، والتطبيق بيسطّبها ويراجع توقيعها ويسجّل دخولك من المتصفح. ولو معاك مفتاح Gemini API تقدر تضيفه، وده بالدفع حسب الاستخدام.
 - **مستشار التصميم.** دور مستقل للشاشات وتجربة المستخدم. الأساسي لازم يسلّمه أي جزء UI/UX، ولو حاول يعدّل ملف واجهة قبل ما يسأله بيقف. ولو المستشار مش جاهز، التطبيق والأساسي بيقولولك بدل ما يتعمل التصميم من غيره في صمت.
-- **أدوار واضحة وموديل بضغطة.** صفحة الفريق فيها كل دور ومين فيه وموديله، وتقدر تغيّرهم من مكانهم أو تكتب اسم الموديل بنفسك.
+- **صفحة فريق جديدة.** كل دور في كارت لوحده، والفواعليه مترقّمين بترتيب استلام الشغل. شايف مين جاهز ومين في راحة، ومين على اشتراك ومين بالدفع. تقدر تختار مين في كل دور وتغيّر الموديل والترتيب من مكانك، ولو مساعد ناقصه حاجة زرارها في كارته.
+- **«حوّل للاشتراك» بيحوّل فعلًا.** الزرار بيفتح المساعد على اشتراكه ويطلب مفتاح الاشتراك. مفتاح الدفع بالاستخدام مش بيتنقل للاشتراك، لأن MiniMax وZ.AI بيحاسبوا على حسب نوع المفتاح.
 
 ### إيه الجديد في 0.8.1؟
 

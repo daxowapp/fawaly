@@ -6,11 +6,13 @@ struct TeamIssueList: View {
     @EnvironmentObject private var model: AppModel
     let issues: [TeamIssue]
     var open: (AppPage) -> Void = { _ in }
-    @State private var editing: EngineAgent?
+    /// Buttons go below the text, for a place without room beside it.
+    var narrow = false
+    @State private var editing: AssistantEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(issues, id: \.self) { TeamIssueRow(issue: $0, setup: model.setup, open: open) { editing = $0 } }
+            ForEach(issues, id: \.self) { TeamIssueRow(issue: $0, setup: model.setup, open: open, narrow: narrow) { editing = $0 } }
         }
         .assistantEditor($editing)
     }
@@ -21,15 +23,19 @@ private struct TeamIssueRow: View {
     let issue: TeamIssue
     @ObservedObject var setup: SetupCoordinator
     let open: (AppPage) -> Void
-    let edit: (EngineAgent) -> Void
+    let narrow: Bool
+    let edit: (AssistantEdit) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: issue.advisory ? "info.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(issue.advisory ? Color.secondary : Workshop.warning).accessibilityHidden(true)
-                Text(model.describe(issue)).fixedSize(horizontal: false, vertical: true)
-                Spacer()
+            let row = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            row {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: issue.advisory ? "info.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(issue.advisory ? Color.secondary : Workshop.warning).accessibilityHidden(true)
+                    Text(model.describe(issue)).fixedSize(horizontal: false, vertical: true)
+                }
+                if !narrow { Spacer() }
                 if issue.problem == .primarySignedOut, !setup.primarySigningIn {
                     Button(model.text("بستخدم تطبيق سطح المكتب بس", "I only use the desktop app")) { model.useDesktopPrimary() }.disabled(setup.busy)
                 }
@@ -69,7 +75,7 @@ private struct TeamIssueRow: View {
         case .buildTeam: issue.problem == .noTeam ? model.text("اختار فريقك", "Choose your team") : model.text("عدّل الفريق", "Edit team")
         case .getPrimary: model.text("نزّله", "Get it")
         case .signInPrimary: model.text("سجّل دخول", "Sign in")
-        case .editAssistant: issue.problem == .keyNeeded ? model.text("اكتب المفتاح", "Enter key") : [.paidUse, .planAvailable].contains(issue.problem) ? model.text("حوّل للاشتراك", "Use my subscription") : model.text("افتح إعداداته", "Open its settings")
+        case .editAssistant: issue.problem == .keyNeeded ? model.text("اكتب المفتاح", "Enter key") : issue.offersPlan ? model.text("حوّل للاشتراك", "Use my subscription") : model.text("افتح إعداداته", "Open its settings")
         case .chooseProject: model.text("اختار الفولدر", "Choose folder")
         case .rules: model.text("قواعد التفويض", "Delegation rules")
         case .stopTask: model.text("وقّف المهمة", "Stop the task")
@@ -93,7 +99,7 @@ private struct TeamIssueRow: View {
             let page = switch issue.agent { case .codex: "https://openai.com/codex/"; case .gemini: "https://antigravity.google/product/antigravity-cli"; default: "https://claude.com/download" }
             NSWorkspace.shared.open(URL(string: page)!)
         case .signInPrimary: if let agent = issue.agent { setup.signInPrimary(agent) }
-        case .editAssistant: if let agent = issue.agent { edit(agent) }
+        case .editAssistant: if let agent = issue.agent { edit(AssistantEdit(agent: agent, toPlan: issue.offersPlan)) }
         case .chooseProject: ProjectPicker.choose(model)
         case .rules: model.showSetupCheck = false; open(.rules)
         case .stopTask: if let agent = issue.agent { model.stopStuckTasks(agent) }

@@ -179,6 +179,10 @@ final class AppModel: ObservableObject {
         state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? []) } ?? []
     }
 
+    func member(_ agent: EngineAgent) -> CrewMember {
+        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [])
+    }
+
     /// Who rests now, read at every check because a rest starts and ends by itself.
     private func refreshCooldowns() async {
         let configuration = engine
@@ -602,6 +606,48 @@ final class AppModel: ObservableObject {
         setup.scan()
         setup.verifyConnections()
         showOnboarding = true
+    }
+
+    /// Everyone who can be given a role: the official tools, the plans and the services already set up.
+    var selectableAssistants: [EngineAgent] {
+        let configured = (try? APIAssistantStore(root: dataDirectory).all().map(\.agent)) ?? []
+        let assigned = state.team?.supporters ?? []
+        return EngineAgent.nativeAgents + EngineAgent.allCases.filter { !$0.isNative && (configured.contains($0) || assigned.contains($0) || APIAssistant.plan($0) != nil) }
+    }
+
+    /// Changes a role from the team screen. The primary keeps its connection, so setup is not needed.
+    func assign(_ agent: EngineAgent, to role: TeamSettings.Role) {
+        changeTeam { $0.assign(agent, to: role) }
+        // It may be signed in already, as Google's own tool often is.
+        if agent.isNative, !nativeAgents.contains(agent) { setup.verifyConnections(only: agent) }
+    }
+    func remove(_ agent: EngineAgent, from role: TeamSettings.Role) { changeTeam { $0.remove(agent, from: role) } }
+    func moveWorker(_ worker: EngineAgent, by offset: Int) {
+        guard !busy, !setup.busy, let team = state.team else { return }
+        let moved = (state.delegationPolicy ?? DelegationPolicy()).moving(worker, by: offset, in: team)
+        do {
+            try change {
+                $0.team = moved.team
+                if $0.delegationPolicy != nil { $0.delegationPolicy = moved.policy }
+            }
+            setup.team = moved.team
+        } catch { report(error) }
+    }
+
+    private func changeTeam(_ edit: (inout TeamSettings) -> Void) {
+        guard !busy, !setup.busy, var team = state.team else { return }
+        edit(&team)
+        guard team != state.team else { return }
+        do {
+            try team.validate()
+            try change {
+                if team.advisor == nil { $0.advisors.mode = .off } else if $0.team?.advisor == nil, $0.advisors.mode == .off { $0.advisors.mode = .important }
+                $0.team = team
+                $0.delegationPolicy = $0.delegationPolicy?.following(team)
+            }
+            setup.team = team
+            Task { await checkTeamHealth() }
+        } catch { report(error) }
     }
 
     func cancelTeamEdit() {

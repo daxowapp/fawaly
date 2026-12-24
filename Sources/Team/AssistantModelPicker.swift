@@ -5,19 +5,20 @@ struct AssistantModelPicker: View {
     @EnvironmentObject private var model: AppModel
     let agent: EngineAgent
     @State private var known: [String] = []
+    @State private var usual: String?
     @State private var typing = false
     @State private var typed = ""
 
     /// Not a valid identifier, so no model can have it.
     private static let other = "…"
     private var saved: String { model.state.workerModels?[agent.rawValue] ?? "" }
-    private var values: [String] { Set(known + (saved.isEmpty ? [] : [saved])).sorted() }
+    private var values: [String] { Set(known + (saved.isEmpty ? [] : [saved])).subtracting(usual.map { $0 == saved ? [] : [$0] } ?? []).sorted() }
 
     var body: some View {
         Picker(selection: Binding(get: { saved }, set: { value in
             if value == Self.other { typed = saved; typing = true } else { save(value) }
         })) {
-            Text(model.text("الموديل الافتراضي", "Default model")).tag("")
+            Text(usual ?? model.text("الموديل الافتراضي", "Default model")).tag("")
             ForEach(values, id: \.self) { Text($0).tag($0) }
             Divider()
             Text(model.text("اكتب اسم موديل…", "Enter a model name…")).tag(Self.other)
@@ -27,6 +28,7 @@ struct AssistantModelPicker: View {
             .accessibilityLabel(model.text("موديل \(agent.label)", "\(agent.label) model"))
             .task(id: agent) {
                 known = []
+                usual = agent.isNative ? nil : (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.model
                 guard model.nativeAgents.contains(agent) else { return }
                 known = (try? await NativeModelCatalog.models(agent, root: model.dataDirectory)) ?? []
             }

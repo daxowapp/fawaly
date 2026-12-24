@@ -58,8 +58,8 @@ private struct CrewRow: View {
                 Text(member.agent.label).font(.callout.weight(.semibold))
                 if member.place == nil { Text(model.text("مستشار التصميم", "Design advisor")).font(.caption).foregroundStyle(.secondary) }
                 Spacer(minLength: 8)
-                Text(member.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(color)
-                    .padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.15), in: Capsule())
+                Text(member.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(member.color)
+                    .padding(.horizontal, 9).padding(.vertical, 3).background(member.color.opacity(0.15), in: Capsule())
             }
             Group {
                 Text(member.text(arabic: model.arabic)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
@@ -74,9 +74,11 @@ private struct CrewRow: View {
     }
 
     private var isWorking: Bool { if case .working = member.doing { true } else { false } }
+}
 
-    private var color: Color {
-        switch member.doing {
+extension CrewMember {
+    var color: Color {
+        switch doing {
         case .working: .blue
         case .ready: .green
         case .resting, .waitingTurn: Workshop.warning

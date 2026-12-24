@@ -2,20 +2,25 @@ import SwiftUI
 
 struct PrimaryConnectionPage: View {
     @EnvironmentObject private var model: AppModel
+    let open: (AppPage) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(model.text("ابدأ مهمتك مع فريقك", "Start work with your team")).font(.headline)
-                    Text(model.text("افتح الأساسي واكتب مهمتك. قواعدك بتوجّه الاستشارة والتفويض؛ هنا هتتابع شغل الفواعلي ونتايجهم ومراجعة الأساسي.", "Open your primary and give it your task. Your rules guide consultation and delegation; follow worker results and your primary’s review here."))
-                    DisclosureGroup(model.text("تفاصيل الربط", "Connection details")) {
-                        Text(model.text("ربط MCP محفوظ أثناء الإعداد. توفر الحساب محليًا وحده مش إثبات تنفيذ؛ التقارير وأدلة المراجعة بتظهر في السجل.", "MCP is saved during setup. Local account availability alone does not prove execution; inspect reports and review evidence in the ledger.")).font(.caption)
-                        Text("roster_get · delegate · delegate_batch · consult · consult_decide · review · stop").font(.caption.monospaced()).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 14) {
+            if let team = model.state.team {
+                TeamHomeView(setup: model.setup, team: team, open: open)
+            } else {
+                WorkshopCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(model.text("لسه ما اخترتش فريقك", "You have not chosen your team yet")).font(.headline)
+                        Button(model.text("اختار فريقك", "Choose your team")) { model.restartOnboarding() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy)
                     }
-                    Button(model.text("إعداد الربط والفريق…", "Configure connection and team…")) { model.editTeam() }.disabled(model.busy)
                 }
             }
-            if let team = model.state.team { TeamHomeView(team: team) }
+            DisclosureGroup(model.text("تفاصيل الربط", "Connection details")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.text("ربط MCP محفوظ أثناء الإعداد. توفر الحساب محليًا وحده مش إثبات تنفيذ؛ التقارير وأدلة المراجعة بتظهر في السجل.", "MCP is saved during setup. Local account availability alone does not prove execution; inspect reports and review evidence in the ledger."))
+                    Text("roster_get · delegate · delegate_batch · consult · consult_decide · review · stop").monospaced().textSelection(.enabled)
+                }.font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            }.font(.callout).padding(.horizontal, 4)
         }
     }
 }

@@ -84,6 +84,10 @@ struct APIAssistant: Codable, Equatable, Sendable {
         return next
     }
 
+    /// MiniMax and Z.AI bill by the kind of key, not by the address. A pay-per-use key on
+    /// the plan's address still charges the balance, so it is never moved to the plan.
+    func canUseKey(of old: Self?) -> Bool { old.map { $0.usesPlan == usesPlan } ?? true }
+
     /// Models on this Mac cost nothing, so nothing holds them back.
     private static let localRequestLimit = 10000
 
@@ -182,6 +186,7 @@ enum APIAssistantKeychain {
     /// The key to use for `next`. A provider with a fixed official host keeps its key
     /// when only the way it is billed changes. A custom service never does.
     static func carried(from old: APIAssistant?, to next: APIAssistant, allowInteraction: Bool) throws -> String {
+        guard next.canUseKey(of: old) else { return "" }
         let current = try read(next, allowInteraction: allowInteraction)
         guard current.isEmpty, let old, old.agent == next.agent, APIAssistant.plan(next.agent) != nil, old.endpoint.host == next.endpoint.host else { return current }
         return try read(old, allowInteraction: allowInteraction)
