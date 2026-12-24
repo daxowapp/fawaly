@@ -13,6 +13,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case noTeam
         /// The team has nobody to hand work to.
         case noWorkers
+        /// Each worker is paused, out of requests or waiting for paid use.
+        case noReadyWorker
         /// The user has no Claude Code or Codex of their own to give work to.
         case primaryMissing
         /// The primary's own command, which the user starts, has no sign-in.
@@ -27,6 +29,11 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         /// Claude Code is connected but may skip the team.
         case delegationNotEnforced
         case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
+        /// Every worker bills per use, and the user has not said whether that is fine.
+        case paidTeam
+        /// A task runs past the time its worker was given.
+        case taskStuck
+        case updateAvailable
     }
     let problem: Problem
     var agent: EngineAgent?
@@ -38,25 +45,28 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
     /// Worth telling, but the team works without it.
-    var advisory: Bool { [.oldCopies, .noWorkers, .primarySignedOut, .assistantPaused, .paidUse, .planAvailable, .limitReached].contains(problem) }
+    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck, .updateAvailable].contains(problem) }
     /// Decides which copy of the app runs, so it comes before any setup.
     var aboutThisCopy: Bool { [.misplaced, .olderInstalled, .secondCopy].contains(problem) }
     var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
 
     /// What the user can do about it right where they read it.
-    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules }
+    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules, stopTask, update }
     var action: Action? {
         switch problem {
         case .toolMissing, .launcherMissing, .notConnected, .delegationNotEnforced, .keyUnreadable: .repair
         case .misplaced, .olderInstalled: .install
         case .secondCopy: .openInstalled
         case .oldCopies: .removeCopies
-        case .noTeam, .noWorkers: .buildTeam
+        case .noTeam, .noWorkers, .noReadyWorker: .buildTeam
         case .primaryMissing: .getPrimary
         case .primarySignedOut: .signInPrimary
         case .signInNeeded: .signIn
         case .keyNeeded, .assistantPaused, .planAvailable, .limitReached: .editAssistant
         case .paidUse: hasPlan ? .editAssistant : .rules
+        case .paidTeam: .rules
+        case .taskStuck: .stopTask
+        case .updateAvailable: .update
         case .noProject: .chooseProject
         case .connectedElsewhere, .settingsUnreadable: nil
         }
@@ -73,8 +83,9 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .oldCopies: return text("فيه نسخ قديمة من التطبيق على الماك، وممكن تتفتح بالغلط. هننقلها للـTrash من غير ما نلمس إعداداتك.", "Old copies of the app are on this Mac and could be opened by mistake. They will move to the Trash. Your settings are not touched.")
         case .noTeam: return text("لسه ما اخترتش فريقك.", "You have not chosen your team yet.")
         case .noWorkers: return text("فريقك مفيهوش فواعلي، فمفيش شغل هيتوزّع. ضيف واحد على الأقل.", "Your team has no workers, so no work will be handed over. Add at least one.")
+        case .noReadyWorker: return text("مفيش ولا واحد من الفواعلي يقدر ياخد شغل دلوقتي. حل واحدة من الملاحظات اللي تحت، أو ضيف مساعد تاني.", "None of your workers can take work right now. Settle one of the notes below, or add another assistant.")
         case .primaryMissing: return text("ما لقيناش \(name) على الماك. ده البرنامج اللي هتكتب فيه شغلك. نزّله وسجّل دخولك، وارجع هنا.", "\(name) was not found on this Mac. It is where you write your requests. Install it, sign in, and come back.")
-        case .primarySignedOut: return text("أمر \(name) في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل وتقدر تتخطّى دي.", "The \(name) command in Terminal needs you to sign in. If you only use the desktop app, it has its own sign-in and you can skip this.")
+        case .primarySignedOut: return text("أمر \(name) في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل.", "The \(name) command in Terminal needs you to sign in. If you only use the desktop app, it has its own sign-in.")
         case .toolMissing: return text("\(name) مش متسطّب أو نسخته تالفة. هنسطّبه.", "\(name) is missing or damaged. The app will install it.")
         case .launcherMissing: return text("ملف تشغيل الفريق ناقص. هنرجّعه.", "The team's launcher is missing. The app will restore it.")
         case .notConnected: return text("الفريق مش متوصل بـ\(name).", "The team is not connected to \(name).")
@@ -90,6 +101,9 @@ struct TeamIssue: Equatable, Hashable, Sendable {
             : text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل إلا لو سمحت بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work unless you allow paid workers in Delegation rules.")
         case .planAvailable: return text("\(name) بيتحاسب عليك بالاستخدام. لو عندك اشتراك فيه، حوّله عليه عشان ما تدفعش مرتين.", "\(name) bills you per use. If you have its subscription, switch to it so you do not pay twice.")
         case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
+        case .paidTeam: return text("كل الفواعلي في فريقك بيتحاسبوا بالاستخدام، فكل مهمة بتتخصم من رصيدك. وافق على ده أو اقفله من قواعد التفويض.", "Every worker on your team bills per use, so each task is charged to your balance. Allow this or turn it off in Delegation rules.")
+        case .taskStuck: return text("مهمة عند \(name) عدّت وقتها ولسه شغّالة. وقّفها وراجع اللي اتعمل.", "A task given to \(name) has run past its time. Stop it and review what it did.")
+        case .updateAvailable: return text("فيه نسخة أحدث من التطبيق.", "A newer version of the app is available.")
         case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
         }
     }
@@ -147,6 +161,7 @@ struct TeamHealth: Sendable {
         if team.workers.isEmpty { issues.append(TeamIssue(problem: .noWorkers)) }
         switch await link.access(team.primary) {
         case .missing: issues.append(TeamIssue(problem: .primaryMissing, agent: team.primary))
+        case .signedOut where state.usesDesktopPrimary == true: break
         case .signedOut: issues.append(TeamIssue(problem: .primarySignedOut, agent: team.primary))
         case .ready: break
         }
@@ -173,15 +188,24 @@ struct TeamHealth: Sendable {
             APIAssistant.plan(agent) != nil && configuration.isReady(agent) && configuration.billingLabel(agent) == "provider_account"
                 && !configuration.waitsForPaidApproval(agent, state)
         }.map { TeamIssue(problem: .planAvailable, agent: $0) }
+        if state.allowPaidWorkers == nil, !team.workers.isEmpty, configuration.paidWorkersAllowed(state) { issues.append(TeamIssue(problem: .paidTeam)) }
         let bridge = EngineBridge(configuration: configuration, client: team.primary)
+        var notes: [TeamIssue] = [], ready = false
         for agent in team.workers {
             switch try bridge.standing(agent, state) {
-            case .payPerUse: issues.append(TeamIssue(problem: .paidUse, agent: agent))
-            case .limitReached: issues.append(TeamIssue(problem: .limitReached, agent: agent))
-            case .ready, .notConnected: break
+            case .payPerUse: notes.append(TeamIssue(problem: .paidUse, agent: agent))
+            case .limitReached: notes.append(TeamIssue(problem: .limitReached, agent: agent))
+            case .ready: ready = true
+            case .notConnected: break
             }
         }
+        if !ready, !team.workers.isEmpty, !issues.contains(where: { !$0.advisory && [.tools, .assistants].contains($0.step) }) {
+            issues.append(TeamIssue(problem: .noReadyWorker))
+        }
+        issues += notes
         if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
+        let stuck = Set(try TeamJobLog(root: root).recent(limit: nil).filter { $0.isStuck() }.map(\.worker))
+        issues += EngineAgent.allCases.filter(stuck.contains).map { TeamIssue(problem: .taskStuck, agent: $0) }
         return issues
     }
 

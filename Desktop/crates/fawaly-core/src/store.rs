@@ -297,7 +297,13 @@ impl ApiAssistant {
             Agent::AnthropicApi => ("https://api.anthropic.com/v1/messages", "", ApiFormat::Anthropic),
             _ => ("https://api.openai.com/v1/chat/completions", "", ApiFormat::OpenAi),
         };
-        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit: if agent == Agent::Minimax { 5000 } else { 100 }, max_rounds: 12, subscription: false }
+        // Guards the balance of a service billed per use. Models on this computer cost nothing.
+        let daily_request_limit = match agent {
+            Agent::Minimax => 5000,
+            Agent::Ollama | Agent::Lmstudio => 10_000,
+            _ => 500,
+        };
+        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit, max_rounds: 12, subscription: false }
     }
 
     pub fn is_local(&self) -> bool {
@@ -371,6 +377,28 @@ fn valid_model_or_empty(value: &str) -> bool {
     value.is_empty() || valid_model(value)
 }
 
+/// One saved assistant. A record without the mark was written when every assistant
+/// started at 100 requests a day, so that number was not the user's choice.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    #[serde(flatten)]
+    assistant: ApiAssistant,
+    #[serde(default)]
+    limit_reviewed: bool,
+}
+
+impl Record {
+    fn reviewed(self) -> ApiAssistant {
+        let mut assistant = self.assistant;
+        // A higher limit on any other service could cost the user money.
+        if !self.limit_reviewed && assistant.daily_request_limit == 100 && (assistant.agent == Agent::Minimax || assistant.is_local()) {
+            assistant.daily_request_limit = ApiAssistant::preset(assistant.agent).daily_request_limit;
+        }
+        assistant
+    }
+}
+
 pub struct ApiAssistantStore {
     file: PathBuf,
     /// Hashed account names of keys that were written, so removal can find a key
@@ -392,11 +420,16 @@ impl ApiAssistantStore {
         if data.len() > 65_536 {
             return Err(Error::invalid("Invalid assistant configuration file."));
         }
-        let values: Vec<ApiAssistant> = serde_json::from_slice(&data)?;
+        let values: Vec<ApiAssistant> = serde_json::from_slice::<Vec<Record>>(&data)?.into_iter().map(Record::reviewed).collect();
         for value in &values {
             value.validate()?;
         }
         Ok(values)
+    }
+
+    fn write(&self, values: Vec<ApiAssistant>) -> Result<()> {
+        let records: Vec<Record> = values.into_iter().map(|assistant| Record { assistant, limit_reviewed: true }).collect();
+        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&records)?)
     }
 
     pub fn load(&self, agent: Agent) -> Result<Option<ApiAssistant>> {
@@ -408,12 +441,11 @@ impl ApiAssistantStore {
         let mut values = self.all()?;
         values.retain(|existing| existing.agent != value.agent);
         values.push(value);
-        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&values)?)
+        self.write(values)
     }
 
     pub fn remove(&self, agent: Agent) -> Result<()> {
-        let values: Vec<_> = self.all()?.into_iter().filter(|value| value.agent != agent).collect();
-        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&values)?)
+        self.write(self.all()?.into_iter().filter(|value| value.agent != agent).collect())
     }
 
     fn known_accounts(&self) -> BTreeSet<String> {
@@ -524,6 +556,24 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn an_old_default_limit_is_raised_once_and_a_chosen_one_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ApiAssistantStore::new(root.path());
+        let write = |limits: &[(Agent, u32)]| {
+            // As the versions before this one saved them, without a mark.
+            let values: Vec<_> = limits.iter().map(|(agent, limit)| ApiAssistant { daily_request_limit: *limit, ..ApiAssistant::preset(*agent) }).collect();
+            std::fs::write(root.path().join("api-assistants.json"), serde_json::to_vec(&values).unwrap()).unwrap();
+        };
+        let limit = |agent| store.load(agent).unwrap().unwrap().daily_request_limit;
+        write(&[(Agent::Minimax, 100), (Agent::Deepseek, 100), (Agent::Ollama, 100)]);
+        assert_eq!((limit(Agent::Minimax), limit(Agent::Deepseek), limit(Agent::Ollama)), (5000, 100, 10_000));
+        write(&[(Agent::Minimax, 250)]);
+        assert_eq!(limit(Agent::Minimax), 250);
+        store.save(ApiAssistant { daily_request_limit: 100, ..ApiAssistant::preset(Agent::Minimax) }).unwrap();
+        assert_eq!(limit(Agent::Minimax), 100, "100 chosen from now on is a choice");
+    }
 
     #[test]
     fn missing_state_is_a_fresh_profile() {

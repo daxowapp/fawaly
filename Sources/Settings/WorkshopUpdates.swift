@@ -9,6 +9,9 @@ import SwiftUI
 final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     @Published private(set) var checking = false
     @Published private(set) var message: String?
+    /// The newer version found in the background, if any.
+    @Published private(set) var available: String?
+    private var lastLook = Date.distantPast
     private var lease: WorkActivityLease?
     private var controller: SPUStandardUpdaterController?
     @Published private(set) var installationPending = false
@@ -34,15 +37,7 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         guard !checking else { return }
         do {
             guard canBegin() else { throw FawalyError.invalid(arabic ? "استنى إعداد الفريق والمهام يخلصوا الأول." : "Finish setup and active work before updating.") }
-            if controller == nil {
-                let value = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
-                // Updates are deliberate. Never download/install on a schedule.
-                value.updater.automaticallyChecksForUpdates = false
-                value.updater.automaticallyDownloadsUpdates = false
-                try value.updater.start()
-                controller = value
-            }
-            guard controller?.updater.canCheckForUpdates == true else {
+            guard try updater().canCheckForUpdates else {
                 message = arabic ? "المحدّث بيتجهّز؛ جرّب بعد لحظة." : "The updater is getting ready; try again in a moment."
                 return
             }
@@ -53,11 +48,35 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         } catch { lease = nil; checking = false; message = WorkshopCopy.problem(error, arabic: arabic) }
     }
 
+    /// Asks once a day whether there is a newer version. It downloads and installs nothing.
+    func look() {
+        guard Self.signedBaseline, !checking, Date().timeIntervalSince(lastLook) >= 86400,
+              let updater = try? updater(), !updater.sessionInProgress else { return }
+        lastLook = Date()
+        updater.checkForUpdateInformation()
+    }
+
+    private func updater() throws -> SPUUpdater {
+        if let controller { return controller.updater }
+        let value = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
+        // Updates are deliberate. Never download/install on a schedule.
+        value.updater.automaticallyChecksForUpdates = false
+        value.updater.automaticallyDownloadsUpdates = false
+        try value.updater.start()
+        controller = value
+        return value.updater
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { available = item.displayVersionString }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) { available = nil }
+
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        if updateCheck == .updateInformation { return }
         guard canBegin(), lease != nil else { throw FawalyError.invalid("Finish active work before updating Sudo Interns.") }
     }
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate updateItem: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
+        if updateCheck == .updateInformation { return }
         guard lease != nil else { throw FawalyError.invalid("The update no longer has exclusive engine access.") }
     }
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) { installationPending = true }

@@ -142,10 +142,65 @@ function toast(message) {
 }
 
 /** The engine words its errors in English, because agents read them too. */
-const BUSY = {
+const KNOWN = {
   "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
   "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
   "Sudo Interns is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
+  "The official service download could not be verified.": "ما قدرناش نتأكد إن الملف اللي نزل هو الرسمي. جرّب تاني.",
+  "The download did not pass its integrity check. Please retry.": "الملف اللي نزل مش سليم. جرّب تاني.",
+  "The downloaded service could not be verified or prepared.": "الملف نزل، بس ما قدرناش نتأكد منه أو نجهّزه. جرّب تاني.",
+  "The official download service is unavailable. Please retry.": "موقع التنزيل الرسمي مش بيرد. راجع الإنترنت وجرّب تاني.",
+  "The official service manifest is incomplete.": "بيانات التنزيل الرسمية ناقصة. جرّب تاني بعد شوية.",
+  "The official Claude Code version could not be read.": "ما قدرناش نعرف آخر نسخة رسمية من Claude Code. جرّب تاني.",
+  "The service could not be located after preparation.": "التجهيز خلص بس البرنامج مش موجود. جرّب تاني.",
+  "This service needs to be prepared first.": "الخدمة دي محتاجة تتجهّز الأول.",
+  "Sign-in was not completed. You can retry from this screen.": "تسجيل الدخول ما كملش. تقدر تجرّب تاني من هنا.",
+  "The service has not confirmed your sign-in yet.": "الخدمة لسه ما أكدتش تسجيل دخولك. استنى لحظة وجرّب تاني.",
+  "Sign-in timed out. Please try again.": "وقت تسجيل الدخول خلص. جرّب تاني.",
+  "The sign-in process could not be started or monitored.": "تسجيل الدخول ما بدأش. جرّب تاني.",
+  "Sign-out could not be completed. Please retry.": "تسجيل الخروج ما كملش. جرّب تاني.",
+  "Prepare your primary agent first.": "جهّز الأجنت الأساسي الأول.",
+  "Secure sign-in could not be prepared.": "تسجيل الدخول الآمن ما اتجهّزش. جرّب تاني.",
+  "Invalid sign-in callback. No account was connected.": "رد تسجيل الدخول مش سليم. مفيش حساب اتربط.",
+  "Open your browser to connect OpenRouter.": "افتح المتصفح عشان تربط OpenRouter.",
+  "The local sign-in callback could not start.": "تسجيل الدخول ما قدرش يستقبل رد المتصفح. جرّب تاني.",
+  "OpenRouter sign-in timed out. Try again.": "وقت تسجيل الدخول في OpenRouter خلص. جرّب تاني.",
+  "OpenRouter authorization could not be completed. Try again or use an API key.": "الربط بـOpenRouter ما كملش. جرّب تاني أو استخدم مفتاح API.",
+  "The team connection could not be saved in your primary agent. Please retry.": "ربط الفريق ما اتحفظش عند الأجنت الأساسي. جرّب تاني.",
+  "The primary agent has not confirmed its team settings. Please retry.": "الأجنت الأساسي ما أكدش إعدادات الفريق. جرّب تاني.",
+  "The team connection was saved, but its engine check failed. Please retry.": "الربط اتحفظ، بس فحص تشغيله فشل. جرّب تاني.",
+  "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.": "ملف إعدادات Claude Code ما اتقراش، فسبناه زي ما هو. صلّح ~/.claude/settings.json وجرّب تاني.",
+  "Choose a different agent for each team role.": "اختار أجنت مختلف لكل دور في الفريق.",
+  "Enter a valid service key.": "المفتاح اللي كتبته مش سليم. انسخه تاني كامل.",
+  "Enter this service's key first.": "اكتب مفتاح الخدمة الأول.",
+  "The service key is invalid.": "مفتاح الخدمة مش سليم.",
+  "This service has no subscription plan the app can use.": "الخدمة دي مفيهاش اشتراك التطبيق يقدر يستخدمه.",
+  "This provider must use its official API host. Choose a custom service for another host.": "الخدمة دي لازم تستخدم رابطها الرسمي. لو عندك رابط تاني، اختار خدمة مخصصة.",
+  "A subscription must use the provider's official plan address.": "الاشتراك لازم يستخدم الرابط الرسمي بتاعه.",
+  "OpenRouter must use its official chat endpoint.": "OpenRouter لازم يستخدم الرابط الرسمي بتاعه.",
+  "Invalid assistant configuration file.": "ملف إعدادات المساعدين مش سليم.",
+  "The provider model list is unavailable. Keep the configured model.": "قائمة الموديلات مش متاحة دلوقتي. كمّل بالموديل المكتوب.",
+  "This assistant reached your local daily API-request cap. Change the cap in Sudo Interns or wait until the next UTC day. No fallback was sent.": "المساعد وصل حد الطلبات اليومي اللي إنت حاطه. زوّده من إعداداته أو استنى لبكرة. ما اتبعتش طلب بديل.",
+  "The service returned invalid JSON.": "رد الخدمة مش مفهوم. جرّب تاني.",
+  "No assistant response was returned.": "الخدمة ما رجّعتش أي رد.",
+  "No assistant content was returned.": "الخدمة ما رجّعتش أي رد.",
+  "No usable final response was returned.": "الخدمة ما رجّعتش رد ينفع نستخدمه.",
+  "The API worker reached its time limit. Review any partial edits.": "العامل عدّى الوقت المسموح للمهمة. راجع أي تعديلات ما كملتش.",
+  "The API worker reached its round limit. Review partial edits before continuing.": "العامل خلّص عدد الجولات المسموح. راجع أي تعديلات ما كملتش قبل ما تكمّل.",
+  "The worker conversation reached its size limit.": "المحادثة مع العامل وصلت أقصى حجم. قسّم المهمة لأجزاء أصغر.",
+  "Connect this assistant in Sudo Interns first.": "اربط المساعد ده في الفواعلي الأول.",
+  "Sudo Interns could not start the worker process.": "العامل ما بدأش. جرّب تاني.",
+  "Sudo Interns lost the worker process.": "الاتصال بالعامل اتقطع. راجع المشروع قبل ما تجرّب تاني.",
+  "The worker exceeded its output limit.": "رد العامل أكبر من المسموح. قسّم المهمة لأجزاء أصغر.",
+  "Workspace access is off. Choose and approve this project folder from the Sudo Interns home screen first.": "الوصول للمشاريع مقفول. اختار فولدر المشروع ووافق عليه من الصفحة الرئيسية الأول.",
+  "Choose a specific, existing project folder.": "اختار فولدر مشروع محدد وموجود.",
+  "Invalid worker model identifier.": "اسم الموديل مش سليم.",
+  "Choose a timeout from 1 to 3600 seconds and an order of assigned workers.": "اختار وقت من ثانية لحد ساعة، وترتيب للفواعلي اللي في فريقك.",
+  "A skill download did not match its pinned checksum. Nothing was installed.": "ملف المهارة اللي نزل مش مطابق للأصلي. ما اتسطّبش حاجة.",
+  "This package is already installed. Existing files were preserved.": "المهارة دي متسطّبة بالفعل. ملفاتك زي ما هي.",
+  "This project already has a skill with the same name, possibly in another folder. It was preserved.": "المشروع فيه مهارة بنفس الاسم. سبناها زي ما هي.",
+  "An existing instruction section differs. Review it before installing.": "فيه تعليمات موجودة مختلفة عن اللي هنضيفها. راجعها قبل التثبيت.",
+  "The installation scope changed. Review the destination again.": "مكان التثبيت اتغيّر. راجعه تاني.",
 };
 /** Why a worker stopped. What a service itself said stays in its own words. */
 const STOPPED = {
@@ -155,12 +210,29 @@ const STOPPED = {
   "The worker rejected its isolated sign-in. Reconnect it in Services.": "تسجيل دخول العامل اترفض. اربطه تاني من صفحة المساعدين.",
   "Stopped by the user. Review any partial changes before continuing.": "إنت وقّفت المهمة. راجع أي تعديلات ما كملتش.",
 };
+/** What an API assistant reports when its service answers with an error. */
+const REFUSED = [
+  ["The service rejected the key. Check it in Assistants & plans.", "الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات."],
+  ["The account has no balance left.", "رصيد الحساب خلص."],
+  ["The service does not know this address or model.", "الخدمة مش عارفة الرابط أو الموديل ده."],
+  ["The account reached a limit at the service, or its balance ran out.", "الحساب وصل حد عند الخدمة، أو رصيده خلص."],
+  ["The service has a problem on its side. Try again later.", "فيه مشكلة عند الخدمة نفسها. جرّب بعد شوية."],
+  ["Check the key, model or provider limits.", "راجع المفتاح أو الموديل أو حدود الخدمة."],
+  [" No automatic retry or paid fallback was sent.", " ما اتبعتش محاولة تانية ولا طلب مدفوع بديل."],
+  [" It said: ", " وده ردها: "],
+];
+function refused(message) {
+  const status = / returned HTTP (\d{3})\./;
+  if (!/^[^\n]{1,40} returned HTTP \d{3}\. /.test(message)) return null;
+  return REFUSED.reduce((text, [english, arabic]) => text.replace(english, () => arabic), message.replace(status, " رفضت الطلب (HTTP $1)."));
+}
 function problem(error) {
   const message = String(error);
   if (!ui.arabic) return message;
-  if (BUSY[message]) return BUSY[message];
-  const known = Object.keys(STOPPED).find((english) => message.startsWith(english));
-  return known ? STOPPED[known] + message.slice(known.length).replace(" Review the workspace for partial edits.", " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.") : message;
+  const known = KNOWN[message] ?? refused(message);
+  if (known) return known;
+  const reason = Object.keys(STOPPED).find((english) => message.startsWith(english));
+  return reason ? STOPPED[reason] + message.slice(reason.length).replace(" Review the workspace for partial edits.", " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.") : message;
 }
 
 function report(error) {
@@ -758,10 +830,13 @@ function issueText(issue) {
   }[issue.problem];
 }
 
+const issueKey = (issue) => `${issue.problem}:${issue.agent ?? ""}`;
+
 function healthCard() {
   if (!ui.health) return null;
   if (ui.repairing) return h("div", { class: "notice" }, busyRow(ui.repairing), h("button", { class: "btn", onclick: () => invoke("cancel_operation") }, t("إلغاء", "Cancel")));
-  if (!ui.health.length) return h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "badge good", "data-testid": "team-healthy" }, t("الفريق جاهز ومتوصل", "The team is ready and connected"))));
+  const again = h("button", { class: "btn", disabled: ui.busy, "data-testid": "check-system", onclick: () => run("health", loadHealth) }, t("فحص جاهزية النظام", "Check the system"));
+  if (!ui.health.length) return h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "badge good grow", "data-testid": "team-healthy" }, t("الفريق جاهز ومتوصل", "The team is ready and connected")), again));
   const automatic = ui.health.some((issue) => issue.automatic);
   const page = (issue) => (issue.problem === "no_project" ? "connection" : ["sign_in_needed", "key_needed", "key_unreadable", "assistant_paused"].includes(issue.problem) ? "assistants" : null);
   const action = (issue) => {
@@ -777,7 +852,7 @@ function healthCard() {
     ui.health.map((issue) => h("div", { class: "status-line" }, h("span", {}, issueText(issue)), action(issue) && h("button", { class: "btn", disabled: ui.busy, "data-testid": `fix-${issue.problem}`, onclick: action(issue)[1] }, action(issue)[0]))),
     ui.busy === "primary-in" && h("div", { class: "row" }, busyRow(t("كمّل تسجيل الدخول في المتصفح", "Complete sign-in in your browser")), ui.browserUrl && h("button", { class: "btn", onclick: () => openLink(ui.browserUrl) }, t("افتح صفحة تسجيل الدخول", "Open sign-in page")), h("button", { class: "btn", onclick: () => invoke("cancel_operation") }, t("إلغاء", "Cancel"))),
     ui.failures.map((failure) => h("p", { class: "small" }, failure.agent && `${label(failure.agent)}: `, h("bdi", {}, problem(failure.message)))),
-    automatic && h("button", { class: "btn primary", style: "align-self:flex-start", disabled: ui.busy, "data-testid": "fix-everything", onclick: () => repairTeam(false) }, t("صلّح كل حاجة", "Fix everything"))
+    h("div", { class: "row" }, automatic && h("button", { class: "btn primary", disabled: ui.busy, "data-testid": "fix-everything", onclick: () => repairTeam(false) }, t("صلّح كل حاجة", "Fix everything")), again)
   );
 }
 
@@ -1243,6 +1318,14 @@ async function start() {
     render();
   });
   // Work runs in another app, so the pages that show it look again on their own.
+  // A sign-in or a connection can break while the user works in another app.
+  setInterval(async () => {
+    if (ui.busy || ui.modal || ui.repairing || !ui.health || ui.data.state.onboardingVersion == null) return;
+    const known = new Set(ui.health.map(issueKey));
+    await loadHealth();
+    const fresh = ui.health?.find((issue) => !known.has(issueKey(issue)));
+    if (fresh) toast(issueText(fresh));
+  }, 300000);
   setInterval(() => {
     if (!document.hidden && !ui.busy && !ui.modal && ["home", "tasks", "advisor", "usage"].includes(ui.page) && ui.data.state.onboardingVersion != null) refreshActivity();
   }, 5000);

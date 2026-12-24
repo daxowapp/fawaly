@@ -2,7 +2,7 @@ import Foundation
 
 /// One copy of this app on the Mac.
 struct AppCopy: Equatable, Sendable {
-    static let identifier = "com.daxow.fawaly.rebuilt"
+    static let identifier = AppIdentity.bundle
     let url: URL
     let version: String
     let build: String

@@ -411,6 +411,13 @@
 			"path" = "Sources/Team/DelegationRulesPage.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"FAA295D5AFB9DE3E67505B80" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "Readiness.swift";
+			"path" = "Sources/Team/Readiness.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"28D5DD3BAFE361C571AE5851" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -472,6 +479,13 @@
 			"lastKnownFileType" = "sourcecode.swift";
 			"name" = "WorkshopCopy.swift";
 			"path" = "Sources/WorkshopCopy.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"6146EBB0FD4BB9E6E0612530" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "WorkshopErrors.swift";
+			"path" = "Sources/WorkshopErrors.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"AA8BBF4EC163EE3B533C9360" = {
@@ -612,6 +626,13 @@
 			"lastKnownFileType" = "sourcecode.swift";
 			"name" = "ProjectSkillsTests.swift";
 			"path" = "Tests/ProjectSkillsTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"3229C4A6FE538B4E23A1A02A" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "ReadinessTests.swift";
+			"path" = "Tests/ReadinessTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"325E41880187346FA13640BC" = {
@@ -918,6 +939,7 @@
 				"5FA5C6C16806FEBEDA46F99A",
 				"997F6E5A71F59482ED42445E",
 				"A9F200998AA763CC87C7267E",
+				"FAA295D5AFB9DE3E67505B80",
 				"28D5DD3BAFE361C571AE5851",
 				"AD7B88DFECE04CBC57F1499D",
 				"B2A3C73A2D6102B978D1D39D",
@@ -927,6 +949,7 @@
 				"8329CDDD897D17CE19810A2C",
 				"D9A610E81BA0982BDB4D8281",
 				"E80FA70F64AA76E36F39AF89",
+				"6146EBB0FD4BB9E6E0612530",
 				"AA8BBF4EC163EE3B533C9360",
 				"CE06E59FC39628A47EC21427",
 				"873C0735CB45419104CFFCC5",
@@ -982,6 +1005,7 @@
 				"A8660760C1E50B9FA80F8951",
 				"3E3417178BD558C45C52B895",
 				"FFCFE2757FBD01EE4BE62D3D",
+				"3229C4A6FE538B4E23A1A02A",
 				"325E41880187346FA13640BC",
 				"F27C02509F8AEAB5393E2E3B",
 				"3326838B94BB4A61AADED755",
@@ -1075,10 +1099,11 @@
 				"PRODUCT_NAME" = "Fawaly Rebuilt";
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
-				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
 				"MARKETING_VERSION" = "0.8.1";
-				"CURRENT_PROJECT_VERSION" = "32";
-				"INFOPLIST_KEY_CFBundleDisplayName" = "Sudo Interns";
+				"CURRENT_PROJECT_VERSION" = "33";
+				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
+				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "Config/Fawaly-Info.plist";
@@ -1103,8 +1128,9 @@
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
 				"MARKETING_VERSION" = "0.8.1";
-				"CURRENT_PROJECT_VERSION" = "32";
-				"INFOPLIST_KEY_CFBundleDisplayName" = "Sudo Interns";
+				"CURRENT_PROJECT_VERSION" = "33";
+				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
+				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "Config/Fawaly-Info.plist";
@@ -1426,6 +1452,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A9F200998AA763CC87C7267E";
 		};
+		"AD02A158B3A8765B9A7E03C2" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "FAA295D5AFB9DE3E67505B80";
+		};
 		"93E6B571DDC808701F99E55A" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "28D5DD3BAFE361C571AE5851";
@@ -1461,6 +1491,10 @@
 		"021CD44B2CFAEB3556E4756C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "E80FA70F64AA76E36F39AF89";
+		};
+		"D5CBF7E214A4CAE32C3A2E9E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6146EBB0FD4BB9E6E0612530";
 		};
 		"29C52FDF8BC1BEC6A53750D5" = {
 			"isa" = "PBXBuildFile";
@@ -1540,6 +1574,7 @@
 				"388946C93C1BC4623AE19C6C",
 				"3BE6DBEDF77B387E68CF1EF7",
 				"3564F6E31719F5DF277FA4BD",
+				"AD02A158B3A8765B9A7E03C2",
 				"93E6B571DDC808701F99E55A",
 				"2552D16FEB14B8FA3692FF45",
 				"55F1EF69D32A32C2EB4D67A8",
@@ -1549,6 +1584,7 @@
 				"66348DB10A036DC999E60FEE",
 				"A26ED39BD42D690474A9999A",
 				"021CD44B2CFAEB3556E4756C",
+				"D5CBF7E214A4CAE32C3A2E9E",
 				"29C52FDF8BC1BEC6A53750D5",
 				"D06748EAF42777CCC8D40D46",
 				"0C322136AA644B9F1C4BFA15",
@@ -1732,6 +1768,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "FFCFE2757FBD01EE4BE62D3D";
 		};
+		"0380B0C09EF58C0B886D6B17" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "3229C4A6FE538B4E23A1A02A";
+		};
 		"AC6C3EC48B8DF7738523C0E2" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "325E41880187346FA13640BC";
@@ -1792,6 +1832,7 @@
 				"A6A927976177780D795AC0D1",
 				"B04BB81AE0ABF37D32E9E0F5",
 				"D56B911D8A2609A9C038A1D1",
+				"0380B0C09EF58C0B886D6B17",
 				"AC6C3EC48B8DF7738523C0E2",
 				"CA5BC407AF13EAEC97C80C1D",
 				"DC933812E1D1CF72FA88ED46",

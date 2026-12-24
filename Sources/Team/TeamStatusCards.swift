@@ -19,7 +19,11 @@ struct TeamHealthCard: View {
             } else if let issues = model.health {
                 WorkshopCard {
                     if issues.isEmpty {
-                        Label(model.text("الفريق جاهز ومتوصل", "The team is ready and connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        HStack {
+                            Label(model.text("الفريق جاهز ومتوصل", "The team is ready and connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Spacer()
+                            ReadinessButton()
+                        }
                     } else { problems(issues) }
                 }
             }
@@ -32,12 +36,41 @@ struct TeamHealthCard: View {
                 .font(.headline).foregroundStyle(Workshop.warning)
             TeamIssueList(issues: issues, open: open)
             ForEach(model.repairFailures, id: \.self) { failure in
-                Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(failure.message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(WorkshopCopy.report(failure.message, arabic: model.arabic))).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            if issues.contains(where: \.automatic) {
-                Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }
-                    .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy)
+            HStack {
+                if issues.contains(where: \.automatic) {
+                    Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }
+                        .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy)
+                }
+                ReadinessButton()
             }
+        }
+    }
+}
+
+/// Opens the full check, whatever its last result was.
+struct ReadinessButton: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        Button(model.text("فحص جاهزية النظام", "Check the system")) { model.openSetupCheck() }.disabled(model.showOnboarding || model.setup.busy)
+    }
+}
+
+/// Tells the user on every page about something that went wrong while they worked.
+struct HealthAlertBanner: View {
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        if let issue = model.alert {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Workshop.warning).accessibilityHidden(true)
+                Text(issue.text(arabic: model.arabic)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(model.text("أصلح الآن", "Fix now")) { model.settleAlert() }.buttonStyle(WorkshopPrimaryButtonStyle())
+                Button { model.alert = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(model.text("إخفاء التنبيه", "Dismiss"))
+            }
+            .padding(.horizontal, 24).padding(.vertical, 10)
+            .background(Workshop.yellow.opacity(0.18))
         }
     }
 }

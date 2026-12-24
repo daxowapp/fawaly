@@ -32,10 +32,14 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ## What’s new in 0.8.1
 
-- **Subscriptions first.** A worker billed per use gets no task while your team also has a subscription or local worker, unless you allow it in **Delegation rules**. The app says when a worker is skipped for this or for its daily limit.
+- **The app checks itself.** On first launch, and any time from **Check the system**, it goes through your copies of the app, the official tools, the connection to your primary agent, sign-ins, each assistant and your project folders. Every step says what is ready and what is missing, with a button to settle it.
+- **It tells you when something breaks.** While it runs, it watches for an ended sign-in, a key it cannot read, an assistant that went back to pay per use, a broken connection, a stuck task or a new version, and offers **Fix now**.
+- **Subscriptions only, if you want.** A worker billed per use gets no task while your team also has a subscription or local worker. **Use subscriptions only** in **Delegation rules** refuses pay-per-use work altogether, and allowing it asks you first.
+- **One copy, updated safely.** Opening a newer copy can replace the installed one. The old one goes to the Trash; your settings and keys stay. A second copy no longer takes the team or its keys.
+- **GLM and MiniMax in the first setup.** Give your plan key there and test it on the spot.
+- **Reasons you can act on.** A stopped worker or a refused key now says why, in Arabic too.
 - **Settings no longer wait.** You can save one assistant, or remove a project’s access, while another assistant works.
-- **MiniMax starts at 5,000 requests a day.** This is the app’s own limit for new pay-per-use connections. A saved limit stays as you set it.
-- **A second copy keeps its hands off.** It no longer takes the team or its keys from the installed app.
+- **Limits that do not get in the way.** MiniMax starts at 5,000 requests a day, local models at 10,000 and other pay-per-use services at 500. A MiniMax or local assistant still on the old default of 100 is raised once. A limit you chose stays.
 
 ## What’s new in 0.8.0
 
@@ -163,10 +167,14 @@ Private modifications do not automatically require a public repository, and the 
 
 ### إيه الجديد في 0.8.1؟
 
-- **الاشتراكات الأول.** المساعد اللي بالدفع حسب الاستخدام مش بياخد شغل طول ما في الفريق اشتراك أو موديل محلي، إلا لو سمحت من **قواعد التفويض**. والتطبيق بيقولك لو مساعد اتخطّى للسبب ده أو عشان وصل حده اليومي.
+- **التطبيق بيفحص نفسه.** أول ما تفتحه، وأي وقت من **فحص جاهزية النظام**، بيراجع نسخ التطبيق والأدوات الرسمية والربط مع الوكيل الأساسي وتسجيل الدخول وكل مساعد وفولدرات مشاريعك. كل خطوة بتقول إيه الجاهز وإيه الناقص، وجنبها زرار يحلّها.
+- **وبينبّهك لو حاجة وقعت.** وهو شغّال بيراقب لو تسجيل دخول انتهى، أو مفتاح ما اتقراش، أو مساعد رجع للدفع بالاستخدام، أو الربط اتقطع، أو مهمة علّقت، أو فيه نسخة جديدة، ومعاه زرار **أصلح الآن**.
+- **الاشتراكات بس، لو عايز.** المساعد اللي بالدفع حسب الاستخدام مش بياخد شغل طول ما في الفريق اشتراك أو موديل محلي. واختيار **استخدام الاشتراكات فقط بدون تكلفة إضافية** في **قواعد التفويض** بيمنعه خالص، ولو سمحت بيه بيسألك الأول.
+- **نسخة واحدة وتحديث آمن.** لما تفتح نسخة أحدث، تقدر تحطها مكان المتسطّبة. القديمة بتروح الـTrash، وإعداداتك ومفاتيحك زي ما هي. والنسخة التانية ما بقتش تاخد الفريق أو المفاتيح.
+- **GLM وMiniMax من أول إعداد.** اكتب مفتاح اشتراكك هناك وجرّبه في ساعتها.
+- **أسباب مفهومة.** لو عامل وقف أو مفتاح اترفض، التطبيق بيقولك ليه بالعربي.
 - **الإعدادات ما بتستناش.** تقدر تحفظ مساعد أو تشيل إذن مشروع ومساعد تاني شغّال.
-- **MiniMax بيبدأ بـ5000 طلب في اليوم.** ده حد التطبيق للربط الجديد بالدفع حسب الاستخدام. الحد المحفوظ عندك بيفضل زي ما هو.
-- **النسخة التانية ما تلمسش حاجة.** ما بقتش تاخد الفريق أو المفاتيح من النسخة المتسطّبة.
+- **حدود ما بتعطلش الشغل.** MiniMax بيبدأ بـ5000 طلب في اليوم، والموديلات المحلية بـ10000، وباقي خدمات الدفع بالاستخدام بـ500. ولو MiniMax أو مساعد محلي لسه على الـ100 القديمة، بنرفعها مرة واحدة. والحد اللي إنت اخترته بيفضل زي ما هو.
 
 ### إيه الجديد في 0.8.0؟
 

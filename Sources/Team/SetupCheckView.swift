@@ -30,6 +30,9 @@ private struct TeamIssueRow: View {
                     .foregroundStyle(issue.advisory ? Color.secondary : Workshop.warning).accessibilityHidden(true)
                 Text(issue.text(arabic: model.arabic)).fixedSize(horizontal: false, vertical: true)
                 Spacer()
+                if issue.problem == .primarySignedOut, !setup.primarySigningIn {
+                    Button(model.text("بستخدم تطبيق سطح المكتب بس", "I only use the desktop app")) { model.useDesktopPrimary() }.disabled(setup.busy)
+                }
                 if let title { Button(title, action: act).disabled(model.busy || model.movingApp || setup.busy) }
             }
             if issue.problem == .oldCopies {
@@ -53,7 +56,7 @@ private struct TeamIssueRow: View {
                 Button(model.text("إلغاء", "Cancel")) { setup.cancel() }
             }
         } else if let problem = setup.primaryIssue {
-            Text(WorkshopCopy.brand(problem)).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled)
+            Text(WorkshopCopy.brand(WorkshopCopy.report(problem, arabic: model.arabic))).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled)
         }
     }
 
@@ -63,12 +66,14 @@ private struct TeamIssueRow: View {
         case .install: model.text("سطّب وافتح", "Install and open")
         case .openInstalled: model.text("افتح المتسطّبة", "Open the installed one")
         case .removeCopies: model.text("شيل القديم", "Remove old copies")
-        case .buildTeam: model.text("اختار فريقك", "Choose your team")
+        case .buildTeam: issue.problem == .noTeam ? model.text("اختار فريقك", "Choose your team") : model.text("عدّل الفريق", "Edit team")
         case .getPrimary: model.text("نزّله", "Get it")
         case .signInPrimary: model.text("سجّل دخول", "Sign in")
         case .editAssistant: issue.problem == .keyNeeded ? model.text("اكتب المفتاح", "Enter key") : [.paidUse, .planAvailable].contains(issue.problem) ? model.text("حوّل للاشتراك", "Use my subscription") : model.text("افتح إعداداته", "Open its settings")
         case .chooseProject: model.text("اختار الفولدر", "Choose folder")
         case .rules: model.text("قواعد التفويض", "Delegation rules")
+        case .stopTask: model.text("وقّف المهمة", "Stop the task")
+        case .update: model.text("حدّث", "Update")
         // The sign-in controls below the text have their own button.
         case .signIn, nil: nil
         }
@@ -87,6 +92,8 @@ private struct TeamIssueRow: View {
         case .editAssistant: if let agent = issue.agent { edit(agent) }
         case .chooseProject: ProjectPicker.choose(model)
         case .rules: model.showSetupCheck = false; open(.rules)
+        case .stopTask: if let agent = issue.agent { model.stopStuckTasks(agent) }
+        case .update: model.showSetupCheck = false; open(.settings); model.updates.check(arabic: model.arabic)
         case .signIn, nil: break
         }
     }
@@ -101,9 +108,9 @@ struct SetupCheckView: View {
     @ObservedObject var setup: SetupCoordinator
     let open: (AppPage) -> Void
 
-    private var issues: [TeamIssue] { model.health ?? [] }
-    private var needed: [TeamIssue] { issues.filter { !$0.advisory } }
-    private var advice: [TeamIssue] { issues.filter(\.advisory) }
+    private var readiness: Readiness { Readiness(issues: model.health, team: model.state.team) }
+    private var assistants: [EngineAgent] { model.state.team?.supporters ?? [] }
+    private var untested: [EngineAgent] { assistants.filter { model.assistantTests[$0] != nil || model.lastAnswer($0) == nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -117,15 +124,11 @@ struct SetupCheckView: View {
                             Button(model.text("إلغاء", "Cancel")) { model.cancelRepair() }
                         }
                     }
-                    if !needed.isEmpty { TeamIssueList(issues: needed, open: open) }
                     ForEach(model.repairFailures, id: \.self) { failure in
-                        Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(failure.message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(WorkshopCopy.report(failure.message, arabic: model.arabic))).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
-                    if !advice.isEmpty {
-                        Text(model.text("تنبيهات", "Worth knowing")).font(.headline)
-                        TeamIssueList(issues: advice, open: open)
-                    }
-                    if needed.isEmpty, let primary = model.state.team?.primary {
+                    ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
+                    if readiness.complete, let primary = model.state.team?.primary {
                         Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.right.circle")
                         if primary == .claude {
                             Text(model.text("لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "It should begin with “Sudo Interns is on”.")).font(.callout).foregroundStyle(.secondary)
@@ -136,8 +139,8 @@ struct SetupCheckView: View {
             HStack {
                 Button(model.text("افحص تاني", "Check again")) { Task { await model.checkTeamHealth() } }.disabled(model.repairingTeam || setup.busy)
                 Spacer()
-                Button(needed.isEmpty ? model.text("تمام", "Done") : model.text("بعدين", "Later")) { dismiss() }.disabled(setup.busy || model.movingApp)
-                if needed.contains(where: \.automatic) {
+                Button(readiness.complete ? model.text("تمام", "Done") : model.text("بعدين", "Later")) { dismiss() }.disabled(setup.busy || model.movingApp)
+                if model.health?.contains(where: \.automatic) == true {
                     Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }
                         .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || setup.busy || model.repairingTeam)
                 }
@@ -153,7 +156,134 @@ struct SetupCheckView: View {
     }
 
     private var title: String {
-        if !needed.isEmpty { return model.text("ناقص كام حاجة عشان الفريق يشتغل", "A few things are missing before the team can work") }
+        if model.health == nil { return model.text("بنفحص جاهزية النظام…", "Checking the system…") }
+        if !readiness.complete { return model.text("ناقص كام حاجة عشان الفريق يشتغل", "A few things are missing before the team can work") }
+        if !untested.isEmpty { return model.text("كل حاجة متوصلة، فاضل تجربة الاتصال", "Everything is connected. Test the assistants next") }
         return model.text("الفريق جاهز", "The team is ready")
+    }
+}
+
+/// One step of the check: ready, or what it needs with the button that settles it.
+private struct ReadinessStepView: View {
+    @EnvironmentObject private var model: AppModel
+    let step: Readiness.Step
+    let readiness: Readiness
+    let assistants: [EngineAgent]
+    let open: (AppPage) -> Void
+
+    var body: some View {
+        let status = readiness.status(step)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                icon(status).frame(width: 18).accessibilityHidden(true)
+                Text(title).font(.headline)
+                Spacer()
+                Text(summary(status)).font(.caption).foregroundStyle(.secondary)
+            }.accessibilityElement(children: .combine)
+            Group {
+                if case .needs(let issues) = status { TeamIssueList(issues: issues, open: open) }
+                if step == .assistants, status != .waiting, status != .checking {
+                    ForEach(assistants, id: \.self) { AssistantReadinessRow(agent: $0, blocked: blocked(status, $0)) }
+                }
+            }.padding(.leading, 28)
+        }
+    }
+
+    /// An assistant that still needs a key or a sign-in has nothing to test.
+    private func blocked(_ status: Readiness.Status, _ agent: EngineAgent) -> Bool {
+        guard case .needs(let issues) = status else { return false }
+        return issues.contains { $0.agent == agent && [.signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused].contains($0.problem) }
+    }
+
+    @ViewBuilder private func icon(_ status: Readiness.Status) -> some View {
+        switch status {
+        case .checking: ProgressView().controlSize(.small)
+        case .waiting: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
+        case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .needs(let issues):
+            let advice = issues.allSatisfy(\.advisory)
+            Image(systemName: advice ? "info.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(advice ? Color.secondary : Workshop.warning)
+        }
+    }
+
+    private var primary: String { model.state.team?.primary.label ?? model.text("الأساسي", "your primary") }
+
+    private var title: String {
+        switch step {
+        case .copies: model.text("نسخة التطبيق", "This app")
+        case .tools: model.text("البرامج اللي الفريق بيشتغل بيها", "Tools the team runs on")
+        case .connection: model.text("الربط بـ\(primary)", "Connection to \(primary)")
+        case .signIn: model.text("دخول \(primary)", "\(primary) sign-in")
+        case .assistants: model.text("المساعدين", "Assistants")
+        case .project: model.text("فولدر المشروع", "Project folder")
+        }
+    }
+
+    private func summary(_ status: Readiness.Status) -> String {
+        switch status {
+        case .checking: return model.text("بنفحص…", "Checking…")
+        case .waiting: return model.text("هيتفحص بعد اللي فوقه", "Checked after the steps above")
+        case .needs(let issues): return issues.allSatisfy(\.advisory) ? model.text("شغّال، وفيه ملاحظة", "Works, with a note") : model.text("محتاج خطوة", "Needs a step")
+        case .ready: break
+        }
+        switch step {
+        case .copies: return model.text("نسخة واحدة ومتسطّبة صح", "One copy, installed correctly")
+        case .tools: return model.text("متسطّبة وسليمة", "Installed and intact")
+        case .connection:
+            guard model.state.team?.primary == .claude else { return model.text("متوصل", "Connected") }
+            return model.state.allowDirectEdits == true
+                ? model.text("متوصل، بس إنت سامح له يعدّل من غير توزيع", "Connected, and you let it edit without delegating")
+                : model.text("متوصل، وقواعد توزيع الشغل متركّبة", "Connected, with the delegation rules in place")
+        case .signIn: return model.state.usesDesktopPrimary == true ? model.text("من جوه تطبيق سطح المكتب", "Handled in its desktop app") : model.text("مفيش مشكلة في الدخول", "No sign-in problem found")
+        case .assistants: return model.text("الدخول والمفاتيح تمام", "Sign-ins and keys are in place")
+        case .project: return model.text("فيه فولدر مسموح", "A folder is approved")
+        }
+    }
+}
+
+/// How one assistant is paid for, and whether it really answers.
+private struct AssistantReadinessRow: View {
+    @EnvironmentObject private var model: AppModel
+    let agent: EngineAgent
+    let blocked: Bool
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Text(agent.label).font(.callout.weight(.semibold))
+                Text(billing).font(.caption).foregroundStyle(paid ? Workshop.warning : .secondary)
+                Spacer()
+                if model.assistantTests[agent] == .running {
+                    ProgressView().controlSize(.small)
+                    Text(model.text("بنجرّبه…", "Testing…")).font(.caption)
+                } else if !blocked {
+                    if failure == nil, let answered = model.lastAnswer(agent) {
+                        Label { Text(model.text("ردّ ", "Answered ")) + Text(answered, format: .dateTime.day().month().hour().minute()) } icon: { Image(systemName: "checkmark.circle.fill") }
+                            .font(.caption).foregroundStyle(.green)
+                    } else if failure == nil {
+                        Text(model.text("لسه ما اتجرّبش", "Not tested yet")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button(model.text("جرّب الاتصال", "Test")) { if paid { confirming = true } else { model.testAssistant(agent) } }
+                        .accessibilityLabel(model.text("جرّب اتصال \(agent.label)", "Test \(agent.label)"))
+                }
+            }
+            if let failure { Text(failure).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+        }
+        .confirmationDialog(model.text("الاختبار ده بفلوس", "This test costs money"), isPresented: $confirming) {
+            Button(model.text("ابعت الاختبار", "Send the test")) { model.testAssistant(agent) }
+        } message: {
+            Text(model.text("هنبعت طلب قصير واحد لـ\(agent.label)، وهيتخصم من رصيد الدفع بالاستخدام.", "One short request goes to \(agent.label) and is charged to your pay-per-use balance."))
+        }
+    }
+
+    private var failure: String? { if case .failed(let message) = model.assistantTests[agent] { message } else { nil } }
+    private var paid: Bool { model.billing(agent) == "provider_account" }
+    private var billing: String {
+        switch model.billing(agent) {
+        case "subscription": model.text("على اشتراكك", "On your subscription")
+        case "local_endpoint": model.text("على الماك، من غير تكلفة", "On this Mac, free")
+        default: model.text("بيتحاسب بالاستخدام", "Billed per use")
+        }
     }
 }

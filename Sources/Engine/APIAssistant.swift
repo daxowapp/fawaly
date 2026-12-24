@@ -10,7 +10,8 @@ struct APIAssistant: Codable, Equatable, Sendable {
     var model: String
     var format: Format
     var enabled = true
-    var dailyRequestLimit = 100
+    /// Guards the balance of a service billed per use. A plan has limits of its own.
+    var dailyRequestLimit = 500
     var maxRounds = 12
     /// Reply size requested from the service for each round. Nil keeps the
     /// default, which every supported service accepts; a larger value must be
@@ -83,14 +84,17 @@ struct APIAssistant: Codable, Equatable, Sendable {
         return next
     }
 
+    /// Models on this Mac cost nothing, so nothing holds them back.
+    private static let localRequestLimit = 10000
+
     static func preset(_ agent: EngineAgent) -> Self {
         switch agent {
         case .zai: .init(agent: agent, endpoint: URL(string: "https://api.z.ai/api/paas/v4/chat/completions")!, model: "glm-5.3", format: .openAI)
         case .minimax: .init(agent: agent, endpoint: URL(string: "https://api.minimax.io/anthropic/v1/messages")!, model: "MiniMax-M3.1-Flash", format: .anthropic, dailyRequestLimit: 5000)
         case .deepseek: .init(agent: agent, endpoint: URL(string: "https://api.deepseek.com/chat/completions")!, model: "deepseek-flash", format: .openAI)
         case .openrouter: .init(agent: agent, endpoint: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, model: "", format: .openAI)
-        case .ollama: .init(agent: agent, endpoint: URL(string: "http://localhost:11434/v1/chat/completions")!, model: "", format: .openAI)
-        case .lmstudio: .init(agent: agent, endpoint: URL(string: "http://localhost:1234/v1/chat/completions")!, model: "", format: .openAI)
+        case .ollama: .init(agent: agent, endpoint: URL(string: "http://localhost:11434/v1/chat/completions")!, model: "", format: .openAI, dailyRequestLimit: localRequestLimit)
+        case .lmstudio: .init(agent: agent, endpoint: URL(string: "http://localhost:1234/v1/chat/completions")!, model: "", format: .openAI, dailyRequestLimit: localRequestLimit)
         case .anthropicAPI: .init(agent: agent, endpoint: URL(string: "https://api.anthropic.com/v1/messages")!, model: "", format: .anthropic)
         default: .init(agent: agent, endpoint: URL(string: "https://api.openai.com/v1/chat/completions")!, model: "", format: .openAI)
         }
@@ -98,13 +102,35 @@ struct APIAssistant: Codable, Equatable, Sendable {
 }
 
 struct APIAssistantStore: Sendable {
+    /// One saved assistant. A record without the mark was written when every assistant
+    /// started at 100 requests a day, so that number was not the user's choice.
+    private struct Record: Codable {
+        var assistant: APIAssistant
+        private enum Mark: CodingKey { case limitReviewed }
+
+        init(_ assistant: APIAssistant) { self.assistant = assistant }
+        init(from decoder: Decoder) throws {
+            assistant = try APIAssistant(from: decoder)
+            let reviewed = try decoder.container(keyedBy: Mark.self).decodeIfPresent(Bool.self, forKey: .limitReviewed) ?? false
+            // A higher limit on any other service could cost the user money.
+            if !reviewed, assistant.dailyRequestLimit == 100, assistant.agent == .minimax || assistant.local {
+                assistant.dailyRequestLimit = APIAssistant.preset(assistant.agent).dailyRequestLimit
+            }
+        }
+        func encode(to encoder: Encoder) throws {
+            try assistant.encode(to: encoder)
+            var container = encoder.container(keyedBy: Mark.self)
+            try container.encode(true, forKey: .limitReviewed)
+        }
+    }
+
     let root: URL
     private var file: URL { root.appendingPathComponent("api-assistants.json") }
     func all() throws -> [APIAssistant] {
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
         let info = try file.resourceValues(forKeys: [.fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey])
         guard info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 65536 else { throw FawalyError.invalid("Invalid assistant configuration file.") }
-        let values = try JSONDecoder().decode([APIAssistant].self, from: Data(contentsOf: file))
+        let values = try JSONDecoder().decode([Record].self, from: Data(contentsOf: file)).map(\.assistant)
         for value in values { try value.validate() }
         guard Set(values.map(\.agent)).count == values.count else { throw FawalyError.invalid("Duplicate assistant configuration.") }
         return values
@@ -118,14 +144,14 @@ struct APIAssistantStore: Sendable {
     func remove(_ agent: EngineAgent) throws { try write(all().filter { $0.agent != agent }) }
     private func write(_ values: [APIAssistant]) throws {
         try Paths.ensurePrivateDirectory(root)
-        try JSONEncoder().encode(values).write(to: file, options: .atomic)
+        try JSONEncoder().encode(values.map(Record.init)).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 }
 
 enum APIAssistantKeychain {
     private static func query(_ assistant: APIAssistant) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.daxow.fawaly.rebuilt.api", kSecAttrAccount as String: assistant.keyAccount]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppIdentity.bundle + ".api", kSecAttrAccount as String: assistant.keyAccount]
     }
     static func contains(_ assistant: APIAssistant) -> Bool { SecItemCopyMatching(query(assistant) as CFDictionary, nil) == errSecSuccess }
     /// Whether work can use this key. Only a process that may not show a Keychain

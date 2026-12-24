@@ -34,9 +34,11 @@ struct APIServiceEditor: View {
     @State private var endpoint = ""
     @State private var model = ""
     @State private var key = ""
+    /// The sheet is opened to give a key. A pasted one must not land in the model field.
+    @FocusState private var typingKey: Bool
     @State private var format = APIAssistant.Format.openAI
     @State private var byPlan = false
-    @State private var limitText = "100"
+    @State private var limitText = ""
     @State private var roundsText = "12"
     @State private var replyText = String(APIAssistant.defaultOutputTokens)
     @State private var enabled = true
@@ -105,14 +107,17 @@ struct APIServiceEditor: View {
                 }
                 Text(text("\(displayedModels.count) موديل في القائمة", "\(displayedModels.count) models listed")).font(.caption).foregroundStyle(.secondary)
             }
-            SecureField(keyPlaceholder, text: $key).textFieldStyle(.roundedBorder)
+            SecureField(keyPlaceholder, text: $key).textFieldStyle(.roundedBorder).focused($typingKey)
             if format == .openAI {
                 Button(text("اقرأ الموديلات المتاحة", "Load available models")) { loadModels() }
                 Text(text("قراءة القائمة مش مهمة للموديل. للمساعد المحلي افتح Ollama أو LM Studio وحمّل موديل الأول.", "Listing models is not a generation task. For local assistants, open Ollama or LM Studio and load a model first.")).font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Text(text("حد طلبات الموديل في اليوم (UTC)", "Daily model request cap (UTC)")); Spacer()
-                TextField("100", text: $limitText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الطلبات اليومي", "Daily request cap"))
+                TextField("500", text: $limitText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الطلبات اليومي", "Daily request cap"))
+            }
+            if byPlan {
+                Text(text("الحد ده بيحمي رصيد الدفع بالاستخدام. على الاشتراك، حدود باقتك هي اللي بتمشي.", "This cap protects a pay-per-use balance. On a subscription, your plan's own limits apply.")).font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Text(text("أقصى جولات للمهمة", "Maximum rounds per task")); Spacer()
@@ -143,7 +148,9 @@ struct APIServiceEditor: View {
         .overlay(alignment: .bottomLeading) {
             if working { Button(text("إلغاء العملية", "Cancel operation")) { operation?.cancel() }.padding(24) }
         }
+        .defaultFocus($typingKey, true)
         .onAppear {
+            typingKey = true
             do {
                 saved = try APIAssistantStore(root: root).load(agent)
                 let profile = saved ?? .suggested(agent)
@@ -228,7 +235,7 @@ struct APIServiceEditor: View {
                 if !profile.usesPlan {
                     var worker = APIWorker(root: root)
                     worker.credential = { _ in credential }
-                    _ = try await worker.run(profile, prompt: Self.testPrompt, workspace: nil, timeout: 45)
+                    _ = try await worker.run(profile, prompt: AgentWorker.testPrompt, workspace: nil, timeout: 45)
                 }
                 try Task.checkCancellation()
                 if !credential.isEmpty, !supplied.isEmpty || !APIAssistantKeychain.contains(profile) { try APIAssistantKeychain.save(credential, for: profile) }
@@ -239,11 +246,10 @@ struct APIServiceEditor: View {
             catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
     }
-    private static let testPrompt = "Reply briefly: Fawaly connection ready."
     private func testPlan(_ profile: APIAssistant, _ credential: String) async throws {
         guard !credential.isEmpty else { throw FawalyError.invalid(text("اكتب مفتاح الاشتراك الأول.", "Enter your subscription key first.")) }
         if EngineAgent.claude.executable(root: root) == nil { _ = try await RuntimeInstaller(root: root).repair(.claude) }
-        _ = try await AgentWorker(configuration: EngineConfiguration(root: root)).run(agent, prompt: Self.testPrompt, timeout: 90, planTest: (profile, credential))
+        _ = try await AgentWorker(configuration: EngineConfiguration(root: root)).run(agent, prompt: AgentWorker.testPrompt, timeout: 90, planTest: (profile, credential))
     }
     private func remove() {
         do {

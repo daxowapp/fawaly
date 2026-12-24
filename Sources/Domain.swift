@@ -49,6 +49,19 @@ enum FawalyError: LocalizedError {
     }
 }
 
+/// What macOS and the Keychain know this app by. A development build is an app of its
+/// own, so it never reaches the settings, keys or connections of the installed one.
+enum AppIdentity {
+    static let released = "com.daxow.fawaly.rebuilt"
+    #if DEBUG
+    static let bundle = "com.daxow.fawaly.dev"
+    static let folder = "Fawaly Dev"
+    #else
+    static let bundle = released
+    static let folder = "Fawaly Rebuilt"
+    #endif
+}
+
 enum Paths {
     static func officialSignIn(_ client: OfficialClient, root: URL) -> URL {
         root.appendingPathComponent("official", isDirectory: true)
@@ -63,7 +76,7 @@ enum Paths {
 
     static func rebuiltRoot() -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Fawaly Rebuilt", isDirectory: true)
+            .appendingPathComponent(AppIdentity.folder, isDirectory: true)
     }
 }
 
@@ -131,10 +144,15 @@ struct WorkshopState: Codable, Equatable {
     var delegationPolicy: DelegationPolicy?
     /// Lets Claude Code edit approved projects without delegating first. Nil means no.
     var allowDirectEdits: Bool?
-    /// The user lets workers billed per use take tasks while others run on a subscription.
+    /// Whether workers billed per use may take tasks. Nil until the user decides: then
+    /// they stay out while the team has any other worker.
     var allowPaidWorkers: Bool?
     /// Advice from the setup check the user chose to leave for later.
     var postponedAdvice: [String]?
+    /// The user works in the primary's desktop app, which has a sign-in of its own.
+    var usesDesktopPrimary: Bool?
+    /// When each assistant last answered a connection test.
+    var testedAssistants: [String: Date]?
 }
 
 struct WorkshopStore {

@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import FawalyApp
+
+private func temporaryRoot() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-readiness-test-" + UUID().uuidString).resolvingSymlinksInPath()
+    try Paths.ensurePrivateDirectory(root)
+    return root
+}
+
+@Test func aDevelopmentBuildSharesNothingWithTheInstalledApp() {
+    // Tests run in the development build.
+    #expect(AppIdentity.bundle != AppIdentity.released)
+    #expect(AppCopy.identifier == AppIdentity.bundle, "it neither replaces nor removes the installed app")
+    #expect(Paths.rebuiltRoot().lastPathComponent != "Fawaly Rebuilt")
+}
+
+@Test func theDevelopmentBuildIsAnAppOfItsOwn() {
+    #expect(Bundle.main.bundleIdentifier == AppIdentity.bundle)
+}
+
+@Test func anOldDefaultLimitIsRaisedOnceAndAChosenOneStays() throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = APIAssistantStore(root: root), file = root.appendingPathComponent("api-assistants.json")
+    func write(_ limits: [EngineAgent: Int]) throws {
+        let values = limits.map { agent, limit in var value = APIAssistant.preset(agent); value.model = "m"; value.dailyRequestLimit = limit; return value }
+        // As the versions before this one saved them, without a mark.
+        try JSONEncoder().encode(values).write(to: file)
+    }
+    func limit(_ agent: EngineAgent) throws -> Int? { try store.load(agent)?.dailyRequestLimit }
+    try write([.minimax: 100, .deepseek: 100, .ollama: 100])
+    #expect(try limit(.minimax) == 5000 && limit(.ollama) == 10000)
+    #expect(try limit(.deepseek) == 100, "a paid balance is never exposed without asking")
+    try write([.minimax: 250])
+    #expect(try limit(.minimax) == 250, "the user's own number")
+    var chosen = try #require(try store.load(.minimax)); chosen.dailyRequestLimit = 100
+    try store.save(chosen)
+    #expect(try limit(.minimax) == 100, "100 chosen from now on is a choice")
+    #expect(try store.load(.minimax) == chosen)
+    #expect(APIAssistant.preset(.minimax).dailyRequestLimit == 5000 && APIAssistant.preset(.deepseek).dailyRequestLimit == 500)
+}
+
+@Test func subscriptionsOnlyHoldsEvenWhenEveryWorkerIsPaid() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = WorkshopStore(root: root)
+    try APIAssistantStore(root: root).save(.preset(.minimax))
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.minimax])
+    let bridge = EngineBridge(configuration: .init(root: root), client: .claude, worker: { _, _, _, _ in "ok" }, ready: { _ in true })
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root; link.ownCopy = { _, _ in .init(elsewhere: true) }
+    let health = TeamHealth(link: link, works: { _ in true }, install: { _ in })
+    try store.save(state)
+    #expect(try await health.check().contains(TeamIssue(problem: .paidTeam)), "the user is told before the balance is used")
+    for (allowed, standing) in [(nil, EngineBridge.Standing.ready), (false, .payPerUse), (true, .ready)] as [(Bool?, EngineBridge.Standing)] {
+        state.allowPaidWorkers = allowed; try store.save(state)
+        #expect(try bridge.standing(.minimax, state) == standing)
+        #expect(try await health.check().contains(TeamIssue(problem: .paidTeam)) == (allowed == nil))
+    }
+    state.allowPaidWorkers = false; try store.save(state)
+    await #expect(throws: FawalyError.self) { try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil) }
+}
+
+@Test func aTaskPastItsTimeIsReported() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    var job = TeamJob(primary: .claude, worker: .kimi, title: "slow"); job.timeout = 600
+    #expect(!job.isStuck(now: job.started.addingTimeInterval(800)))
+    #expect(job.isStuck(now: job.started.addingTimeInterval(1000)))
+    var finished = job; finished.status = "completed"
+    #expect(!finished.isStuck(now: job.started.addingTimeInterval(9999)))
+    let old = #"{"id":"6F9619FF-8B86-D011-B42D-00CF4FC964FF","worker":"kimi","title":"t","status":"running","started":0,"reviewRequired":false}"#
+    #expect(try JSONDecoder().decode(TeamJob.self, from: Data(old.utf8)).timeout == nil, "records from before are still read")
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi]); try WorkshopStore(root: root).save(state)
+    job.started = Date().addingTimeInterval(-1000); try TeamJobLog(root: root).save(job)
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root; link.ownCopy = { _, _ in .init(elsewhere: true) }
+    #expect(try await TeamHealth(link: link, works: { _ in true }, install: { _ in }).check().contains(TeamIssue(problem: .taskStuck, agent: .kimi)))
+}
+
+@Test func eachStepSaysReadyOnlyWhenItWasChecked() {
+    let team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi])
+    func readiness(_ issues: [TeamIssue]?, _ team: TeamSettings?) -> Readiness { Readiness(issues: issues, team: team) }
+    #expect(Readiness.Step.allCases.allSatisfy { readiness(nil, team).status($0) == .checking } && !readiness(nil, team).complete)
+    #expect(Readiness.Step.allCases.allSatisfy { readiness([], team).status($0) == .ready } && readiness([], team).complete)
+    let second = readiness([TeamIssue(problem: .secondCopy)], team)
+    #expect(second.status(.copies) == .needs([TeamIssue(problem: .secondCopy)]) && second.status(.assistants) == .waiting)
+    let noTeam = readiness([TeamIssue(problem: .noTeam)], nil)
+    #expect(noTeam.status(.assistants) == .needs([TeamIssue(problem: .noTeam)]) && noTeam.status(.connection) == .waiting && !noTeam.complete)
+    #expect(readiness([TeamIssue(problem: .toolMissing, agent: .claude)], team).status(.connection) == .waiting)
+    #expect(readiness([TeamIssue(problem: .toolMissing, agent: .kimi)], team).status(.connection) == .ready)
+    #expect(!readiness([TeamIssue(problem: .noWorkers)], team).complete && !readiness([TeamIssue(problem: .primarySignedOut, agent: .claude)], team).complete)
+    #expect(readiness([TeamIssue(problem: .oldCopies)], team).complete)
+    for problem in TeamIssue.Problem.allCases { #expect(Readiness.Step.allCases.contains(TeamIssue(problem: problem).step)) }
+}
+
+@Test func onlyANewProblemInterruptsTheUser() {
+    let key = TeamIssue(problem: .keyUnreadable, agent: .minimax), limit = TeamIssue(problem: .limitReached, agent: .zai), old = TeamIssue(problem: .oldCopies)
+    #expect(TeamIssue.fresh(in: [old, limit, key], known: []) == key, "what stops work comes first")
+    #expect(TeamIssue.fresh(in: [old, limit, key], known: [key.key]) == limit)
+    #expect(TeamIssue.fresh(in: [old, limit, key], known: [key.key, limit.key]) == nil)
+}
+
+@Test func aTeamWhoseWorkersAllWaitIsNotReady() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    var paused = APIAssistant.preset(.ollama); paused.model = "m"; paused.enabled = false
+    try APIAssistantStore(root: root).save(paused)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.ollama])
+    state.usesDesktopPrimary = true
+    try WorkshopStore(root: root).save(state)
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root
+    link.ownCopy = { _, _ in .init(command: root.appendingPathComponent("claude")) }
+    link.execute = { _, _, _ in LoginReply(exitCode: 1, output: #"{"loggedIn":false}"#) }
+    let health = TeamHealth(link: link, works: { _ in true }, install: { _ in })
+    let issues = try await health.check()
+    #expect(!issues.contains(TeamIssue(problem: .primarySignedOut, agent: .claude)), "the desktop app has its own sign-in")
+    #expect(issues.contains(TeamIssue(problem: .assistantPaused, agent: .ollama)))
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("runtimes"), withIntermediateDirectories: true)
+    let claude = root.appendingPathComponent("runtimes/claude"); try Data("x".utf8).write(to: claude)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: claude.path)
+    #expect(try await health.check().contains(TeamIssue(problem: .noReadyWorker)))
+}
+
+@Test func errorsAreShownInArabicAndNamesDoNotTurnTheSentence() {
+    let missing = "No key is saved for this service. Enter it in Assistants & plans."
+    #expect(WorkshopCopy.report(missing, arabic: true) == "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة المساعدين والاشتراكات.")
+    #expect(WorkshopCopy.report(missing, arabic: false) == missing)
+    #expect(WorkshopCopy.report(missing + " Review the workspace for partial edits.", arabic: true).hasSuffix("ممكن يكون فيه تعديلات ما كملتش."))
+    let refused = WorkshopCopy.report("MiniMax returned HTTP 401. The service rejected the key. Check it in Assistants & plans. It said: bad key No automatic retry or paid fallback was sent.", arabic: true)
+    #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات. وده ردها: bad key ما اتبعتش محاولة تانية ولا طلب مدفوع بديل.")
+    #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
+    #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
+}

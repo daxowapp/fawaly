@@ -7,7 +7,8 @@ struct DelegationRulesPage<Header: View>: View {
     @State private var advisors = AdvisorSettings()
     @State private var selectedKind = DelegationPolicy.Kind.general
     @State private var enforced = true
-    @State private var paidAllowed = false
+    @State private var subscriptionsOnly = true
+    @State private var confirmingPaidUse = false
     @State private var saved = false
     @State private var showLimits = false
 
@@ -16,10 +17,16 @@ struct DelegationRulesPage<Header: View>: View {
         return model.state.team.map(policy.following) ?? policy
     }
 
+    /// A team of only paid workers runs before the user has said whether that is fine.
+    /// Saving is how they say it.
+    private var paidUseUndecided: Bool {
+        model.state.allowPaidWorkers == nil && model.paidWorkersAllowed && model.state.team?.workers.isEmpty == false
+    }
+
     private var hasChanges: Bool {
         policy != savedPolicy ||
         enforced == (model.state.allowDirectEdits == true) ||
-        paidAllowed != (model.state.allowPaidWorkers == true) ||
+        subscriptionsOnly == model.paidWorkersAllowed || paidUseUndecided ||
         advisors.mode != model.state.advisors.mode ||
         advisors.maxRounds != model.state.advisors.maxRounds ||
         advisors.timeoutMinutes != model.state.advisors.timeoutMinutes
@@ -61,7 +68,7 @@ struct DelegationRulesPage<Header: View>: View {
         .onChange(of: policy) { _, _ in saved = false }
         .onChange(of: advisors) { _, _ in saved = false }
         .onChange(of: enforced) { _, _ in saved = false }
-        .onChange(of: paidAllowed) { _, _ in saved = false }
+        .onChange(of: subscriptionsOnly) { _, _ in saved = false }
     }
 
     private var teamOverview: some View {
@@ -204,10 +211,12 @@ struct DelegationRulesPage<Header: View>: View {
                 .accessibilityLabel(model.text("مهلة تنفيذ العامل بالدقائق", "Worker timeout in minutes"))
                 Label(model.text("الأساسي يتبع أول مساعد متاح في الترتيب، ويراجع النتيجة بنفسه.", "Your primary follows the order to the first available worker and reviews the result itself."), systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Toggle(isOn: $paidAllowed) {
+                Toggle(isOn: $subscriptionsOnly) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(model.text("اسمح بمساعدين بالدفع حسب الاستخدام", "Allow workers billed per use")).font(.callout.weight(.medium))
-                        Text(model.text("مقفول: الشغل بيروح للاشتراكات والموديلات المحلية بس، طول ما في الفريق واحد منهم.", "Off: work goes only to subscriptions and local models while the team has any."))
+                        Text(model.text("استخدام الاشتراكات فقط بدون تكلفة إضافية", "Use subscriptions only, at no extra cost")).font(.callout.weight(.medium))
+                        Text(subscriptionsOnly
+                             ? model.text("الشغل بيروح للاشتراكات والموديلات اللي على الماك بس. أي مساعد بيتحاسب بالاستخدام مش هياخد مهام.", "Work goes only to subscriptions and models on this Mac. A worker billed per use gets no tasks.")
+                             : model.text("المساعدين اللي بيتحاسبوا بالاستخدام ممكن ياخدوا مهام، وكل مهمة هتتخصم من رصيدك.", "Workers billed per use can take tasks, and each one is charged to your balance."))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.toggleStyle(.switch)
@@ -293,10 +302,19 @@ struct DelegationRulesPage<Header: View>: View {
                     .disabled(model.busy)
             }
             Button(model.text("حفظ القواعد", "Save rules")) {
-                do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced, allowPaidWorkers: paidAllowed); saved = true }
-                catch { model.report(error) }
+                if !subscriptionsOnly, model.state.allowPaidWorkers != true { confirmingPaidUse = true } else { saveRules() }
             }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!model.loaded || model.busy || !hasChanges)
         }
+        .confirmationDialog(model.text("تسمح بمهام بفلوس؟", "Allow tasks that cost money?"), isPresented: $confirmingPaidUse) {
+            Button(model.text("اسمح بالدفع حسب الاستخدام", "Allow pay per use")) { saveRules() }
+        } message: {
+            Text(model.text("المهام اللي هتروح لمساعد بيتحاسب بالاستخدام هتتخصم من رصيدك، ومش هنسألك قبل كل مهمة.", "Tasks given to a worker billed per use are charged to your balance, and you are not asked before each one."))
+        }
+    }
+
+    private func saveRules() {
+        do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced, allowPaidWorkers: !subscriptionsOnly); saved = true }
+        catch { model.report(error) }
     }
 
     private func sectionTitle(_ text: String, icon: String) -> some View {
@@ -307,7 +325,7 @@ struct DelegationRulesPage<Header: View>: View {
         policy = savedPolicy
         advisors = model.state.advisors
         enforced = model.state.allowDirectEdits != true
-        paidAllowed = model.state.allowPaidWorkers == true
+        subscriptionsOnly = !model.paidWorkersAllowed
         saved = false
     }
 

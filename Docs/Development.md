@@ -1,8 +1,10 @@
 # Local development installs
 
+A **Debug** build is an app of its own: **Sudo Interns Dev**, identifier `com.daxow.fawaly.dev`, with its own data folder (`Fawaly Dev`) and its own Keychain items. It cannot read or replace the keys, settings or team connection of the installed app, and macOS shows the two as different apps. Tests run in this build. Only a **Release** build carries the installed app’s identity, so do not leave a runnable Release copy outside `/Applications`.
+
 Keep one installed workshop: **`/Applications/Sudo Interns.app`**. The app’s storage, Keychain service names, bundle identifier and MCP configuration keep their existing identity across the English rebrand. The Arabic name remains **الفواعلي**.
 
-After building and testing, run `python3 Scripts/install-local-preview.py "/absolute/path/to/Fawaly Rebuilt.app"`. The helper verifies the bundle and signature, rejects downgrades and refuses to replace a running GUI. It takes the engine lock, replaces the installed bundle and moves the previous preview to recoverable Trash. The older global `Fawaly Rebuilt.app` location is migrated to the same destination. Existing development shortcuts resolve to that one installed app.
+After building and testing, make a Release build and run `python3 Scripts/install-local-preview.py "/absolute/path/to/Fawaly Rebuilt.app"`. It refuses a Debug build. The helper verifies the bundle and signature, rejects downgrades and refuses to replace a running GUI. It takes the engine lock, replaces the installed bundle and moves the previous preview to recoverable Trash. The older global `Fawaly Rebuilt.app` location is migrated to the same destination. Existing development shortcuts resolve to that one installed app.
 
 Use `--check` to verify a candidate without installing it. The helper does not download tools, expose keys, change Keychain access controls, remove quarantine or create a signing certificate.
 

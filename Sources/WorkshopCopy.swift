@@ -7,8 +7,8 @@ enum WorkshopCopy {
     static func integrationName(arabic: Bool) -> String { arabic ? "الفواعلي (Fawaly)" : "Sudo Interns (Fawaly)" }
     static func brand(_ text: String) -> String { text.replacingOccurrences(of: "Fawaly", with: englishName) }
     static func text(_ arabicText: String, _ englishText: String, arabic: Bool) -> String {
-        if let copy = voice[englishText] { return arabic ? copy.ar : brand(copy.en) }
-        return arabic ? arabicText : brand(englishText)
+        if let copy = voice[englishText] { return arabic ? ordered(copy.ar) : brand(copy.en) }
+        return arabic ? ordered(arabicText) : brand(englishText)
     }
     /// The engine words its errors in English, because agents read them too. The ones a
     /// user meets while a task runs are shown in the workshop's language.
@@ -18,9 +18,10 @@ enum WorkshopCopy {
     /// in its own words.
     static func report(_ message: String, arabic: Bool) -> String {
         guard arabic else { return message }
-        if let known = busy[message] { return known }
+        if let known = errors[message] ?? refused(message) { return ordered(known) }
+        if message.hasSuffix(partialEdits.en), let known = errors[String(message.dropLast(partialEdits.en.count))] { return ordered(known) + partialEdits.ar }
         for (english, translated) in stopped where message.hasPrefix(english) {
-            return translated + message.dropFirst(english.count).replacingOccurrences(of: partialEdits.en, with: partialEdits.ar)
+            return ordered(translated) + message.dropFirst(english.count).replacingOccurrences(of: partialEdits.en, with: partialEdits.ar)
         }
         return message
     }
@@ -31,13 +32,6 @@ enum WorkshopCopy {
         ("The worker exceeded its time limit.", "العامل عدّى الوقت المسموح للمهمة. تقدر تزوّده من قواعد التفويض."),
         ("The worker rejected its isolated sign-in. Reconnect it in Services.", "تسجيل دخول العامل اترفض. اربطه تاني من صفحة المساعدين."),
         ("Stopped by the user. Review any partial changes before continuing.", "إنت وقّفت المهمة. راجع أي تعديلات ما كملتش.")
-    ]
-    private static let busy = [
-        "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
-        "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
-        "Fawaly is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
-        "This is a second copy of the app. Quit it and open the installed one.": "دي نسخة تانية من التطبيق. اقفلها وافتح المتسطّبة.",
-        "A comparison is still active. Wait for it to finish.": "فيه مقارنة لسه شغّالة. استنى لحد ما تخلص."
     ]
     private static let voice: [String: (ar: String, en: String)] = [
         "Welcome to Fawaly": ("أهلًا بيك في الفواعلي. الخوذ جاهزة!", "Welcome to Sudo Interns. Hard hats on."),

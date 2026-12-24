@@ -104,6 +104,7 @@ struct EngineBridge: Sendable {
         let shortTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard shortTitle.map({ $0.utf8.count <= 240 && !$0.contains(where: \.isNewline) }) ?? true else { throw FawalyError.invalid("Use a short, single-line task title.") }
         var job = TeamJob(primary: client, worker: agent, title: shortTitle.flatMap { $0.isEmpty ? nil : $0 } ?? String(brief.prefix(180)))
+        job.timeout = effectiveTimeout
         let selectedModel = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         try log.save(job)
         let stopFile = configuration.stopFile(job.id)

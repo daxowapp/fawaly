@@ -30,6 +30,13 @@ final class AppModel: ObservableObject {
     /// The setup check, shown when something needs the user.
     @Published var showSetupCheck = false
     @Published private(set) var movingApp = false
+    /// A problem that appeared while the app was running, until it is settled or dismissed.
+    @Published var alert: TeamIssue?
+    enum AssistantTest: Equatable { case running, failed(String) }
+    @Published private(set) var assistantTests: [EngineAgent: AssistantTest] = [:]
+    private var knownIssues: Set<String>?
+    private var lastWatch = Date.distantPast
+    private var lastAccountCheck = Date.distantPast
     private var repair: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private let monitoringStarted = Date()
@@ -76,6 +83,8 @@ final class AppModel: ObservableObject {
     }
 
     var arabic: Bool { state.arabic }
+    var paidWorkersAllowed: Bool { engine.paidWorkersAllowed(state) }
+    func billing(_ agent: EngineAgent) -> String { engine.billingLabel(agent) }
     var dataDirectory: URL { store.root }
     var roster: RosterView {
         var providers = [Self.preview: Provider(name: text("معاينة محلية", "Local preview"), models: ["checklist"], billing: .local)]
@@ -134,7 +143,7 @@ final class AppModel: ObservableObject {
         // a successful read lets it be shown again if it comes back.
         if snapshot.failure != lastActivityFailure {
             lastActivityFailure = snapshot.failure
-            if let failure = snapshot.failure { problem = failure }
+            if let failure = snapshot.failure { problem = WorkshopCopy.report(failure, arabic: arabic) }
         }
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
@@ -175,7 +184,90 @@ final class AppModel: ObservableObject {
         let (latest, place) = await Task.detached(priority: .utility) { (try? await checker.check(), checker.placement()) }.value
         guard !repairingTeam else { return }
         placement = place
-        health = latest
+        note(latest)
+    }
+
+    private func note(_ latest: [TeamIssue]?) {
+        guard let latest else { health = nil; return }
+        let found = latest + (updates.available == nil ? [] : [TeamIssue(problem: .updateAvailable)])
+        let known = knownIssues
+        health = found
+        knownIssues = Set(found.map(\.key))
+        if let alert, !found.contains(alert) { self.alert = nil }
+        // The setup check already shows everything it finds.
+        guard let known, !showSetupCheck, !showOnboarding, let fresh = TeamIssue.fresh(in: found, known: known) else { return }
+        alert = fresh
+        guard state.preferences?.notifications == true else { return }
+        let message = fresh.text(arabic: arabic), language = arabic
+        Task { await WorkshopNotifications.warn(message, arabic: language) }
+    }
+
+    /// Checks the team again while the app runs, repairs what it may repair alone, and
+    /// warns about the rest. `after` is the least time since the last check.
+    func watchTeam(after seconds: TimeInterval = 300) async {
+        let now = Date()
+        guard now.timeIntervalSince(lastWatch) >= seconds, loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, !movingApp,
+              state.team != nil, let checker = teamHealth else { return }
+        lastWatch = now
+        let idle = !teamJobs.contains { $0.status == "running" }
+        if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
+        updates.look()
+        guard let latest = await Task.detached(priority: .utility, operation: { try? await checker.check() }).value, !repairingTeam, !busy else { return }
+        // One that is already known was tried before.
+        if idle, latest.contains(where: { $0.unattended && knownIssues?.contains($0.key) != true }) { repairTeam(unattended: true) } else { note(latest) }
+    }
+
+    /// Settles an alert: at once when the app can, and in the setup check otherwise.
+    func settleAlert() {
+        guard let issue = alert else { return }
+        alert = nil
+        if issue.automatic { repairTeam() } else { showSetupCheck = true }
+    }
+
+    /// When this assistant last answered a connection test or finished a task.
+    func lastAnswer(_ agent: EngineAgent) -> Date? {
+        let task = teamJobs.first { $0.worker == agent && ["completed", "reviewed"].contains($0.status) }?.finished
+        return [state.testedAssistants?[agent.rawValue], task].compactMap { $0 }.max()
+    }
+
+    /// Sends one short request, which is the only proof that an assistant answers.
+    func testAssistant(_ agent: EngineAgent) {
+        guard loaded, assistantTests[agent] != .running else { return }
+        assistantTests[agent] = .running
+        Task { [engine] in
+            var answered: Date?
+            do {
+                _ = try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90)
+                answered = Date()
+                assistantTests[agent] = nil
+            } catch {
+                assistantTests[agent] = .failed(WorkshopCopy.problem(error, arabic: arabic))
+                // A task that holds this assistant says nothing against it.
+                if engine.isWorking(agent) { return }
+            }
+            noteAnswer(agent, answered)
+            if answered == nil { refreshEngine(); await checkTeamHealth() }
+        }
+    }
+
+    private func noteAnswer(_ agent: EngineAgent, _ date: Date?) {
+        guard loaded, state.testedAssistants?[agent.rawValue] != date else { return }
+        do {
+            try change {
+                var tested = $0.testedAssistants ?? [:]
+                tested[agent.rawValue] = date
+                $0.testedAssistants = tested.isEmpty ? nil : tested
+            }
+        } catch { report(error) }
+    }
+
+    func useDesktopPrimary() {
+        do { try change { $0.usesDesktopPrimary = true } } catch { report(error) }
+        Task { await checkTeamHealth() }
+    }
+
+    func stopStuckTasks(_ agent: EngineAgent) {
+        do { for job in teamJobs where job.worker == agent && job.isStuck() { try stopJob(job.id) } } catch { report(error) }
     }
 
     /// Opens the setup check when it has something to say. Advice the user postponed
@@ -185,6 +277,14 @@ final class AppModel: ObservableObject {
         guard !showOnboarding, let health else { return }
         let postponed = Set(state.postponedAdvice ?? [])
         if health.contains(where: { !$0.advisory || !postponed.contains($0.key) }) { showSetupCheck = true }
+    }
+
+    /// Opens the check whenever the user asks for it.
+    func openSetupCheck() {
+        guard !showOnboarding else { return }
+        guard state.team != nil else { restartOnboarding(); return }
+        showSetupCheck = true
+        Task { await checkTeamHealth() }
     }
 
     func postponeAdvice() {
@@ -237,7 +337,7 @@ final class AppModel: ObservableObject {
             if !unattended { busy = false }
             refreshEngine()
             setup.scan()
-            if let result { health = result.issues } else { await checkTeamHealth() }
+            if let result { note(result.issues) } else { await checkTeamHealth() }
         }
     }
 
@@ -260,6 +360,7 @@ final class AppModel: ObservableObject {
             if self?.health?.contains(where: \.unattended) == true { self?.repairTeam(unattended: true) }
             await self?.repair?.value
             await self?.offerSetupCheck()
+            self?.lastWatch = Date()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 guard let self else { return }
@@ -270,6 +371,7 @@ final class AppModel: ObservableObject {
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
                 await self.checkAccountsIfDue()
+                await self.watchTeam()
                 await self.preferencesSync.poll(state: self.state, idle: !self.busy && !self.setup.busy && !self.showOnboarding && !self.checkingAccounts && self.activeWorkCount == 0)
             }
         }
@@ -334,6 +436,7 @@ final class AppModel: ObservableObject {
     func checkAccountsNow() async {
         guard !checkingAccounts, !showOnboarding, !teamJobs.contains(where: { $0.status == "running" }) else { return }
         checkingAccounts = true
+        lastAccountCheck = Date()
         defer { checkingAccounts = false }
         let service = NativeSignIn(configuration: engine)
         var checked = 0, connected = 0
@@ -394,6 +497,8 @@ final class AppModel: ObservableObject {
     /// A saved assistant changed: refresh what depends on it.
     func assistantChanged(_ agent: EngineAgent, billingChanged: Bool) {
         refreshEngine(); setup.scan()
+        assistantTests[agent] = nil
+        noteAnswer(agent, nil)
         // A model chosen for one way of paying is not offered by the other.
         if billingChanged { do { try saveWorkerModel(agent, model: nil) } catch { report(error) } }
         Task { await checkTeamHealth() }
@@ -445,7 +550,7 @@ final class AppModel: ObservableObject {
             $0.advisors.maxRounds = advisors.maxRounds
             $0.advisors.timeoutMinutes = advisors.timeoutMinutes
             if let allowDirectEdits { $0.allowDirectEdits = allowDirectEdits ? true : nil }
-            if let allowPaidWorkers { $0.allowPaidWorkers = allowPaidWorkers ? true : nil }
+            if let allowPaidWorkers { $0.allowPaidWorkers = allowPaidWorkers }
         }
         Task { await checkTeamHealth() }
     }

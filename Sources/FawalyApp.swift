@@ -53,6 +53,7 @@ struct FawalyApp: App {
 struct WorkshopWindow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var phase
     @State private var page: AppPage? = .home
     @FocusState private var sidebarFocus: AppPage?
 
@@ -71,6 +72,7 @@ struct WorkshopWindow: View {
                 }.padding(.horizontal, 24).padding(.top, 12)
                 HazardStripe()
             }.background(.bar)
+            HealthAlertBanner()
             HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
@@ -150,6 +152,7 @@ struct WorkshopWindow: View {
             WorkshopLifecycle.showWorkshop = { openWindow(id: "workshop") }
             model.startMonitoring()
         }
+        .onChange(of: phase) { _, now in if now == .active { Task { await model.watchTeam(after: 60) } } }
         .onChange(of: model.requestedPage) { _, requested in
             if let requested { page = requested; model.requestedPage = nil }
         }
@@ -403,7 +406,7 @@ struct ProviderSheet: View {
                     do {
                         try model.configure(EndpointSettings(endpoint: endpoint, model: modelID), key: key)
                         dismiss()
-                    } catch { issue = error.localizedDescription }
+                    } catch { issue = WorkshopCopy.problem(error, arabic: model.arabic) }
                 }.buttonStyle(WorkshopPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(model.busy)
             }
         }.padding(24).frame(width: 510)

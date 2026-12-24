@@ -84,8 +84,18 @@ enum AppInstaller {
             throw FawalyError.invalid("The app could not be verified. Download it again.")
         }
         let mark = "com.apple.quarantine"
-        removexattr(bundle.path, mark, XATTR_NOFOLLOW)
+        unmark(bundle, mark)
         let items = FileManager.default.enumerator(at: bundle, includingPropertiesForKeys: nil)
-        while let item = items?.nextObject() as? URL { removexattr(item.path, mark, XATTR_NOFOLLOW) }
+        while let item = items?.nextObject() as? URL { unmark(item, mark) }
+    }
+
+    /// macOS refuses to change the marks of a read-only file, even for its owner.
+    private static func unmark(_ item: URL, _ mark: String) {
+        guard getxattr(item.path, mark, nil, 0, 0, XATTR_NOFOLLOW) >= 0,
+              removexattr(item.path, mark, XATTR_NOFOLLOW) != 0, errno == EACCES || errno == EPERM else { return }
+        var info = stat()
+        guard lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, lchmod(item.path, info.st_mode & 0o7777 | S_IWUSR) == 0 else { return }
+        removexattr(item.path, mark, XATTR_NOFOLLOW)
+        lchmod(item.path, info.st_mode & 0o7777)
     }
 }

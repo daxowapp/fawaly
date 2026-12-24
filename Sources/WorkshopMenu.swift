@@ -17,6 +17,7 @@ struct WorkshopMenu: View {
         Divider()
         Button(model.text("افتح الورشة", "Open workshop")) { show(.home) }.keyboardShortcut("o")
         Button(model.text("المهام والمراجعات", "Tasks & reviews")) { show(.worklog) }
+        Button(model.text("فحص جاهزية النظام", "Check the system")) { show(.home); model.openSetupCheck() }
         Button(model.text("الإعدادات", "Settings")) { show(.settings) }
         Divider()
         Button(model.text("إنهاء الفواعلي…", "Quit Fawaly…")) {

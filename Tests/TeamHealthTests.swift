@@ -137,16 +137,17 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(APIAssistant.suggested(.zai).billed(byPlan: false)?.model == APIAssistant.preset(.zai).model)
 }
 
-@Test func aJobWhoseWorkerDiedIsClosedOnlyWhenNoWorkerIsLeft() throws {
+@Test func aJobWhoseWorkerDiedIsClosedWhileOthersWork() throws {
     let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let log = TeamJobLog(root: root), configuration = EngineConfiguration(root: root)
     var lost = TeamJob(primary: .claude, worker: .kimi, title: "lost"); lost.started = Date().addingTimeInterval(-300)
     let fresh = TeamJob(primary: .claude, worker: .kimi, title: "fresh")
     try log.save(lost); try log.save(fresh)
-    let worker = try configuration.lockWorkerAccess()
+    let own = try configuration.lockAssistant(.kimi)
     log.recoverInterrupted(configuration)
-    #expect(try log.recent().allSatisfy { $0.status == "running" })
-    close(worker)
+    #expect(try log.recent().allSatisfy { $0.status == "running" }, "its worker still holds its lock")
+    own.forEach { close($0) }
+    let other = try configuration.lockAssistant(.zai); defer { other.forEach { close($0) } }
     log.recoverInterrupted(configuration)
     let jobs = try log.recent()
     #expect(jobs.first { $0.id == lost.id }?.status == "interrupted" && jobs.first { $0.id == lost.id }?.reviewRequired == true)

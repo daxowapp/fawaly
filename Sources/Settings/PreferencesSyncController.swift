@@ -115,7 +115,7 @@ struct PreferencesSyncView: View {
                     Button(model.text("احتفظ بإعداداتي وأوقف المزامنة", "Keep mine and stop syncing")) { do { try sync.dismissRemote() } catch { model.report(error) } }
                 }
             }
-            if let message = sync.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if let message = sync.message { Text(WorkshopCopy.report(message, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary) }
         }
     }
     private func choose() {

@@ -109,12 +109,16 @@ struct EngineConfiguration: Sendable {
 
     func billingLabel(_ agent: EngineAgent) -> String { usesPlan(agent) ? "subscription" : agent.billingLabel }
 
-    /// A worker billed per use stays out while the team also has workers that cost
-    /// nothing extra, until the user allows it. A team of only paid workers was a choice.
+    private func paid(_ agent: EngineAgent) -> Bool { billingLabel(agent) == "provider_account" }
+
+    /// Whether workers billed per use take tasks. Until the user decides, they do only in
+    /// a team that has no other kind.
+    func paidWorkersAllowed(_ state: WorkshopState) -> Bool {
+        state.allowPaidWorkers ?? (state.team?.workers.allSatisfy(paid) ?? false)
+    }
+
     func waitsForPaidApproval(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
-        func paid(_ agent: EngineAgent) -> Bool { billingLabel(agent) == "provider_account" }
-        guard state.allowPaidWorkers != true, let workers = state.team?.workers, workers.contains(agent) else { return false }
-        return paid(agent) && !workers.allSatisfy(paid)
+        state.team?.workers.contains(agent) == true && paid(agent) && !paidWorkersAllowed(state)
     }
 
     private func usesPlan(_ agent: EngineAgent) -> Bool {
@@ -248,7 +252,7 @@ struct EngineConfiguration: Sendable {
 
 enum EngineKeychain {
     private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.daxow.fawaly.rebuilt.engine",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppIdentity.bundle + ".engine",
          kSecAttrAccount as String: "claude-setup-token"]
     }
 

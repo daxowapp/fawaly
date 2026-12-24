@@ -6,17 +6,15 @@ struct OnboardingView: View {
     @ObservedObject var setup: SetupCoordinator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: opening ? 24 : 16) {
+            HStack(alignment: opening ? .top : .center) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(setup.editingTeam ? model.text("عدّل فريقك", "Edit your team") : model.text("أهلًا بيك في الفواعلي", "Welcome to Fawaly")).font(Workshop.heading(34, ar: model.arabic))
-                    Text(model.text("جهّز فريقك، وكمّل شغلك مع أجنتك الأساسي.", "Set up your team and keep working with your primary agent.")).foregroundStyle(.secondary)
+                    Text(setup.editingTeam ? model.text("عدّل فريقك", "Edit your team") : model.text("أهلًا بيك في الفواعلي", "Welcome to Fawaly")).font(Workshop.heading(opening ? 34 : 22, ar: model.arabic))
+                    if opening { Text(model.text("جهّز فريقك، وكمّل شغلك مع أجنتك الأساسي.", "Set up your team and keep working with your primary agent.")).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 8) {
-                    if !setup.editingTeam { Text("\(setup.step.rawValue + 1) / 5").monospacedDigit().foregroundStyle(.secondary) }
-                    Button(model.arabic ? "English" : "العربية") { model.setArabic(!model.arabic) }
-                }
+                if !setup.editingTeam { Text("\(setup.step.rawValue + 1) / 5").monospacedDigit().foregroundStyle(.secondary) }
+                Button(model.arabic ? "English" : "العربية") { model.setArabic(!model.arabic) }
             }
             if !setup.editingTeam { ProgressView(value: Double(setup.step.rawValue), total: 4).tint(Workshop.yellow) }
             ScrollView {
@@ -31,11 +29,12 @@ struct OnboardingView: View {
             }
               .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .scrollIndicatorsFlash(trigger: setup.step)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             controls
         }
         .padding(30)
-        .frame(width: 700, height: 600)
+        .frame(width: 700, height: min(680, max(520, (NSScreen.main?.visibleFrame.height ?? 780) - 100)))
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .interactiveDismissDisabled(!setup.editingTeam || setup.busy)
         .task { if model.health == nil { await model.checkTeamHealth() } }
@@ -43,6 +42,9 @@ struct OnboardingView: View {
             if !busy && setup.integrationReady { model.finishOnboarding(previewOnly: false) }
         }
     }
+
+    /// Only the first step introduces the app. The others need the room for their choices.
+    private var opening: Bool { setup.step == .welcome }
 
     /// What decides which copy of the app is set up comes first.
     private var copyIssues: [TeamIssue] { (model.health ?? []).filter { $0.aboutThisCopy || $0.problem == .oldCopies } }
@@ -67,7 +69,7 @@ struct OnboardingView: View {
                 if setup.selected.contains(agent) {
                     ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .missing)
                     if case .failed(let reason) = setup.phases[agent] {
-                        Text(reason).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled)
+                        Text(WorkshopCopy.brand(WorkshopCopy.report(reason, arabic: model.arabic))).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled)
                     }
                 }
             }
@@ -108,9 +110,7 @@ struct OnboardingView: View {
                      ? model.text("في ربط سابق للفواعلي محتاج مراجعة من إعدادات الأجنت.", "An existing Fawaly connection needs review in your agent’s settings.")
                      : model.text("الربط ما اكتملش. تأكد إن إعدادات الأجنت متاحة واضغط وصّل الفريق للمحاولة تاني.", "Connection did not complete. Check that your agent’s settings are available, then retry Connect team."))
                     .font(.caption).foregroundStyle(Workshop.warning)
-                Text(issue.contains("to Applications")
-                     ? model.text("انقل التطبيق لفولدر Applications وافتحه من هناك، وبعدها وصّل الفريق.", "Move Fawaly to Applications and open it there before connecting your team.")
-                     : WorkshopCopy.brand(issue))
+                Text(WorkshopCopy.brand(WorkshopCopy.report(issue, arabic: model.arabic)))
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
@@ -177,6 +177,8 @@ struct ConnectionStatus: View {
     private var busy: Bool { phase == .preparing || phase == .signingIn || phase == .verifying }
     private var status: String {
         switch phase {
+        case .missing where !agent.isNative, .available where !agent.isNative:
+            agent.billingLabel == "local_endpoint" ? model.text("لسه ما اتظبطش", "Not set up yet") : model.text("ناقص المفتاح", "Key needed")
         case .missing: model.text("جاهزة للتجهيز", "Ready to prepare")
         case .available: model.text("جاهزة لتسجيل الدخول", "Ready for sign-in")
         case .preparing: model.text("جاري التجهيز…", "Preparing…")
@@ -203,7 +205,7 @@ struct ConnectionList: View {
                     if case .failed(let issue) = setup.phases[agent] {
                         Text(model.text("الربط ما اكتملش. جرّب تاني، أو ارجع لتجهيز الخدمات.", "Connection was not completed. Try again, or return to service preparation."))
                             .font(.caption).foregroundStyle(Workshop.warning)
-                        Text(issue.contains("timed out") ? model.text("انتهى وقت الانتظار.", "The sign-in timed out.") : issue).font(.caption).textSelection(.enabled)
+                        Text(WorkshopCopy.brand(WorkshopCopy.report(issue, arabic: model.arabic))).font(.caption).textSelection(.enabled)
                     }
                     if agent == .kimi && setup.phases[agent] != .connected {
                         Picker(model.text("حساب Kimi", "Kimi account"), selection: $setup.kimiRegion) {
@@ -213,7 +215,7 @@ struct ConnectionList: View {
                     }
                     HStack {
                         if !agent.isNative {
-                            Button(setup.phases[agent] == .connected ? model.text("إدارة الربط…", "Manage connection…") : model.text("اكتب مفتاح \(agent.label)", "Enter your \(agent.label) key")) { editing = agent }
+                            Button(setup.phases[agent] == .connected ? model.text("إدارة الربط…", "Manage connection…") : agent.billingLabel == "local_endpoint" ? model.text("ظبّط \(agent.label)", "Set up \(agent.label)") : model.text("اكتب مفتاح \(agent.label)", "Enter your \(agent.label) key")) { editing = agent }
                                 .disabled(setup.busy)
                         } else if setup.phases[agent] == .connected {
                             Button(model.text("تسجيل خروج", "Sign out")) { setup.disconnect(agent) }.disabled(setup.busy)

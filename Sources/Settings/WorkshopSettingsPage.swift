@@ -98,6 +98,7 @@ struct WorkshopSettingsPage: View {
                     HStack {
                         Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
                         Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
+                        ReadinessButton()
                     }
                     DisclosureGroup(model.text("تفاصيل التخزين", "Storage details")) {
                         Text(model.dataDirectory.path).font(.caption.monospaced()).textSelection(.enabled)

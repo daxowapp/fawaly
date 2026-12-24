@@ -90,6 +90,9 @@ struct AgentWorker: Sendable {
         return Invocation(program: executable, arguments: arguments, environment: environment)
     }
 
+    /// The shortest request that proves an assistant answers.
+    static let testPrompt = "Reply briefly: Fawaly connection ready."
+
     func run(_ agent: EngineAgent, prompt: String, workspace: URL? = nil, timeout: Int = 120, managedSnapshot: Bool = false, planTest: (assistant: APIAssistant, key: String)? = nil) async throws -> String {
         guard !prompt.isEmpty, prompt.utf8.count <= 120 * 1_024 else { throw FawalyError.invalid("The worker brief must be 1 byte to 120 KB.") }
         guard ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false else {

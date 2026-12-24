@@ -145,7 +145,7 @@ struct ClientLink: Sendable {
         let binary = URL(fileURLWithPath: command)
         let bundleURL = binary.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         guard bundleURL.pathExtension == "app", let bundle = Bundle(url: bundleURL),
-              bundle.bundleIdentifier == "com.daxow.fawaly.rebuilt",
+              bundle.bundleIdentifier == AppIdentity.bundle,
               bundle.executableURL?.resolvingSymlinksInPath() == binary.resolvingSymlinksInPath() else { return false }
         return FileManager.default.isExecutableFile(atPath: command)
     }

@@ -28,6 +28,13 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     var changedFiles: [String]?
     /// How many changed in all, because the list is cut.
     var changedFileCount: Int?
+    /// The seconds the worker was given. Nil in records from before it was saved.
+    var timeout: Int?
+
+    /// Its worker should have been stopped by now, with time left to list its changes.
+    func isStuck(now: Date = Date()) -> Bool {
+        status == "running" && now > started.addingTimeInterval(TimeInterval(timeout ?? 3600) + 300)
+    }
 
     var latestReview: TeamReview? { reviews?.last }
 
@@ -92,14 +99,19 @@ struct TeamJobLog: Sendable {
     }
 
     /// Closes jobs whose process ended without saying so, such as after a restart. A
-    /// running worker holds the engine lock, so a free lock means none is left.
+    /// running worker holds its assistant's lock, so a free lock means it is gone.
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
         // A job is logged moments before its worker takes the lock.
         let settled = now.addingTimeInterval(-60)
-        guard let lost = try? recent(limit: nil).filter({ $0.status == "running" && $0.started < settled }), !lost.isEmpty,
-              let lock = try? configuration.lockJob() else { return }
-        defer { close(lock) }
-        for var job in lost {
+        func running() -> [TeamJob] { ((try? recent(limit: nil)) ?? []).filter { $0.status == "running" && $0.started < settled } }
+        for agent in Set(running().map(\.worker)) {
+            guard let locks = try? configuration.lockAssistant(agent) else { continue }
+            defer { locks.forEach { close($0) } }
+            // Read again, because it may have finished just before the lock was taken.
+            for job in running() where job.worker == agent { interrupt(job) }
+        }
+        func interrupt(_ job: TeamJob) {
+            var job = job
             job.status = "interrupted"
             job.finished = now
             job.result = "The worker ended before it reported back. Review any partial workspace changes."
