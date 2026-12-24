@@ -36,7 +36,7 @@ final class AppModel: ObservableObject {
     @Published var offeredUpdate: String?
     private var lastOffer: (version: String, date: Date)?
     private var lastCopyCheck = Date.distantPast
-    private var unsettledCopies: AppPlacement?
+    private var unsettledCopies: (place: AppPlacement, whileOpen: Bool)?
     /// A problem that appeared while the app was running, until it is settled or dismissed.
     @Published var alert: TeamIssue?
     enum AssistantTest: Equatable { case running, failed(String) }
@@ -334,15 +334,17 @@ final class AppModel: ObservableObject {
 
     /// Nobody should have two copies of the app. A newer one closes and replaces the
     /// installed one, an older one gives way to it, and what is left over goes to the
-    /// Trash. It waits while any task runs, and tries the same thing once.
+    /// Trash. It waits while any task runs. It tries the same thing once, and again when a
+    /// copy that would not quit has been closed.
     func keepOneCopy() async {
         #if !DEBUG
         let now = Date()
         guard now.timeIntervalSince(lastCopyCheck) >= 60, !movingApp, !busy, !setup.busy, !repairingTeam else { return }
         lastCopyCheck = now
         let place = await Task.detached(priority: .utility) { AppInstaller.placement() }.value
-        guard let step = place.step, place != unsettledCopies, !movingApp, !busy, !setup.busy,
+        guard let step = place.step, !movingApp, !busy, !setup.busy,
               (try? WorkActivityLease(root: engine.root)) != nil else { return }
+        if let unsettledCopies, unsettledCopies.place == place, !unsettledCopies.whileOpen || AppInstaller.othersOpen { return }
         placement = place
         movingApp = true
         defer { movingApp = false }
@@ -356,7 +358,7 @@ final class AppModel: ObservableObject {
                               "Old copies of the app went to the Trash (\(copies.count)). Only this one is left, and your settings and keys are unchanged.")
             }
         } catch {
-            unsettledCopies = place
+            unsettledCopies = (place, AppInstaller.othersOpen)
             report(error)
         }
         #endif

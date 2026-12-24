@@ -20,14 +20,18 @@ enum AppInstaller {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         let destination = old?.url ?? folder.appendingPathComponent("Sudo Interns.app")
-        // No task may be running in the copy that is replaced.
+        // No task may be running in the copy that is replaced. That copy needs the same
+        // lock to agree to quit, so it is only checked here and held once the copy is closed.
+        do { withExtendedLifetime(try WorkActivityLease(root: root)) {} }
+        if let old { try await quit(old) }
         let lease = try WorkActivityLease(root: root)
         defer { withExtendedLifetime(lease) {} }
-        if let old { try await quit(old) }
         let source = Bundle.main.bundleURL
         try await Task.detached(priority: .userInitiated) {
             try AppPlacement.install(source, at: destination, check: accept, trash: trash)
         }.value
+        // macOS may still know the app that was here, and then stops the new one from opening.
+        LSRegisterURL(destination as CFURL, true)
         return destination
     }
 
@@ -53,6 +57,11 @@ enum AppInstaller {
         NSApp.terminate(nil)
     }
 
+    /// Whether any other copy of the app is open.
+    static var othersOpen: Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: AppCopy.identifier).contains { $0.processIdentifier != getpid() && !$0.isTerminated }
+    }
+
     @MainActor
     private static func quit(_ copy: AppCopy) async throws {
         func running() -> [NSRunningApplication] {
@@ -62,7 +71,7 @@ enum AppInstaller {
         }
         running().forEach { $0.terminate() }
         for _ in 0..<20 where !running().isEmpty { try await Task.sleep(for: .milliseconds(250)) }
-        guard running().isEmpty else { throw FawalyError.invalid("The other copy of the app is still open. Quit it and try again.") }
+        guard running().isEmpty else { throw FawalyError.invalid("The other copy of the app is still open. Close any window it is showing, then quit it.") }
     }
 
     private static func trash(_ url: URL) throws -> URL? {

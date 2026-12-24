@@ -6,7 +6,7 @@ extension WorkshopCopy {
     static let errors: [String: String] = [
         // Installing and opening the app
         "This is a second copy of the app. Quit it and open the installed one.": "دي نسخة تانية من التطبيق. اقفلها وافتح المتسطّبة.",
-        "The other copy of the app is still open. Quit it and try again.": "النسخة التانية من التطبيق لسه مفتوحة. اقفلها وجرّب تاني.",
+        "The other copy of the app is still open. Close any window it is showing, then quit it.": "النسخة القديمة من التطبيق لسه مفتوحة. اقفل أي نافذة ظاهرة فيها وبعدين اقفلها هي، والجديدة هتاخد مكانها.",
         "The app could not be verified. Download it again.": "ما قدرناش نتأكد إن نسخة التطبيق سليمة. نزّلها تاني.",
         "Another app uses this name in Applications. Move it first.": "فيه تطبيق تاني بنفس الاسم في فولدر Applications. انقله من هناك الأول.",
         "Move Fawaly to Applications and open it there before connecting your team.": "انقل التطبيق لفولدر Applications وافتحه من هناك، وبعدها وصّل الفريق.",
