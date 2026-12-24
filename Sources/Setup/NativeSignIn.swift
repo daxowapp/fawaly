@@ -57,6 +57,11 @@ struct NativeSignIn: Sendable {
             return false
         }
         let result = try await execute(command(agent, login: false), 20, { _ in })
+        // A check that was killed, as when the app quits to update itself, says nothing
+        // about the account. Neither does Kimi's when it fails: signed out, it lists nothing.
+        let killed = (129...159).contains(result.exitCode)
+        let failed = agent == .kimi && result.exitCode != 0 && KimiWorker.hasCredentials(configuration.nativeAuthDirectory(.kimi))
+        guard !killed, !failed else { throw FawalyError.invalid("The sign-in check did not finish. Check again.") }
         let connected: Bool
         switch agent {
         case .codex:

@@ -259,6 +259,26 @@ private actor SetupFixture {
     #expect(!KimiWorker.hasCredentials(authentication))
 }
 
+@Test func aCheckThatDidNotFinishKeepsTheSignIn() async throws {
+    let root = try setupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let configuration = EngineConfiguration(root: root)
+    for agent in EngineAgent.nativeAgents { try configuration.recordNativeSignIn(agent, connected: true) }
+    let credentials = configuration.nativeAuthDirectory(.kimi).appendingPathComponent("credentials")
+    try Paths.ensurePrivateDirectory(credentials)
+    try Data("fixture".utf8).write(to: credentials.appendingPathComponent("fixture.json"))
+    func service(_ exitCode: Int32) -> NativeSignIn { NativeSignIn(configuration: configuration, execute: { _, _, _ in LoginReply(exitCode: exitCode, output: "") }) }
+
+    // The app kills its checks when it quits, and it quits to update itself.
+    for agent in EngineAgent.nativeAgents {
+        await #expect(throws: FawalyError.self) { try await service(128 + SIGKILL).verify(agent) }
+        #expect(configuration.hasNativeSignIn(agent), "\(agent.label) was not signed out")
+    }
+    await #expect(throws: FawalyError.self) { try await service(1).verify(.kimi) }
+    #expect(configuration.hasNativeSignIn(.kimi))
+    #expect(try await !service(0).verify(.kimi), "no provider means signed out")
+}
+
 @Test func kimiVerificationURLsStayOnOfficialHosts() {
     let urls = LoginProcess.browserURLs(in: "https://auth.kimi.com/device?user_code=fixture https://www.kimi.ai/device https://auth.kimi.ai.evil.test/device http://auth.kimi.com/device")
     #expect(urls.map(\.host) == ["auth.kimi.com", "www.kimi.ai"])
