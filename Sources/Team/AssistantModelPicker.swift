@@ -5,13 +5,14 @@ struct AssistantModelPicker: View {
     @EnvironmentObject private var model: AppModel
     let agent: EngineAgent
     @State private var known: [String] = []
-    @State private var usual: String?
     @State private var typing = false
     @State private var typed = ""
 
     /// Not a valid identifier, so no model can have it.
     private static let other = "…"
     private var saved: String { model.state.workerModels?[agent.rawValue] ?? "" }
+    /// The model from the assistant's own settings, which is used when none is chosen here.
+    private var usual: String? { agent.isNative ? nil : (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.model }
     private var values: [String] { Set(known + (saved.isEmpty ? [] : [saved])).subtracting(usual.map { $0 == saved ? [] : [$0] } ?? []).sorted() }
 
     var body: some View {
@@ -26,9 +27,8 @@ struct AssistantModelPicker: View {
             .labelsHidden().controlSize(.small).fixedSize()
             .disabled(!model.nativeAgents.contains(agent) || model.busy)
             .accessibilityLabel(model.text("موديل \(agent.label)", "\(agent.label) model"))
-            .task(id: agent) {
+            .task(id: agent.rawValue + model.billing(agent)) {
                 known = []
-                usual = agent.isNative ? nil : (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.model
                 guard model.nativeAgents.contains(agent) else { return }
                 known = (try? await NativeModelCatalog.models(agent, root: model.dataDirectory)) ?? []
             }
