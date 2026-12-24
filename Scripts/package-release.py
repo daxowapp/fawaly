@@ -5,6 +5,7 @@ Credentials stay in macOS Keychain. A missing Developer ID stops before building
 Run --preflight first; see Docs/Distribution.md for certificate/key setup.
 """
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -55,6 +56,8 @@ def main():
     # metadata to nested app bundles while they are being signed. Stage code in
     # the local cache; only finished archives go into the chosen output folder.
     working = Path(tempfile.mkdtemp(prefix="fawaly-release-", dir=Path.home() / "Library/Caches"))
+    # A runnable copy left here would share the installed app's identity and keys.
+    atexit.register(shutil.rmtree, working, ignore_errors=True)
     derived = working / "DerivedData"
     run("xcodebuild", "-project", "Fawaly Rebuilt.xcodeproj", "-scheme", "Fawaly Rebuilt",
         "-configuration", "Release", "-destination", "generic/platform=macOS", "-derivedDataPath", derived,
