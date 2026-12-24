@@ -194,14 +194,16 @@ struct ConnectionList: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var setup: SetupCoordinator
     let agents: [EngineAgent]
+    /// The place it is shown in already names the assistant and says what it needs.
+    var onlyActions = false
     @State private var editing: AssistantEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             ForEach(agents, id: \.self) { agent in
                 VStack(alignment: .leading, spacing: 8) {
-                    ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available)
-                    ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion)
+                    if !onlyActions || setup.activeAgent == agent { ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available) }
+                    if !onlyActions { ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion) }
                     if case .failed(let issue) = setup.phases[agent] {
                         Text(model.text("الربط ما اكتملش. جرّب تاني، أو ارجع لتجهيز الخدمات.", "Connection was not completed. Try again, or return to service preparation."))
                             .font(.caption).foregroundStyle(Workshop.warning)
@@ -236,7 +238,7 @@ struct ConnectionList: View {
                         }
                     }
                 }
-                Divider()
+                if !onlyActions { Divider() }
             }
         }
         .disabled(model.busy)

@@ -74,13 +74,13 @@ struct TeamHomeView: View {
                 TeamMemberView(member: model.member(agent), open: open)
                 Spacer(minLength: 0)
                 HStack {
-                    addMenu(role, title: model.text("غيّره", "Change"), icon: "arrow.triangle.2.circlepath")
+                    addMenu(role, title: model.text("غيّره", "Change"))
                     Button(model.text("شيله", "Remove")) { model.remove(agent, from: role) }.disabled(locked)
                         .accessibilityLabel(model.text("شيل \(agent.label) من \(title)", "Remove \(agent.label) as \(title)"))
                 }
             } else {
                 Spacer(minLength: 0)
-                addMenu(role, title: model.text("اختار \(title)", "Choose a \(title.lowercased())"), icon: "plus")
+                addMenu(role, title: model.text("اختار \(title)", "Choose a \(title.lowercased())"), empty: true)
             }
         }
         .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -99,7 +99,7 @@ struct TeamHomeView: View {
                         Text(model.text("الشغل بيبدأ برقم 1، ولو وقف أو خلص حده اللي بعده بيستلم على طول", "Work starts with number 1. If it stops or runs out, the next one takes over at once")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    addMenu(.worker, title: model.text("ضيف فواعلي", "Add a worker"), icon: "plus")
+                    addMenu(.worker, title: model.text("ضيف فواعلي", "Add a worker"), empty: team.workers.isEmpty)
                 }
                 if crew.isEmpty {
                     Label(model.text("لسه مفيش فواعليه، فمفيش شغل هيتوزّع. ضيف واحد على الأقل.", "No workers yet, so no work is handed over. Add at least one."), systemImage: "exclamationmark.triangle")
@@ -161,16 +161,18 @@ struct TeamHomeView: View {
             .buttonStyle(.bordered).help(label).accessibilityLabel(label)
     }
 
-    private func addMenu(_ role: TeamSettings.Role, title: String, icon: String) -> some View {
+    private func addMenu(_ role: TeamSettings.Role, title: String, empty: Bool = false) -> some View {
         let choices = team.candidates(for: role, from: model.selectableAssistants)
         let ready = choices.filter(model.nativeAgents.contains), others = choices.filter { !model.nativeAgents.contains($0) }
-        return Menu {
+        let menu = Menu {
             if !ready.isEmpty { Section(model.text("متوصلين وجاهزين", "Connected and ready")) { ForEach(ready, id: \.self) { choice($0, role) } } }
             if !others.isEmpty { Section(model.text("محتاجين ربط الأول", "Need connecting first")) { ForEach(others, id: \.self) { choice($0, role) } } }
             Divider()
             Button(model.text("خدمة تانية…", "Another service…")) { open(.contractors) }
-        } label: { Label(title, systemImage: icon) }
+        } label: { Text(title) }
             .menuStyle(.button).fixedSize().disabled(locked)
+        // An empty role stands out, because filling it is the next thing to do.
+        return Group { if empty { menu.buttonStyle(WorkshopPrimaryButtonStyle()) } else { menu } }
     }
 
     private func choice(_ agent: EngineAgent, _ role: TeamSettings.Role) -> some View {
@@ -253,15 +255,19 @@ private struct TeamMemberView: View {
                 if unknown { pill(model.text("بنتأكد منه…", "Checking…"), .secondary) } else { pill(member.label(arabic: model.arabic), member.color) }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 8) {
-                if !unknown, !issues.contains(where: { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) }) { billing }
-                AssistantModelPicker(agent: agent)
-                Spacer(minLength: 0)
+            if connected {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { payment; AssistantModelPicker(agent: agent) }
+                    VStack(alignment: .leading, spacing: 6) { payment; AssistantModelPicker(agent: agent) }
+                }
             }
             if case .resting = member.doing { note } else if case .waitingTurn = member.doing { note } else if case .working = member.doing { note }
             if !issues.isEmpty { TeamIssueList(issues: issues, open: open, narrow: true).font(.callout) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// Nothing pays for an assistant that is not connected yet, and it has no models to offer.
+    private var connected: Bool { !unknown && !issues.contains { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) } }
 
     private var note: some View {
         Text(member.text(arabic: model.arabic)).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
@@ -271,11 +277,13 @@ private struct TeamMemberView: View {
         Text(text).font(.caption.weight(.medium)).foregroundStyle(color).padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.15), in: Capsule())
     }
 
+    private var payment: some View { billing.font(.caption.weight(.medium)).lineLimit(1).fixedSize() }
+
     @ViewBuilder private var billing: some View {
         switch model.billing(agent) {
-        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").font(.caption.weight(.medium)).foregroundStyle(.green)
-        case "local_endpoint": Label(model.text("على الماك", "On this Mac"), systemImage: "desktopcomputer").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-        default: Label(model.text("بالدفع", "Pay per use"), systemImage: "creditcard.fill").font(.caption.weight(.medium)).foregroundStyle(Workshop.warning)
+        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+        case "local_endpoint": Label(model.text("على الماك", "On this Mac"), systemImage: "desktopcomputer").foregroundStyle(.secondary)
+        default: Label(model.text("بالدفع", "Pay per use"), systemImage: "creditcard.fill").foregroundStyle(Workshop.warning)
         }
     }
 }

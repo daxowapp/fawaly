@@ -6,7 +6,7 @@ struct TeamIssueList: View {
     @EnvironmentObject private var model: AppModel
     let issues: [TeamIssue]
     var open: (AppPage) -> Void = { _ in }
-    /// Buttons go below the text, for a place without room beside it.
+    /// Inside the card of the assistant itself: short, with the buttons below the text.
     var narrow = false
     @State private var editing: AssistantEdit?
 
@@ -33,7 +33,7 @@ private struct TeamIssueRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: issue.advisory ? "info.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundStyle(issue.advisory ? Color.secondary : Workshop.warning).accessibilityHidden(true)
-                    Text(model.describe(issue)).fixedSize(horizontal: false, vertical: true)
+                    Text(narrow ? issue.text(arabic: model.arabic) : model.describe(issue)).fixedSize(horizontal: false, vertical: true)
                 }
                 if !narrow { Spacer() }
                 if issue.problem == .primarySignedOut, !setup.primarySigningIn {
@@ -46,7 +46,7 @@ private struct TeamIssueRow: View {
                     Text(copy.version + " · " + copy.url.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
-            if issue.action == .signIn, let agent = issue.agent { ConnectionList(setup: setup, agents: [agent]) }
+            if issue.action == .signIn, let agent = issue.agent { ConnectionList(setup: setup, agents: [agent], onlyActions: narrow) }
             if issue.action == .signInPrimary { primarySignIn }
         }
     }

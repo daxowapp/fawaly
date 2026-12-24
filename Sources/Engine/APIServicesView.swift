@@ -82,8 +82,10 @@ struct APIServiceEditor: View {
             Text(agent.label).font(.title2.weight(.semibold))
             if APIAssistant.plan(agent) != nil {
                 Picker(text("الحساب والدفع", "How you pay"), selection: $byPlan) {
-                    Text(text("اشتراكي", "My subscription")).tag(true)
-                    Text(text("الدفع حسب الاستخدام", "Pay per use")).tag(false)
+                    // A segmented control keeps its left-to-right order in Arabic.
+                    ForEach(arabic ? [false, true] : [true, false], id: \.self) { plan in
+                        Text(plan ? text("اشتراكي", "My subscription") : text("الدفع حسب الاستخدام", "Pay per use")).tag(plan)
+                    }
                 }.pickerStyle(.segmented)
                 Text(byPlan ? planNote : text("بيتحسب من رصيد حساب API المستقل، مش من اشتراكك.", "Charged to your separate API balance, not to your subscription.")).font(.caption).foregroundStyle(.secondary)
             }

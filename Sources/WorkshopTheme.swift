@@ -71,7 +71,7 @@ struct SectionHeader: View {
                 Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            WorkshopIllustration(page: page, compact: page == .daily).id(page)
+            WorkshopIllustration(page: page, compact: [.daily, .connection].contains(page)).id(page)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
