@@ -100,6 +100,7 @@ extension WorkshopCopy {
         "The worker conversation reached its size limit.": "المحادثة مع العامل وصلت أقصى حجم. قسّم المهمة لأجزاء أصغر.",
         "The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more.": "رد الخدمة وصل حده قبل ما يخلص. راجع أي تعديلات اتعملت، وقسّم المهمة أو زوّد حد الرد من إعدادات المساعد لو الموديل بيسمح.",
         // Starting workers
+        "The worker was closed before it finished.": "برنامج العامل اتقفل قبل ما يخلّص.",
         "Open Fawaly Services and connect Kimi.": "اربط Kimi من صفحة المساعدين والاشتراكات.",
         "Open Fawaly Services and connect Claude Code.": "اربط Claude Code من صفحة المساعدين والاشتراكات.",
         "Open Fawaly Services and connect Codex.": "اربط Codex من صفحة المساعدين والاشتراكات.",

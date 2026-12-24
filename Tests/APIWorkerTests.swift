@@ -322,4 +322,10 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     let requests = await fixture.requests
     let body = try #require(JSONSerialization.jsonObject(with: requests[0].httpBody!) as? [String: Any])
     #expect(body["max_tokens"] as? Int == 4096)
+
+    // These think before they answer, and a long text needs room after that.
+    var deepSeek = APIAssistant.preset(.deepseek)
+    #expect(deepSeek.replyLimit == 32768 && APIAssistant.preset(.zai).replyLimit == 32768)
+    deepSeek.maxOutputTokens = 8000
+    #expect(deepSeek.replyLimit == 8000, "the user's own limit stays")
 }

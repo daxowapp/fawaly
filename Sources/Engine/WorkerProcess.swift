@@ -102,9 +102,12 @@ enum WorkerProcess {
             }
             let response = (try? WorkerFiles.read(outputFD, limit: outputLimit)).map { String(decoding: $0, as: UTF8.self) } ?? ""
             if reportsRejectedSignIn(output: response, diagnostics: detail) { throw WorkerAuthenticationError() }
-            if let reason = failureReason(output: response, diagnostics: detail, secrets: secrets(environment)) {
+            // What a process printed before something else ended it is not why it stopped.
+            let killed = (status & 0x7f) != 0 || [128 + SIGKILL, 128 + SIGTERM].contains((status >> 8) & 0xff)
+            if let reason = failureReason(output: response, diagnostics: killed ? "" : detail, secrets: secrets(environment)) {
                 throw FawalyError.invalid(stoppedPrefix + reason)
             }
+            if killed { throw FawalyError.invalid("The worker was closed before it finished.") }
             throw FawalyError.invalid("The worker exited before returning a result. Check its isolated sign-in and CLI version.")
         }
         // Recheck both streams after reaping: a fast, successful child can finish
@@ -144,6 +147,8 @@ enum WorkerProcess {
         return details.compactMap { $0 as? String }
     }
 
+    /// Claude Code prints this for every model of another service, and works all the same.
+    private static let harmlessNote = "[claude-code:unrecognized_model]"
     static let stoppedPrefix = "The worker stopped. It reported: "
     private static let reasonLimit = 300
 
@@ -162,7 +167,7 @@ enum WorkerProcess {
                 reported = reportedFailure(event).first { !$0.allSatisfy(\.isWhitespace) } ?? reported
             } else if !line.hasPrefix("{") { printed.append(line) }
         }
-        let lines = [diagnostics.split(whereSeparator: \.isNewline), printed].map { $0.map(plain).filter { !$0.isEmpty } }
+        let lines = [diagnostics.split(whereSeparator: \.isNewline), printed].map { $0.map(plain).filter { !$0.isEmpty && !$0.hasPrefix(harmlessNote) } }
         let telling = lines.lazy.compactMap { lines in
             lines.last { line in ["error", "fail", "limit", "quota", "denied", "expired"].contains { line.localizedCaseInsensitiveContains($0) } } ?? lines.last
         }.first

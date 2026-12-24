@@ -208,8 +208,9 @@ struct TeamHealth: Sendable {
         issues += notes
         if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
         let jobs = try TeamJobLog(root: root).recent(limit: nil), stuck = Set(jobs.filter { $0.isStuck() }.map(\.worker))
+        let consults = (try? ConsultLog(root: root).recent()) ?? []
         issues += team.supporters.filter { agent in
-            !issues.contains { $0.agent == agent } && configuration.lastCooldown(agent)?.refused != true && TeamJobLog.keepsFailing(agent, jobs, answered: state.testedAssistants?[agent.rawValue])
+            !issues.contains { $0.agent == agent } && configuration.lastCooldown(agent)?.refused != true && TeamJobLog.keepsFailing(agent, jobs, answered: [state.testedAssistants?[agent.rawValue], ConsultLog.lastAnswer(agent, consults)].compactMap { $0 }.max())
         }.map { TeamIssue(problem: .failing, agent: $0) }
         issues += EngineAgent.allCases.filter(stuck.contains).map { TeamIssue(problem: .taskStuck, agent: $0) }
         return issues

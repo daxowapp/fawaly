@@ -135,7 +135,7 @@ struct APIServiceEditor: View {
             }
             HStack {
                 Text(text("حد الرد في كل جولة (tokens)", "Reply limit per round (tokens)")); Spacer()
-                TextField(String(APIAssistant.defaultOutputTokens), text: $replyText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الرد في كل جولة", "Reply limit per round"))
+                TextField(String(APIAssistant.usualReplyLimit(agent)), text: $replyText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الرد في كل جولة", "Reply limit per round"))
             }
             Text(text("زوّده بس لو الموديل بيسمح برد أطول؛ لو أكبر من حد الموديل، الخدمة هترفض الطلب.", "Raise it only if the model allows longer replies; above the model's own limit, the service rejects the request.")).font(.caption).foregroundStyle(.secondary)
             Toggle(text("فعّل المساعد", "Enable assistant"), isOn: $enabled)
@@ -167,7 +167,7 @@ struct APIServiceEditor: View {
                 byPlan = profile.usesPlan
                 endpoint = profile.endpoint.absoluteString; model = profile.model; format = profile.format
                 limitText = String(profile.dailyRequestLimit); roundsText = String(profile.maxRounds); enabled = profile.enabled
-                replyText = String(profile.maxOutputTokens ?? APIAssistant.defaultOutputTokens)
+                replyText = String(profile.replyLimit)
                 hasSavedKey = APIAssistantKeychain.contains(profile)
                 if agent == .openrouter { loadModels() }
             } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
@@ -189,7 +189,7 @@ struct APIServiceEditor: View {
         }
         guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw FawalyError.invalid("Enter a service URL.") }
         let profile = APIAssistant(agent: agent, endpoint: url, model: modelOverride ?? model.trimmingCharacters(in: .whitespacesAndNewlines), format: format, enabled: enabled, dailyRequestLimit: limit, maxRounds: rounds,
-                                   maxOutputTokens: reply == APIAssistant.defaultOutputTokens ? nil : reply, subscription: byPlan ? true : nil)
+                                   maxOutputTokens: reply == APIAssistant.usualReplyLimit(agent) ? nil : reply, subscription: byPlan ? true : nil)
         try profile.validate(); return profile
     }
     private func integer(_ input: String) -> Int? {

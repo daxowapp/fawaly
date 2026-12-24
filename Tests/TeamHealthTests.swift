@@ -247,6 +247,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(reason(task + "\n" + #"{"type":"turn.failed","error":{"message":"You've hit your usage limit.\nTry again at 5 PM."}}"#) == "You've hit your usage limit. Try again at 5 PM.")
     #expect(reason(#"{"is_error":true,"result":"Quota used up"}"#, "a warning") == "Quota used up", "its own report comes first")
     #expect(reason(task, "\u{1B}[31mError: 403 membership expired\u{1B}[0m\nTo resume this session: kimi -r 1\n") == "Error: 403 membership expired")
+    #expect(reason("", #"[claude-code:unrecognized_model] {"model":"MiniMax-M4[1m]"}"#) == nil, "it prints this when all is well too")
     #expect(reason("", "key plan-secret-1 was refused", ["plan-secret-1"]) == "key ••• was refused")
     #expect(reason("", String(repeating: "x", count: 900))?.count == 301)
     #expect(WorkerProcess.secrets(["ANTHROPIC_AUTH_TOKEN": "plan-secret-1", "PATH": "/usr/bin:/bin"]) == ["plan-secret-1"])
@@ -260,6 +261,23 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
         #expect(WorkshopCopy.report(error.localizedDescription + " Review the workspace for partial edits.", arabic: true).hasSuffix("Plan limit reached راجع المشروع، ممكن يكون فيه تعديلات ما كملتش."))
         #expect(WorkshopCopy.report(error.localizedDescription, arabic: false) == error.localizedDescription)
     }
+}
+
+@Test func aWorkerClosedFromOutsideIsNotBlamedOnItsLastWords() async throws {
+    let folder = try healthRoot(); defer { try? FileManager.default.removeItem(at: folder) }
+    do {
+        _ = try await WorkerProcess.run(program: "/bin/sh", arguments: ["-c", "echo 'loading model' >&2; kill -KILL $$"], environment: ["PATH": "/usr/bin:/bin"], directory: folder, workingDirectory: folder, prompt: "Fixture", timeout: 5)
+        Issue.record("it was killed")
+    } catch { #expect(error.localizedDescription == "The worker was closed before it finished.") }
+}
+
+@Test func aConsultationCountsAsAnAnswer() {
+    var record = ConsultRecord(caller: .human, reason: .plan, provider: EngineAgent.kimi.providerID, model: "k", modeAtStart: .important, question: "q", context: nil, rounds: [], created: Date())
+    #expect(ConsultLog.lastAnswer(.kimi, [record]) == nil, "it was asked and has not answered")
+    let answered = Date()
+    record.rounds = [ConsultRound(index: 1, prompt: "q", advice: "a", status: "completed", startedAt: answered.addingTimeInterval(-5), finishedAt: answered)]
+    #expect(ConsultLog.lastAnswer(.kimi, [record]) == answered)
+    #expect(ConsultLog.lastAnswer(.minimax, [record]) == nil)
 }
 
 @Test func aRefusedRequestNamesTheProblemAndHidesTheKey() {

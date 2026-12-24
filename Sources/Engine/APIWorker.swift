@@ -104,7 +104,7 @@ struct APIWorker: Sendable {
         let tools = Self.tools(format: assistant.format)
         for _ in 0..<assistant.maxRounds {
             try Self.checkStop(stopFile)
-            var body: [String: Any] = ["model": assistant.model, "messages": messages, "max_tokens": assistant.maxOutputTokens ?? APIAssistant.defaultOutputTokens, "stream": false]
+            var body: [String: Any] = ["model": assistant.model, "messages": messages, "max_tokens": assistant.replyLimit, "stream": false]
             // M3.1 Flash defaults to max thinking, which can exhaust this bounded
             // shared thinking/answer budget. Keep the cap and use balanced effort.
             if assistant.agent == .minimax, assistant.model == "MiniMax-M3.1-Flash" {

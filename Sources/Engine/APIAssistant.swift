@@ -22,6 +22,10 @@ struct APIAssistant: Codable, Equatable, Sendable {
     var subscription: Bool?
     var usesPlan: Bool { subscription == true }
     static let defaultOutputTokens = 4096
+    /// Without a limit of the user's own. DeepSeek and GLM think before they answer and
+    /// allow far more, so the small default ended ordinary texts half way.
+    static func usualReplyLimit(_ agent: EngineAgent) -> Int { [.deepseek, .zai].contains(agent) ? 32768 : defaultOutputTokens }
+    var replyLimit: Int { maxOutputTokens ?? Self.usualReplyLimit(agent) }
     static let outputTokenRange = 1024...65536
     var local: Bool { ["localhost", "127.0.0.1", "[::1]", "::1"].contains(endpoint.host?.lowercased() ?? "") }
     var keyAccount: String { agent.rawValue + ":" + SHA256.hash(data: Data(endpoint.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined() }

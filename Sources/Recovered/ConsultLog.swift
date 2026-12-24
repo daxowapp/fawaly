@@ -58,6 +58,10 @@ public struct ConsultRecord: Codable, Equatable, Sendable, Identifiable {
 
 /// Consultation records live next to the work log; an additive table, so older engines are unaffected.
 public struct ConsultLog: Sendable {
+    /// When an assistant last answered a consultation. Only answers are kept as rounds.
+    static func lastAnswer(_ agent: EngineAgent, _ records: [ConsultRecord]) -> Date? {
+        records.filter { $0.provider == agent.providerID }.flatMap(\.rounds).compactMap(\.finishedAt).max()
+    }
     public static let openLimit: TimeInterval = 24 * 3600
     public let root: URL
     public init(root: URL) { self.root = root }

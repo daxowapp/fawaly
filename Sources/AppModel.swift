@@ -262,10 +262,10 @@ final class AppModel: ObservableObject {
         if issue.automatic { repairTeam() } else { showSetupCheck = true }
     }
 
-    /// When this assistant last answered a connection test or finished a task.
+    /// When this assistant last answered a connection test or finished a task or a consultation.
     func lastAnswer(_ agent: EngineAgent) -> Date? {
         let task = teamJobs.first { $0.worker == agent && ["completed", "reviewed"].contains($0.status) }?.finished
-        return [state.testedAssistants?[agent.rawValue], task].compactMap { $0 }.max()
+        return [state.testedAssistants?[agent.rawValue], task, ConsultLog.lastAnswer(agent, consults)].compactMap { $0 }.max()
     }
 
     /// Sends one short request, which is the only proof that an assistant answers.
