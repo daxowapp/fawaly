@@ -49,11 +49,12 @@ private func temporaryRoot() throws -> URL {
     var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root; link.ownCopy = { _, _ in .init(elsewhere: true) }
     let health = TeamHealth(link: link, works: { _ in true }, install: { _ in })
     try store.save(state)
-    #expect(try await health.check().contains(TeamIssue(problem: .paidTeam)), "the user is told before the balance is used")
-    for (allowed, standing) in [(nil, EngineBridge.Standing.ready), (false, .payPerUse), (true, .ready)] as [(Bool?, EngineBridge.Standing)] {
+    #expect(try await health.check().contains { $0.problem == .paidTeam && !$0.advisory }, "the user is told that no work goes out")
+    await #expect(throws: FawalyError.self, "nobody pays before saying yes") { try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil) }
+    for (allowed, standing) in [(nil, EngineBridge.Standing.payPerUse), (false, .payPerUse), (true, .ready)] as [(Bool?, EngineBridge.Standing)] {
         state.allowPaidWorkers = allowed; try store.save(state)
         #expect(try bridge.standing(.minimax, state) == standing)
-        #expect(try await health.check().contains(TeamIssue(problem: .paidTeam)) == (allowed == nil))
+        #expect(try await health.check().contains(TeamIssue(problem: .paidTeam)) == (allowed != true))
     }
     state.allowPaidWorkers = false; try store.save(state)
     await #expect(throws: FawalyError.self) { try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil) }

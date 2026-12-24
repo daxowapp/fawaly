@@ -205,6 +205,7 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     try APIAssistantStore(root: root).save(profile)
     try APIUsage(root: root).reserve(profile)
     var state = WorkshopState(); state.team = TeamSettings(primary: .codex, advisor: .claude, workers: [.openAIAPI])
+    state.allowPaidWorkers = true
     try WorkshopStore(root: root).save(state)
     let bridge = EngineBridge(configuration: .init(root: root), client: .codex, worker: { _, _, _, _ in
         Issue.record("The capped worker must not start"); return "unexpected"

@@ -17,16 +17,10 @@ struct DelegationRulesPage<Header: View>: View {
         return model.state.team.map(policy.following) ?? policy
     }
 
-    /// A team of only paid workers runs before the user has said whether that is fine.
-    /// Saving is how they say it.
-    private var paidUseUndecided: Bool {
-        model.state.allowPaidWorkers == nil && model.paidWorkersAllowed && model.state.team?.workers.isEmpty == false
-    }
-
     private var hasChanges: Bool {
         policy != savedPolicy ||
         enforced == (model.state.allowDirectEdits == true) ||
-        subscriptionsOnly == model.paidWorkersAllowed || paidUseUndecided ||
+        subscriptionsOnly == model.paidWorkersAllowed ||
         advisors.mode != model.state.advisors.mode ||
         advisors.maxRounds != model.state.advisors.maxRounds ||
         advisors.timeoutMinutes != model.state.advisors.timeoutMinutes

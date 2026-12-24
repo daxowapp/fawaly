@@ -31,7 +31,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
         /// A plan or a rate limit of the service. It rests and comes back by itself.
         case planLimit
-        /// Every worker bills per use, and the user has not said whether that is fine.
+        /// Every worker bills per use, and the user has not allowed that, so none takes work.
         case paidTeam
         /// A task runs past the time its worker was given.
         case taskStuck
@@ -49,7 +49,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
     /// Worth telling, but the team works without it.
-    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .planLimit, .paidTeam, .taskStuck, .failing, .updateAvailable].contains(problem) }
+    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .planLimit, .taskStuck, .failing, .updateAvailable].contains(problem) }
     /// Its assistant gets no work until this is settled.
     var stopsItsAgent: Bool { [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .limitReached].contains(problem) }
     /// Decides which copy of the app runs, so it comes before any setup.
@@ -109,7 +109,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .planAvailable: return text("\(name) بيتحاسب عليك بالاستخدام. لو عندك اشتراك فيه، حوّله عليه عشان ما تدفعش مرتين.", "\(name) bills you per use. If you have its subscription, switch to it so you do not pay twice.")
         case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
         case .planLimit: return text("\(name) وصل حد الخدمة دلوقتي، فهو في راحة مؤقتة. دخوله سليم، والشغل بيروح لباقي الفواعلي، وهيرجع لوحده. تقدر تجرّبه دلوقتي.", "\(name) reached a limit of its service, so it is resting for now. Its sign-in is fine, work goes to your other workers, and it comes back by itself. You can also test it now.")
-        case .paidTeam: return text("كل الفواعلي في فريقك بيتحاسبوا بالاستخدام، فكل مهمة بتتخصم من رصيدك. وافق على ده أو اقفله من قواعد التفويض.", "Every worker on your team bills per use, so each task is charged to your balance. Allow this or turn it off in Delegation rules.")
+        case .paidTeam: return text("كل الفواعلي في فريقك بيتحاسبوا بالاستخدام، فمش هنوزّع شغل يتخصم من رصيدك من غير موافقتك. حوّل واحد منهم للاشتراك، أو ضيف مساعد باشتراك، أو اسمح بالدفع من قواعد التفويض.", "Every worker on your team bills per use, so no work is handed out at your expense without your approval. Switch one to its subscription, add a worker that has one, or allow paid workers in Delegation rules.")
         case .taskStuck: return text("مهمة عند \(name) عدّت وقتها ولسه شغّالة. وقّفها وراجع اللي اتعمل.", "A task given to \(name) has run past its time. Stop it and review what it did.")
         case .failing: return text("آخر \(TeamJobLog.failuresInARow) مهام عند \(name) فشلوا ورا بعض. السبب في المهام والمراجعات. جرّب الاتصال عشان تتأكد إنه بيرد.", "The last \(TeamJobLog.failuresInARow) tasks given to \(name) failed. The reason is under Tasks & reviews. Test the connection to see whether it answers.")
         case .updateAvailable: return text("فيه نسخة أحدث من التطبيق.", "A newer version of the app is available.")
@@ -187,7 +187,6 @@ struct TeamHealth: Sendable {
             APIAssistant.plan(agent) != nil && configuration.isReady(agent) && configuration.billingLabel(agent) == "provider_account"
                 && !configuration.waitsForPaidApproval(agent, state)
         }.map { TeamIssue(problem: .planAvailable, agent: $0) }
-        if state.allowPaidWorkers == nil, !team.taskTakers.isEmpty, configuration.paidWorkersAllowed(state) { issues.append(TeamIssue(problem: .paidTeam)) }
         let bridge = EngineBridge(configuration: configuration, client: team.primary)
         var notes: [TeamIssue] = [], ready = false
         for agent in team.taskTakers {
@@ -199,7 +198,9 @@ struct TeamHealth: Sendable {
             case .notConnected: break
             }
         }
-        if !ready, !team.workers.isEmpty, !issues.contains(where: { !$0.advisory && [.tools, .assistants].contains($0.step) }) {
+        if !team.workers.isEmpty, team.workers.allSatisfy({ configuration.waitsForPaidApproval($0, state) }) {
+            issues.append(TeamIssue(problem: .paidTeam))
+        } else if !ready, !team.workers.isEmpty, !issues.contains(where: { !$0.advisory && [.tools, .assistants].contains($0.step) }) {
             issues.append(TeamIssue(problem: .noReadyWorker))
         }
         issues += notes

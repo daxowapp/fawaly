@@ -147,8 +147,8 @@ struct WorkshopState: Codable, Equatable {
     var delegationPolicy: DelegationPolicy?
     /// Lets Claude Code edit approved projects without delegating first. Nil means no.
     var allowDirectEdits: Bool?
-    /// Whether workers billed per use may take tasks. Nil until the user decides: then
-    /// they stay out while the team has any other worker.
+    /// Whether workers billed per use may take tasks. Nil until the user decides,
+    /// and until then they take none.
     var allowPaidWorkers: Bool?
     /// Advice from the setup check the user chose to leave for later.
     var postponedAdvice: [String]?

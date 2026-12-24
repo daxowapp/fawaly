@@ -208,7 +208,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(try await provider(all) == EngineAgent.minimax.providerID, "a plan is not paid per use")
     try assistants.save(.preset(.minimax))
     state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.minimax]); try store.save(state)
-    #expect(try await provider(all) == EngineAgent.minimax.providerID, "a team of only paid workers was the user's choice")
+    await #expect(throws: FawalyError.self, "a team of only paid workers waits for a yes too") { try await provider(all) }
 }
 
 @Test func aSecondCopyOfTheAppDoesNotTakeTheTeamFromTheInstalledOne() async throws {
