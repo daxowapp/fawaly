@@ -141,8 +141,16 @@ function toast(message) {
   toastTimer = setTimeout(() => node.classList.remove("show"), 5200);
 }
 
+/** The engine words its errors in English, because agents read them too. */
+const BUSY = {
+  "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
+  "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
+  "Sudo Interns is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
+};
+const problem = (error) => (ui.arabic && BUSY[String(error)]) || String(error);
+
 function report(error) {
-  toast(String(error));
+  toast(problem(error));
 }
 
 /* ---------- Data ---------- */
@@ -378,7 +386,7 @@ async function connectNative(agent) {
     toast(t(`${label(agent)} اتربط.`, `${label(agent)} connected.`));
   } catch (error) {
     ui.phases[agent] = "failed";
-    ui.reasons[agent] = String(error);
+    ui.reasons[agent] = problem(error);
     report(error);
   }
   await refresh();
@@ -549,7 +557,7 @@ function onboarding() {
           try {
             stillConnected = await invoke("commit_team", { team: ui.draft, mode: ui.draft.advisor ? ui.mode : "off" });
           } catch (error) {
-            ui.issue = String(error);
+            ui.issue = problem(error);
             return;
           }
           await invoke("finish_onboarding");

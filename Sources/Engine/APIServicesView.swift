@@ -153,7 +153,7 @@ struct APIServiceEditor: View {
                 replyText = String(profile.maxOutputTokens ?? APIAssistant.defaultOutputTokens)
                 hasSavedKey = APIAssistantKeychain.contains(profile)
                 if agent == .openrouter { loadModels() }
-            } catch { issue = error.localizedDescription }
+            } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
         .onDisappear { operation?.cancel() }
         .onChange(of: endpoint) { _, _ in availableModels = [] }
@@ -195,19 +195,19 @@ struct APIServiceEditor: View {
                 signInFeedback = text("تم التفويض. اختار الموديل واضغط احفظ الربط؛ الحفظ وحده لا يرسل مهمة مدفوعة. تقدر تدير المفتاح من رابط حساب OpenRouter.", "Authorized. Choose a model and Save connection; saving alone sends no paid model task. Manage the key using the OpenRouter account link.")
                 NSApp.activate(ignoringOtherApps: true)
             } catch is CancellationError { issue = text("اتلغى تسجيل الدخول. الربط المحفوظ ما اتغيّرش.", "Sign-in cancelled. Saved connections were not changed.") }
-            catch { issue = error.localizedDescription }
+            catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
     }
     private func saveAuthorizedConnection() {
         guard authorizedKey, agent == .openrouter else { return }
         do {
             let value = try profile()
-            let lease = try WorkActivityLease(root: root)
-            defer { withExtendedLifetime(lease) {} }
+            let locks = try EngineConfiguration(root: root).lockAssistant(agent)
+            defer { locks.forEach { close($0) } }
             try APIAssistantKeychain.save(key, for: value)
             try APIAssistantStore(root: root).save(value)
             key = ""; changed(true); dismiss()
-        } catch { issue = error.localizedDescription }
+        } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
     }
     private func saveAndTest() {
         working = true; issue = nil
@@ -219,10 +219,10 @@ struct APIServiceEditor: View {
                 let supplied = key
                 let credential = supplied.isEmpty ? try APIAssistantKeychain.carried(from: old, to: profile, allowInteraction: true) : supplied
                 guard !credential.contains(where: \.isNewline), credential.utf8.count <= 16384 else { throw FawalyError.invalid("Enter a valid service key.") }
-                // A plan runs as a worker, which cannot start while the lease is held.
+                // A plan runs as a worker, which cannot start while its assistant is locked.
                 if profile.usesPlan { try await testPlan(profile, credential) }
-                let lease = try WorkActivityLease(root: root)
-                defer { withExtendedLifetime(lease) {} }
+                let locks = try EngineConfiguration(root: root).lockAssistant(agent)
+                defer { locks.forEach { close($0) } }
                 if !profile.usesPlan {
                     var worker = APIWorker(root: root)
                     worker.credential = { _ in credential }
@@ -234,7 +234,7 @@ struct APIServiceEditor: View {
                 if let old, old.keyAccount != profile.keyAccount { try APIAssistantKeychain.remove(old) }
                 key = ""; changed(true); dismiss()
             } catch is CancellationError { issue = text("اتوقف الاختبار. الإعدادات الجديدة ما اتحفظتش.", "Test stopped. New settings were not saved.") }
-            catch { issue = error.localizedDescription }
+            catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
     }
     private static let testPrompt = "Reply briefly: Fawaly connection ready."
@@ -245,21 +245,21 @@ struct APIServiceEditor: View {
     }
     private func remove() {
         do {
-            let lease = try WorkActivityLease(root: root)
-            defer { withExtendedLifetime(lease) {} }
+            let locks = try EngineConfiguration(root: root).lockAssistant(agent)
+            defer { locks.forEach { close($0) } }
             if let old = try APIAssistantStore(root: root).load(agent) { try APIAssistantKeychain.remove(old) }
             try APIAssistantStore(root: root).remove(agent)
             key = ""; changed(false); dismiss()
-        } catch { issue = error.localizedDescription }
+        } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
     }
     private func saveLocalSettings() {
         guard localSettingsOnly else { return }
         do {
-            let lease = try WorkActivityLease(root: root)
-            defer { withExtendedLifetime(lease) {} }
+            let locks = try EngineConfiguration(root: root).lockAssistant(agent)
+            defer { locks.forEach { close($0) } }
             try APIAssistantStore(root: root).save(profile())
             changed(true); dismiss()
-        } catch { issue = error.localizedDescription }
+        } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
     }
     private func loadModels() {
         working = true; issue = nil
@@ -273,7 +273,7 @@ struct APIServiceEditor: View {
                 availableModels = try await worker.models(assistant)
                 if availableModels.isEmpty { issue = text("الخدمة لم تعرض موديلات. تقدر تكتب معرّف الموديل يدويًا.", "No models were listed. You can enter a model ID manually.") }
             } catch is CancellationError { issue = text("اتوقف الطلب.", "Request stopped.") }
-            catch { issue = error.localizedDescription }
+            catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
     }
 }

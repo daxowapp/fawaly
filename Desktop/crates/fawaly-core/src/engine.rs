@@ -225,7 +225,8 @@ impl Engine {
 
     pub fn allow_workspace(&self, path: &str) -> Result<PathBuf> {
         let directory = self.canonical_workspace(path)?;
-        let _lock = self.lock_job()?;
+        // A new approval takes nothing from a running worker, so it does not wait for one.
+        let _lock = self.lock_worker_access()?;
         let mut current = self.read_workspaces()?;
         let text = directory.to_string_lossy().to_string();
         if !current.contains(&text) {
@@ -288,6 +289,15 @@ impl Engine {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
         }
+        Ok(held)
+    }
+
+    /// Held while one assistant's sign-in changes. It waits only for that
+    /// assistant's own task. The others keep working.
+    pub fn lock_assistant(&self, agent: Agent) -> Result<Vec<File>> {
+        let access = self.lock_worker_access()?;
+        let mut held = self.lock_worker(agent, None)?;
+        held.push(access);
         Ok(held)
     }
 
@@ -402,6 +412,21 @@ mod tests {
     fn a_folder_holding_app_data_cannot_be_approved() {
         let (_base, engine) = setup();
         assert!(engine.allow_workspace(&engine.home.join(".local/share").to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn one_assistants_settings_do_not_wait_for_another_assistants_task() {
+        let (_base, engine) = setup();
+        let project = engine.home.join("code/project");
+        std::fs::create_dir_all(&project).unwrap();
+        let task = (engine.lock_worker_access().unwrap(), engine.lock_worker(Agent::Zai, None).unwrap());
+        assert!(engine.lock_assistant(Agent::Deepseek).is_ok());
+        assert!(engine.lock_assistant(Agent::Zai).is_err(), "its own task finishes first");
+        engine.allow_workspace(&project.to_string_lossy()).unwrap();
+        assert!(engine.deny_workspace(&project.to_string_lossy()).is_err(), "a running worker may be using it");
+        drop(task);
+        let _update = engine.lock_job().unwrap();
+        assert!(engine.lock_assistant(Agent::Zai).is_err());
     }
 
     #[test]

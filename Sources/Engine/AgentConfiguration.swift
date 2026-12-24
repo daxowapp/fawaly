@@ -125,11 +125,12 @@ struct EngineConfiguration: Sendable {
 
     func allowWorkspace(_ path: String) throws -> URL {
         let directory = try canonicalWorkspace(path)
-        try withJobLock {
-            var current = try readWorkspaces()
-            current.insert(directory.path)
-            try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
-        }
+        // A new approval takes nothing from a running worker, so it does not wait for one.
+        let access = try lockWorkerAccess()
+        defer { close(access) }
+        var current = try readWorkspaces()
+        current.insert(directory.path)
+        try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
         return directory
     }
 
@@ -205,6 +206,14 @@ struct EngineConfiguration: Sendable {
             descriptors.forEach { close($0) }
             throw error
         }
+    }
+
+    /// Held while one assistant's settings, key or sign-in change. It waits only for
+    /// that assistant's own task. The others keep working.
+    func lockAssistant(_ agent: EngineAgent) throws -> [Int32] {
+        let access = try lockWorkerAccess()
+        do { return try [access] + lockWorker(agent, workspace: nil) }
+        catch { close(access); throw error }
     }
 
     func isWorking(_ agent: EngineAgent) -> Bool {

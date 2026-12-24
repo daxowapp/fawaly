@@ -363,7 +363,7 @@ final class AppModel: ObservableObject {
         EngineAgent(provider: provider)?.label ?? url?.absoluteString ?? ""
     }
     
-    func report(_ error: Error) { problem = error.localizedDescription }
+    func report(_ error: Error) { problem = WorkshopCopy.problem(error, arabic: arabic) }
 
     private func change(_ update: (inout WorkshopState) -> Void) throws {
         guard loaded else { throw FawalyError.invalid(text("افتح سجل الورشة الأول.", "Load the workshop before saving.")) }

@@ -50,7 +50,7 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
             checking = true
             message = nil
             controller?.checkForUpdates(nil)
-        } catch { lease = nil; checking = false; message = error.localizedDescription }
+        } catch { lease = nil; checking = false; message = WorkshopCopy.problem(error, arabic: arabic) }
     }
 
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
