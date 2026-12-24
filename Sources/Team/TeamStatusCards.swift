@@ -94,7 +94,7 @@ struct TeamPulseCard: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        if model.state.team?.primary == .claude, model.health?.contains(where: { $0.problem == .notConnected }) == false {
+        if let primary = model.state.team?.primary, primary.takesDelegationRules, model.health?.contains(where: { $0.problem == .notConnected }) == false {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -104,13 +104,13 @@ struct TeamPulseCard: View {
                     }
                     if let seen = model.pulse.lastSeen {
                         LabeledContent(model.text("مهام راحت للعمال آخر ٧ أيام", "Tasks given to workers in the past 7 days"), value: String(model.pulse.delegated))
-                        LabeledContent(model.text("تعديلات عملها Claude بنفسه", "Edits Claude made itself"), value: String(model.pulse.directEdits))
+                        LabeledContent(model.text("تعديلات عملها \(primary.label) بنفسه", "Edits \(primary.label) made itself"), value: String(model.pulse.directEdits))
                         HStack(spacing: 4) {
-                            Text(model.text("آخر مرة Claude Code اشتغل مع الفريق:", "Claude Code last worked with the team:"))
+                            Text(model.text("آخر مرة \(primary.label) اشتغل مع الفريق:", "\(primary.label) last worked with the team:"))
                             Text(seen, format: .dateTime.day().month().hour().minute())
                         }.font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Text(model.text("اقفل المحادثة المفتوحة وافتح محادثة جديدة في Claude Code. لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "Close the open chat and start a new one in Claude Code. It should begin with “Sudo Interns is on”."))
+                        Text(model.text("اقفل المحادثة المفتوحة وافتح محادثة جديدة في \(primary.label). لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "Close the open chat and start a new one in \(primary.label). It should begin with “Sudo Interns is on”."))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -119,8 +119,8 @@ struct TeamPulseCard: View {
     }
 
     private var status: (text: String, color: Color) {
-        let pulse = model.pulse
-        if pulse.lastSeen == nil { return (model.text("Claude Code لسه ما استلمش الأوامر", "Claude Code has not picked up the team yet"), Workshop.warning) }
+        let pulse = model.pulse, name = model.state.team?.primary.label ?? ""
+        if pulse.lastSeen == nil { return (model.text("\(name) لسه ما استلمش الأوامر", "\(name) has not picked up the team yet"), Workshop.warning) }
         if pulse.delegated > 0 { return (model.text("الشغل بيتوزّع", "Work is being handed over"), .green) }
         if pulse.directEdits > 0 { return (model.text("الشغل مش بيتوزّع", "Work is not being handed over"), .red) }
         return (model.text("متوصل ومستني أول شغل", "Connected, waiting for its first work"), .secondary)

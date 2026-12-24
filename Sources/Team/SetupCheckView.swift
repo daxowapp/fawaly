@@ -89,7 +89,9 @@ private struct TeamIssueRow: View {
         case .removeCopies: model.removeOldCopies()
         case .buildTeam: model.showSetupCheck = false
             if issue.problem == .noTeam { model.restartOnboarding() } else { model.editTeam() }
-        case .getPrimary: NSWorkspace.shared.open(URL(string: issue.agent == .codex ? "https://openai.com/codex/" : "https://claude.com/download")!)
+        case .getPrimary: 
+            let page = switch issue.agent { case .codex: "https://openai.com/codex/"; case .gemini: "https://antigravity.google/product/antigravity-cli"; default: "https://claude.com/download" }
+            NSWorkspace.shared.open(URL(string: page)!)
         case .signInPrimary: if let agent = issue.agent { setup.signInPrimary(agent) }
         case .editAssistant: if let agent = issue.agent { edit(agent) }
         case .chooseProject: ProjectPicker.choose(model)
@@ -133,7 +135,7 @@ struct SetupCheckView: View {
                     ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
                     if readiness.complete, let primary = model.state.team?.primary {
                         Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.right.circle")
-                        if primary == .claude {
+                        if primary.takesDelegationRules {
                             Text(model.text("لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "It should begin with “Sudo Interns is on”.")).font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -233,7 +235,7 @@ private struct ReadinessStepView: View {
         case .copies: return model.text("نسخة واحدة ومتسطّبة صح", "One copy, installed correctly")
         case .tools: return model.text("متسطّبة وسليمة", "Installed and intact")
         case .connection:
-            guard model.state.team?.primary == .claude else { return model.text("متوصل", "Connected") }
+            guard model.state.team?.primary.takesDelegationRules == true else { return model.text("متوصل", "Connected") }
             return model.state.allowDirectEdits == true
                 ? model.text("متوصل، بس إنت سامح له يعدّل من غير توزيع", "Connected, and you let it edit without delegating")
                 : model.text("متوصل، وقواعد توزيع الشغل متركّبة", "Connected, with the delegation rules in place")

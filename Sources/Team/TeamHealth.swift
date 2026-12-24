@@ -15,7 +15,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case noWorkers
         /// Each worker is paused, out of requests or waiting for paid use.
         case noReadyWorker
-        /// The user has no Claude Code or Codex of their own to give work to.
+        /// The user has no primary of their own to give work to.
         case primaryMissing
         /// The primary's own command, which the user starts, has no sign-in.
         case primarySignedOut
@@ -26,7 +26,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case connectedElsewhere
         /// The primary's own settings file cannot be read.
         case settingsUnreadable
-        /// Claude Code is connected but may skip the team.
+        /// The primary is connected but may skip the team.
         case delegationNotEnforced
         case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
         /// A plan or a rate limit of the service. It rests and comes back by itself.
@@ -98,7 +98,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .notConnected: return text("الفريق مش متوصل بـ\(name).", "The team is not connected to \(name).")
         case .connectedElsewhere: return text("\(name) عنده ربط باسم fawaly_team من مكان تاني. راجعه في إعدادات MCP.", "\(name) has a fawaly_team connection that belongs to something else. Review it in its MCP settings.")
         case .settingsUnreadable: return text("إعدادات \(name) ما اتقرتش. افتح \(name) وراجع ملف إعداداته.", "\(name)'s settings could not be read. Open \(name) and check its settings file.")
-        case .delegationNotEnforced: return text("Claude Code متوصل، بس لسه يقدر يتخطّى الفريق.", "Claude Code is connected but can still skip the team.")
+        case .delegationNotEnforced: return text("\(name) متوصل، بس لسه يقدر يتخطّى الفريق.", "\(name) is connected but can still skip the team.")
         case .signInNeeded: return text("\(name) محتاج تسجيل دخول.", "\(name) needs you to sign in.")
         case .keyNeeded: return text("\(name) محتاج مفتاحك.", "\(name) needs your key.")
         case .keyUnreadable: return text("مفتاح \(name) محفوظ بس الماك مش سامح نقراه. وافق على الطلب اللي هيظهر.", "\(name)'s key is saved, but this Mac will not let the app read it. Approve the request that appears.")
@@ -132,7 +132,6 @@ struct TeamHealth: Sendable {
     var placement: @Sendable () -> AppPlacement = { AppPlacement() }
     private var root: URL { link.root }
     private var configuration: EngineConfiguration { EngineConfiguration(root: root) }
-    private var hook: ClaudeHook { ClaudeHook(root: root, home: link.home) }
 
     init(link: ClientLink, works: (@Sendable (EngineAgent) async -> Bool)? = nil, install: (@Sendable (EngineAgent) async throws -> Void)? = nil) {
         self.link = link
@@ -177,8 +176,8 @@ struct TeamHealth: Sendable {
             case .unreadable: issues.append(TeamIssue(problem: .settingsUnreadable, agent: team.primary))
             case .connected:
                 if !FileManager.default.isExecutableFile(atPath: ClientLauncher(root: root).url.path) { issues.append(TeamIssue(problem: .launcherMissing)) }
-                if team.primary == .claude, state.allowDirectEdits != true, !hook.installed {
-                    issues.append(TeamIssue(problem: .delegationNotEnforced, agent: .claude))
+                if team.primary.takesDelegationRules, state.allowDirectEdits != true, !link.enforces(team.primary) {
+                    issues.append(TeamIssue(problem: .delegationNotEnforced, agent: team.primary))
                 }
             }
         }
@@ -235,7 +234,7 @@ struct TeamHealth: Sendable {
         case (.toolMissing, let agent?): try await install(agent)
         case (.launcherMissing, _): try ClientLauncher(root: root).prepare(application: link.application)
         case (.notConnected, let agent?): try await link.connect(agent)
-        case (.delegationNotEnforced, _): try hook.install()
+        case (.delegationNotEnforced, let agent?): try link.installRules(agent)
         case (.keyUnreadable, let agent?):
             guard let assistant = try APIAssistantStore(root: root).load(agent) else { return }
             try APIAssistantKeychain.restoreAccess(assistant)

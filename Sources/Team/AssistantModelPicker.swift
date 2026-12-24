@@ -5,16 +5,22 @@ struct AssistantModelPicker: View {
     @EnvironmentObject private var model: AppModel
     let agent: EngineAgent
     @State private var known: [String] = []
+    @State private var typing = false
+    @State private var typed = ""
 
+    /// Not a valid identifier, so no model can have it.
+    private static let other = "…"
     private var saved: String { model.state.workerModels?[agent.rawValue] ?? "" }
     private var values: [String] { Set(known + (saved.isEmpty ? [] : [saved])).sorted() }
 
     var body: some View {
         Picker(selection: Binding(get: { saved }, set: { value in
-            do { try model.saveWorkerModel(agent, model: value.isEmpty ? nil : value) } catch { model.report(error) }
+            if value == Self.other { typed = saved; typing = true } else { save(value) }
         })) {
             Text(model.text("الموديل الافتراضي", "Default model")).tag("")
             ForEach(values, id: \.self) { Text($0).tag($0) }
+            Divider()
+            Text(model.text("اكتب اسم موديل…", "Enter a model name…")).tag(Self.other)
         } label: { Text(model.text("موديل \(agent.label)", "\(agent.label) model")) }
             .labelsHidden().controlSize(.small).fixedSize()
             .disabled(!model.nativeAgents.contains(agent) || model.busy)
@@ -24,5 +30,16 @@ struct AssistantModelPicker: View {
                 guard model.nativeAgents.contains(agent) else { return }
                 known = (try? await NativeModelCatalog.models(agent, root: model.dataDirectory)) ?? []
             }
+            .alert(model.text("موديل \(agent.label)", "\(agent.label) model"), isPresented: $typing) {
+                TextField(model.text("اسم الموديل", "Model name"), text: $typed)
+                Button(model.text("احفظ", "Save")) { save(typed.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(model.text("اكتب الاسم زي ما الخدمة كاتباه. لو باقتك مش فيها الموديل ده، المهمة هترجع برسالة من الخدمة.", "Enter the name as the service writes it. If your plan does not include this model, a task comes back with the service's message."))
+            }
+    }
+
+    private func save(_ value: String) {
+        do { try model.saveWorkerModel(agent, model: value.isEmpty ? nil : value) } catch { model.report(error) }
     }
 }

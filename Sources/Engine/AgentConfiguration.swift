@@ -5,14 +5,18 @@ import LocalAuthentication
 import Security
 
 enum EngineAgent: String, CaseIterable, Codable, Sendable {
-    case codex, claude, kimi
-    case zai, minimax, deepseek, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    case codex, claude, kimi, gemini
+    case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
 
-    static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi]
+    static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi, .gemini]
     var isNative: Bool { Self.nativeAgents.contains(self) }
     var billingLabel: String { isNative ? "subscription" : [.ollama, .lmstudio].contains(self) ? "local_endpoint" : "provider_account" }
 
-    static let primaryAgents: [EngineAgent] = [.codex, .claude]
+    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini]
+    /// Primaries whose hooks can hold an edit until the team has the work.
+    var takesDelegationRules: Bool { self == .claude || self == .gemini }
+    /// The program's name on the user's Mac.
+    var command: String { self == .gemini ? "agy" : rawValue }
 
     var providerID: String { rawValue + "-official" }
     var label: String {
@@ -20,6 +24,8 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
         case .codex: "Codex"
         case .claude: "Claude Code"
         case .kimi: "Kimi"
+        case .gemini: "Gemini"
+        case .geminiAPI: "Gemini API"
         case .zai: "Z.AI (GLM)"
         case .minimax: "MiniMax"
         case .deepseek: "DeepSeek"
@@ -46,12 +52,12 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
             let managed = root.appendingPathComponent("runtimes/kimi")
             return FileManager.default.isExecutableFile(atPath: managed.path) ? managed.resolvingSymlinksInPath() : nil
         }
-        let paths = [home.appendingPathComponent(".local/bin/" + rawValue).path, "/opt/homebrew/bin/" + rawValue,
-                     "/usr/local/bin/" + rawValue]
+        let paths = [home.appendingPathComponent(".local/bin/" + command).path, "/opt/homebrew/bin/" + command,
+                     "/usr/local/bin/" + command]
         var candidates = [root.appendingPathComponent("runtimes/" + rawValue)] + paths.map { URL(fileURLWithPath: $0) }
         if self == .codex {
             candidates.append(URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"))
-        } else {
+        } else if self == .claude {
             let directory = home.appendingPathComponent("Library/Application Support/Claude/claude-code")
             let children = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
             let bundled = (children?.allObjects as? [URL] ?? []).filter { $0.path.hasSuffix("/claude.app/Contents/MacOS/claude") }
@@ -97,6 +103,7 @@ struct EngineConfiguration: Sendable {
             return hasNativeSignIn(.claude) || (try? EngineKeychain.claudeToken()) != nil
         case .kimi:
             return hasNativeSignIn(.kimi) && KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
+        case .gemini: return hasNativeSignIn(.gemini)
         default: return false
         }
     }

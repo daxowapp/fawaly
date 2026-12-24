@@ -226,6 +226,9 @@ struct ConnectionList: View {
                             Button(model.text("اربط", "Connect") + " " + agent.label) { setup.connect(agent) }
                                 .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.needsInstall(agent))
                         }
+                        if agent == .gemini, setup.phases[agent] == .connected {
+                            Text(model.text("بيستخدم دخول أداة جوجل نفسها، فالخروج من هنا بيخرّجك منها كمان.", "This is the sign-in of Google's own tool, so signing out here signs you out there too.")).font(.caption).foregroundStyle(.secondary)
+                        }
                         if setup.activeAgent == agent, let url = setup.browserURL {
                             Button(model.text("افتح صفحة تسجيل الدخول", "Open sign-in page")) { NSWorkspace.shared.open(url) }
                         }

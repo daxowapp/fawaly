@@ -193,7 +193,7 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshPulse() async {
-        guard state.team?.primary == .claude else { return }
+        guard state.team?.primary.takesDelegationRules == true else { return }
         let root = engine.root, jobs = teamJobs
         let latest = await Task.detached(priority: .utility) { TeamPulse.read(root: root, jobs: jobs) }.value
         if latest != pulse { pulse = latest }

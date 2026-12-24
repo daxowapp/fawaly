@@ -30,6 +30,12 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
+## What’s new in 0.9.0
+
+- **Gemini on the team.** It can be the primary, the advisor, the design advisor or a worker. It runs on your Google AI plan through Google’s official Antigravity CLI (`agy`). The app installs it, checks its signature and signs you in from the browser. You can add a Gemini API key instead, which is pay-per-use.
+- **A design advisor.** A separate role for screens and user experience. The primary has to hand it every UI/UX part, and its edit to an interface file is held if it has not asked. When the design advisor is not ready, the app and the primary tell you, so nobody quietly designs without it.
+- **Clear roles, and a model in one click.** The team page shows each role, who has it and on which model. Change them in place, or type a model name yourself.
+
 ## What’s new in 0.8.1
 
 - **Work does not stop with one worker.** When a worker reaches a limit, fails or runs out of time, it rests for a while and the next one in your order takes the task over at once, with whatever was half done. It comes back by itself. Your billing rule still decides who may be asked, and design work still waits for your design advisor.
@@ -67,7 +73,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ```mermaid
 flowchart LR
-    You[You, in Codex or Claude Code] --> Primary[Primary agent: plan and verify]
+    You[You, in Codex, Claude Code or Gemini] --> Primary[Primary agent: plan and verify]
     Primary <-->|Independent advice| Advisor[Advisor]
     Primary -->|Bounded assignment| Worker[Worker]
     Worker -->|Files and report| Primary
@@ -76,11 +82,12 @@ flowchart LR
 
 | Role | Available assistants |
 | --- | --- |
-| Primary | Codex, Claude Code |
+| Primary | Codex, Claude Code, Gemini |
 | Advisor | Native accounts plus configured API/local assistants |
+| Design advisor (UI/UX, optional) | Native accounts plus configured API/local assistants |
 | Worker | Native accounts plus configured API/local assistants |
 
-An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The Claude Code hooks cover its file editing tools, not files it changes through a shell command.
+An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The Claude Code and Gemini hooks cover their file editing tools, not files it changes through a shell command.
 
 ## Get started
 
@@ -167,6 +174,12 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### إيه الجديد في 0.9.0؟
+
+- **Gemini في الفريق.** ينفع يبقى أساسي أو مستشار أو مستشار تصميم أو عامل. بيشتغل على اشتراك Google AI بتاعك من خلال أداة جوجل الرسمية Antigravity (الأمر `agy`)، والتطبيق بيسطّبها ويراجع توقيعها ويسجّل دخولك من المتصفح. ولو معاك مفتاح Gemini API تقدر تضيفه، وده بالدفع حسب الاستخدام.
+- **مستشار التصميم.** دور مستقل للشاشات وتجربة المستخدم. الأساسي لازم يسلّمه أي جزء UI/UX، ولو حاول يعدّل ملف واجهة قبل ما يسأله بيقف. ولو المستشار مش جاهز، التطبيق والأساسي بيقولولك بدل ما يتعمل التصميم من غيره في صمت.
+- **أدوار واضحة وموديل بضغطة.** صفحة الفريق فيها كل دور ومين فيه وموديله، وتقدر تغيّرهم من مكانهم أو تكتب اسم الموديل بنفسك.
 
 ### إيه الجديد في 0.8.1؟
 

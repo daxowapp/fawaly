@@ -138,7 +138,8 @@ enum WorkerProcess {
 
     /// The texts of an event with which a CLI reports its own failure.
     private static func reportedFailure(_ event: [String: Any]) -> [String] {
-        guard event["is_error"] as? Bool == true || ["error", "turn.failed"].contains(event["type"] as? String ?? "") else { return [] }
+        guard event["is_error"] as? Bool == true || ["error", "turn.failed"].contains(event["type"] as? String ?? "")
+                || ["ERROR", "INVALID"].contains(event["status"] as? String ?? "") else { return [] }
         let details: [Any?] = [event["message"], event["result"], event["error"], (event["error"] as? [String: Any])?["message"]]
         return details.compactMap { $0 as? String }
     }

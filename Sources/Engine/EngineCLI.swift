@@ -22,7 +22,7 @@ enum EngineCLI {
                 let client: EngineAgent?
                 if arguments.count == 1 { client = nil }
                 else if arguments.count == 3, arguments[1] == "--client", let value = EngineAgent(rawValue: arguments[2]), EngineAgent.primaryAgents.contains(value) { client = value }
-                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude") }
+                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini") }
                 let server = EngineMCP(bridge: EngineBridge(configuration: configuration, client: client))
                 signal(SIGPIPE, SIG_IGN)
                 signal(SIGTERM, SIG_IGN)
@@ -37,12 +37,20 @@ enum EngineCLI {
                 defer { sources.forEach { $0.cancel() } }
                 try await runner.value
             case "hook":
-                // Started by Claude Code around its own work. It must never get in the
+                // Started by Claude Code or Gemini around its own work. It must never get in the
                 // way of the user's session, so every problem ends quietly.
                 var previousInteraction: DarwinBoolean = true
                 let input = FileHandle.standardInput.readDataToEndOfFile()
-                guard arguments.count == 2, ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false,
-                      (try? preventKeychainPrompts(&previousInteraction)) != nil else { return 0 }
+                let gemini = arguments.count == 3 && arguments[1] == "gemini"
+                guard gemini || arguments.count == 2, ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false,
+                      (try? preventKeychainPrompts(&previousInteraction)) != nil else {
+                    if gemini { try? writeJSON([String: String]()) }
+                    return 0
+                }
+                if gemini {
+                    try? writeJSON(GeminiHookResponder(bridge: EngineBridge(configuration: configuration, client: .gemini)).respond(arguments[2], input: input))
+                    return 0
+                }
                 let responder = ClaudeHookResponder(bridge: EngineBridge(configuration: configuration, client: .claude))
                 if let reply = responder.respond(arguments[1], input: input) { try? writeJSON(reply) }
             case "status":
@@ -98,7 +106,7 @@ enum EngineCLI {
                     print("Workspace removed from Fawaly’s allowlist.")
                 }
             default:
-                print("Usage: fawaly mcp --client codex|claude, status, codex-login, claude-setup-token, allow-workspace PATH, deny-workspace PATH")
+                print("Usage: fawaly mcp --client codex|claude|gemini, status, codex-login, claude-setup-token, allow-workspace PATH, deny-workspace PATH")
                 return arguments.first == "--help" ? 0 : 64
             }
             return 0
@@ -212,7 +220,7 @@ struct EngineMCP: Sendable {
             initialized = true
             result = ["protocolVersion": versions.contains(requested) ? requested : versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
-                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.8.1"],
+                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.9.0"],
                       "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate bounded pieces to the workers, each with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the changed files yourself, run checks and repair findings, then call review with the jobId, decision and your own observed evidence. A worker report is a claim, not proof. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk, whatever the worker says. You own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. The user's worker order applies per kind (general, code, research, review): leave provider out. If the roster has team.designer, every UI/UX part (screens, layout, colours, components, usability, visual review) goes to it: delegate with kind design, never do it yourself, and if it is unavailable ask the user first. Follow a result's nextStep. Work that divides into independent parts (many texts, files or subtasks) goes in one delegate_batch call, so several workers run at once. When a worker reaches a limit or fails, the next one takes over by itself: never wait for it. Keep working until the goal is complete. Workers cannot delegate again."]
         case "ping":
             result = [:]

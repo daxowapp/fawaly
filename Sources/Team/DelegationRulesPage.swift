@@ -48,7 +48,7 @@ struct DelegationRulesPage<Header: View>: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     teamOverview
-                    if model.state.team?.primary == .claude { enforcementCard }
+                    if let primary = model.state.team?.primary, primary.takesDelegationRules { enforcementCard(primary) }
                     if geometry.size.width >= 760 {
                         HStack(alignment: .top, spacing: 16) {
                             advisorCard.frame(width: 280)
@@ -108,12 +108,12 @@ struct DelegationRulesPage<Header: View>: View {
             .padding(12).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private var enforcementCard: some View {
+    private func enforcementCard(_ primary: EngineAgent) -> some View {
         WorkshopCard {
             Toggle(isOn: $enforced) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.text("خلّي Claude Code يفوّض الأول", "Make Claude Code delegate first")).font(.headline)
-                    Text(model.text("في المشاريع المسموحة، بنوقف تعديلات Claude المباشرة لحد ما يوزّع الشغل أو توافق إنت. التعديلات الصغيرة بتعدّي.", "In approved projects, Claude's own edits wait until it has handed work over or you agree. Small edits go through."))
+                    Text(model.text("خلّي \(primary.label) يفوّض الأول", "Make \(primary.label) delegate first")).font(.headline)
+                    Text(model.text("في المشاريع المسموحة، بنوقف تعديلات \(primary.label) المباشرة لحد ما يوزّع الشغل أو توافق إنت. التعديلات الصغيرة بتعدّي.", "In approved projects, \(primary.label)'s own edits wait until it has handed work over or you agree. Small edits go through."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.toggleStyle(.switch)

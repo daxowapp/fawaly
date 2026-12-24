@@ -27,6 +27,9 @@ struct NativeSignIn: Sendable {
             environment["KIMI_CODE_HOME"] = directory.path
             environment["KIMI_DISABLE_TELEMETRY"] = "1"
             arguments = login ? ["login", "--region", region.rawValue] : ["provider", "list", "--json"]
+        } else if agent == .gemini {
+            environment.merge(GeminiWorker.environment) { _, new in new }
+            arguments = login ? ["login"] : ["login", "--status"]
         } else {
             environment["CLAUDE_CONFIG_DIR"] = directory.path
             arguments = login ? ["auth", "login", "--claudeai"] : ["auth", "status", "--json"]
@@ -70,6 +73,7 @@ struct NativeSignIn: Sendable {
             let data = Data(result.output.utf8)
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             connected = result.exitCode == 0 && object?["loggedIn"] as? Bool == true
+        case .gemini: connected = result.exitCode == 0
         default: throw FawalyError.invalid("Configure API assistants from the app’s API services section.")
         }
         try configuration.recordNativeSignIn(agent, connected: connected)
@@ -88,7 +92,7 @@ struct NativeSignIn: Sendable {
             return
         }
         let base = try command(agent, login: false)
-        let args = agent == .codex ? ["logout", "-c", "cli_auth_credentials_store=\"file\""] : ["auth", "logout"]
+        let args = agent == .codex ? ["logout", "-c", "cli_auth_credentials_store=\"file\""] : agent == .gemini ? ["logout"] : ["auth", "logout"]
         let command = LoginCommand(executable: base.executable, arguments: args, environment: base.environment, directory: base.directory)
         let reply = try await execute(command, 20, { _ in })
         guard reply.exitCode == 0 else { throw FawalyError.invalid("Sign-out could not be completed. Please retry.") }

@@ -62,6 +62,8 @@ private struct LimitFixture {
 
 @Test func onlyAUsedUpPlanCountsAsOne() async throws {
     #expect(PlanLimit.names("Claude usage limit reached. Your limit will reset at 3am"))
+    #expect(PlanLimit.names("You have reached the quota limit for this model."))
+    #expect(Cooldown.after("code 429, status: RESOURCE_EXHAUSTED", subscription: true).reason == .rate)
     for other in ["The worker exceeded its time limit.", "The worker exceeded its output limit.", "Not logged in", "429 Too Many Requests"] { #expect(!PlanLimit.names(other), "\(other)") }
     let said = WorkshopCopy.report(LimitFixture.refusal, arabic: true)
     #expect(said.contains("حد الاشتراك خلص") && said.contains("5-hour"))

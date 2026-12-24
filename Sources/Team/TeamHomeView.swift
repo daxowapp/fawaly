@@ -19,6 +19,9 @@ struct TeamHomeView: View {
                 if team.primary == .claude {
                     Text(model.text("في تطبيق Claude، افتح تبويب Code وابدأ جلسة محلية على الماك ده عشان تستخدم فريقك ومشروعك.", "In Claude, open the Code tab and start a local session on this Mac to use your team and project.")).font(.callout)
                 }
+                if team.primary == .gemini {
+                    Text(model.text("Gemini بيشتغل من أداة جوجل الرسمية Antigravity (الأمر agy)، على اشتراك Google AI بتاعك.", "Gemini runs in Google's official Antigravity tool (the agy command), on your Google AI subscription.")).font(.callout)
+                }
                 HStack {
                     Button(model.text("افتح \(team.primary.label)", "Open \(team.primary.label)")) { openPrimary() }.buttonStyle(WorkshopPrimaryButtonStyle())
                     Button(model.text("عدّل الفريق", "Edit team")) { model.editTeam() }.disabled(model.busy)
@@ -58,7 +61,7 @@ struct TeamHomeView: View {
     }
 
     private func openPrimary() {
-        let identifier = team.primary == .codex ? "com.openai.codex" : "com.anthropic.claudefordesktop"
+        let identifier = switch team.primary { case .codex: "com.openai.codex"; case .gemini: "com.google.antigravity"; default: "com.anthropic.claudefordesktop" }
         guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
             openCommandLineAgent()
             return

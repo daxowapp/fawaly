@@ -123,7 +123,7 @@ private actor SetupFixture {
         if command.arguments.contains("--json") { return LoginReply(exitCode: 0, output: "{\"loggedIn\":true}", errorOutput: "Diagnostic on stderr") }
         return LoginReply(exitCode: 0, output: "", errorOutput: "Logged in using ChatGPT")
     })
-    for agent in EngineAgent.primaryAgents {
+    for agent in [EngineAgent.codex, .claude] {
         let command = try service.command(agent, login: true)
         #expect(command.directory == config.nativeAuthDirectory(agent))
         #expect(command.environment["ANTHROPIC_API_KEY"] == nil)

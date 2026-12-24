@@ -68,7 +68,7 @@ struct APIServiceEditor: View {
     private var keyPlaceholder: String {
         if hasSavedKey { return text("مفتاح جديد اختياري؛ المحفوظ يفضل في Keychain", "Optional replacement key; saved key stays in Keychain") }
         if byPlan { return text("مفتاح الاشتراك", "Subscription key") }
-        if [.zai, .minimax, .deepseek, .openrouter].contains(agent) { return text("مفتاح خدمة API", "API key") }
+        if [.zai, .minimax, .deepseek, .geminiAPI, .openrouter].contains(agent) { return text("مفتاح خدمة API", "API key") }
         return text("مفتاح الخدمة؛ اختياري للسيرفر المحلي", "Service key; optional for a local server")
     }
     var body: some View {

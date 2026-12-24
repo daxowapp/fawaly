@@ -36,7 +36,7 @@ struct APIAssistant: Codable, Equatable, Sendable {
             throw FawalyError.invalid("Choose a valid HTTPS service endpoint, model and request limits. HTTP is allowed only on this Mac.")
         }
         if [.ollama, .lmstudio].contains(agent) && !local { throw FawalyError.invalid("Local assistants must use a loopback address on this Mac.") }
-        let fixedHosts: [EngineAgent: String] = [.zai: "api.z.ai", .minimax: "api.minimax.io", .deepseek: "api.deepseek.com", .openrouter: "openrouter.ai"]
+        let fixedHosts: [EngineAgent: String] = [.zai: "api.z.ai", .minimax: "api.minimax.io", .deepseek: "api.deepseek.com", .openrouter: "openrouter.ai", .geminiAPI: "generativelanguage.googleapis.com"]
         if let expected = fixedHosts[agent], host != expected { throw FawalyError.invalid("This provider must use its official API host. Choose a custom service for another host.") }
         if usesPlan {
             guard let plan = Self.plan(agent), format == .anthropic, endpoint == plan.messages else {
@@ -80,7 +80,7 @@ struct APIAssistant: Codable, Equatable, Sendable {
         next.enabled = enabled
         next.dailyRequestLimit = dailyRequestLimit
         next.maxRounds = maxRounds
-        next.maxOutputTokens = maxOutputTokens
+        next.maxOutputTokens = maxOutputTokens ?? next.maxOutputTokens
         return next
     }
 
@@ -92,6 +92,8 @@ struct APIAssistant: Codable, Equatable, Sendable {
         case .zai: .init(agent: agent, endpoint: URL(string: "https://api.z.ai/api/paas/v4/chat/completions")!, model: "glm-5.3", format: .openAI)
         case .minimax: .init(agent: agent, endpoint: URL(string: "https://api.minimax.io/anthropic/v1/messages")!, model: "MiniMax-M3.1-Flash", format: .anthropic, dailyRequestLimit: 5000)
         case .deepseek: .init(agent: agent, endpoint: URL(string: "https://api.deepseek.com/chat/completions")!, model: "deepseek-flash", format: .openAI)
+        // Thinking counts as output here, and the default leaves little room for the answer.
+        case .geminiAPI: .init(agent: agent, endpoint: URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")!, model: "gemini-4-neon", format: .openAI, maxOutputTokens: 32768)
         case .openrouter: .init(agent: agent, endpoint: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, model: "", format: .openAI)
         case .ollama: .init(agent: agent, endpoint: URL(string: "http://localhost:11434/v1/chat/completions")!, model: "", format: .openAI, dailyRequestLimit: localRequestLimit)
         case .lmstudio: .init(agent: agent, endpoint: URL(string: "http://localhost:1234/v1/chat/completions")!, model: "", format: .openAI, dailyRequestLimit: localRequestLimit)

@@ -7,9 +7,11 @@ struct RuntimeInstaller: Sendable {
     #if arch(arm64)
     static let codexPlatform = "aarch64-apple-darwin"
     static let claudePlatform = "darwin-arm64"
+    static let geminiPlatform = "darwin_arm64"
     #else
     static let codexPlatform = "x86_64-apple-darwin"
     static let claudePlatform = "darwin-x64"
+    static let geminiPlatform = "darwin_amd64"
     #endif
 
     private struct Asset: Decodable {
@@ -27,6 +29,17 @@ struct RuntimeInstaller: Sendable {
         let platforms: [String: Platform]
     }
 
+    /// What Google's own install script reads.
+    struct GeminiManifest: Decodable {
+        let url: URL
+        let sha512: String
+        static let host = "antigravity-cli-auto-updater-974169037036.us-central1.run.app"
+        var official: Bool {
+            url.scheme == "https" && url.host == "storage.googleapis.com" && url.path.hasPrefix("/antigravity-public/antigravity-cli/")
+                && url.path.hasSuffix(".tar.gz") && url.query == nil && sha512.range(of: "^[a-f0-9]{128}$", options: .regularExpression) != nil
+        }
+    }
+
     private final class DownloadGuard: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                         totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
@@ -37,7 +50,7 @@ struct RuntimeInstaller: Sendable {
                         newRequest request: URLRequest) async -> URLRequest? {
             guard let url = request.url, url.scheme == "https",
                   ["api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
-                   "downloads.claude.ai"].contains(url.host?.lowercased() ?? "") else { return nil }
+                   "downloads.claude.ai", "storage.googleapis.com", GeminiManifest.host].contains(url.host?.lowercased() ?? "") else { return nil }
             return request
         }
     }
@@ -80,14 +93,13 @@ struct RuntimeInstaller: Sendable {
             }
             let archive = try await download(asset.browser_download_url, session: session, size: asset.size,
                                              checksum: String(digest.dropFirst(7)), destination: staging.appendingPathComponent("runtime.tar.gz"))
-            let listing = try await run("/usr/bin/tar", ["-tzf", archive.path], at: staging)
-            guard let entry = Self.executableEntry(name, listing: listing.output) else {
-                throw FawalyError.invalid("The service archive has an unexpected layout.")
-            }
-            let verbose = try await run("/usr/bin/tar", ["-tvzf", archive.path, entry], at: staging)
-            guard verbose.output.hasPrefix("-") else { throw FawalyError.invalid("The service archive contains an unsupported entry.") }
-            _ = try await run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path, entry], at: staging)
-            candidate = staging.appendingPathComponent(entry).standardizedFileURL
+            candidate = try await extract(name, from: archive, in: staging)
+        } else if agent == .gemini {
+            let data = try await Self.metadata(URL(string: "https://" + GeminiManifest.host + "/manifests/" + Self.geminiPlatform + ".json")!, session: session, limit: 64 * 1024)
+            let manifest = try JSONDecoder().decode(GeminiManifest.self, from: data)
+            guard manifest.official else { throw FawalyError.invalid("The official service download could not be verified.") }
+            let archive = try await download(manifest.url, session: session, size: nil, checksum: manifest.sha512, destination: staging.appendingPathComponent("runtime.tar.gz"))
+            candidate = try await extract("antigravity", from: archive, in: staging)
         } else {
             let base = "https://downloads.claude.ai/claude-code-releases"
             let versionData = try await Self.metadata(URL(string: base + "/stable")!, session: session, limit: 128)
@@ -117,6 +129,17 @@ struct RuntimeInstaller: Sendable {
         }
         try FileManager.default.moveItem(at: candidate, to: target)
         return target
+    }
+
+    private func extract(_ name: String, from archive: URL, in staging: URL) async throws -> URL {
+        let listing = try await run("/usr/bin/tar", ["-tzf", archive.path], at: staging)
+        guard let entry = Self.executableEntry(name, listing: listing.output) else {
+            throw FawalyError.invalid("The service archive has an unexpected layout.")
+        }
+        let verbose = try await run("/usr/bin/tar", ["-tvzf", archive.path, entry], at: staging)
+        guard verbose.output.hasPrefix("-") else { throw FawalyError.invalid("The service archive contains an unsupported entry.") }
+        _ = try await run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path, entry], at: staging)
+        return staging.appendingPathComponent(entry).standardizedFileURL
     }
 
     /// Whether this app's own copy is intact. A copy the user installed is theirs.
@@ -155,20 +178,22 @@ struct RuntimeInstaller: Sendable {
         case .codex: team = "2DC432GLL2" // OpenAI OpCo, LLC
         case .claude: team = "Q6L2SF6YDW" // Anthropic PBC
         case .kimi: team = "2J9472RW75" // Beijing Moonshot Technology Co., Ltd
+        case .gemini: team = "EQHXZ8M8AV" // Google LLC
         default: throw FawalyError.invalid("This service does not install a native CLI.")
         }
         _ = try await run("/usr/bin/codesign", ["--verify", "--strict",
             "-R=anchor apple generic and certificate leaf[subject.OU] = \"" + team + "\"", file.path], at: directory)
     }
 
-    private func download(_ url: URL, session: URLSession, size: Int, checksum: String, destination: URL) async throws -> URL {
-        guard size > 0, checksum.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil else {
+    private func download(_ url: URL, session: URLSession, size: Int?, checksum: String, destination: URL) async throws -> URL {
+        guard size.map({ $0 > 0 }) ?? true, checksum.range(of: #"^([a-f0-9]{64}|[a-f0-9]{128})$"#, options: .regularExpression) != nil else {
             throw FawalyError.invalid("The official service manifest is incomplete.")
         }
         let (file, response) = try await session.download(from: url)
         try Self.requireSuccess(response)
-        guard try file.resourceValues(forKeys: [.fileSizeKey]).fileSize == size,
-              try Self.sha256(file) == checksum else {
+        let received = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        guard size == nil || received == size,
+              try checksum.count == 128 ? Self.digest(file, SHA512.self) == checksum : Self.sha256(file) == checksum else {
             throw FawalyError.invalid("The download did not pass its integrity check. Please retry.")
         }
         try FileManager.default.moveItem(at: file, to: destination)
@@ -183,10 +208,12 @@ struct RuntimeInstaller: Sendable {
         return entry
     }
 
-    static func sha256(_ file: URL) throws -> String {
+    static func sha256(_ file: URL) throws -> String { try digest(file, SHA256.self) }
+
+    static func digest<H: HashFunction>(_ file: URL, _ function: H.Type) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        var digest = SHA256()
+        var digest = H()
         while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty { digest.update(data: chunk) }
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }

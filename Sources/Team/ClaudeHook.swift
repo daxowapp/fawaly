@@ -19,34 +19,14 @@ struct ClaudeHook: Sendable {
 
     // MARK: The user's settings file
 
-    private var settingsFile: URL {
-        // Some people keep this file in a dotfiles folder and link to it.
-        home.appendingPathComponent(".claude/settings.json").resolvingSymlinksInPath()
+    private var file: UserSettingsFile {
+        UserSettingsFile(home.appendingPathComponent(".claude/settings.json"),
+                         unreadable: "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.")
     }
     private var launcher: String { ClientLauncher(root: root).url.path }
     private var quotedLauncher: String { "'" + launcher.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-    private static var unreadable: FawalyError {
-        .invalid("Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.")
-    }
-
-    private func readSettings() throws -> [String: Any] {
-        guard FileManager.default.fileExists(atPath: settingsFile.path) else { return [:] }
-        guard let data = try? Data(contentsOf: settingsFile) else { throw Self.unreadable }
-        if String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [:] }
-        guard let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Self.unreadable }
-        return settings
-    }
-
-    /// The file belongs to the user, so its permissions are kept.
-    private func writeSettings(_ settings: [String: Any]) throws {
-        let file = settingsFile
-        let permissions = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] ?? 0o600
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        data.append(10)
-        try data.write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: file.path)
-    }
+    private func readSettings() throws -> [String: Any] { try file.read() }
+    private func writeSettings(_ settings: [String: Any]) throws { try file.write(settings) }
 
     private func command(_ argument: String) -> String {
         // An app deleted by hand must not leave an error on every edit.
@@ -83,11 +63,11 @@ struct ClaudeHook: Sendable {
     func install() throws {
         guard try !isInstalled(readSettings()) else { return }
         var settings = stripped(try readSettings()).settings
-        guard var hooks = (settings["hooks"] ?? [String: Any]()) as? [String: Any] else { throw Self.unreadable }
+        guard var hooks = (settings["hooks"] ?? [String: Any]()) as? [String: Any] else { throw file.unreadable }
         for event in Self.events {
             var group: [String: Any] = ["hooks": [["type": "command", "command": command(event.argument), "timeout": 10] as [String: Any]]]
             group["matcher"] = event.matcher
-            guard let groups = (hooks[event.name] ?? [Any]()) as? [Any] else { throw Self.unreadable }
+            guard let groups = (hooks[event.name] ?? [Any]()) as? [Any] else { throw file.unreadable }
             hooks[event.name] = groups + [group]
         }
         settings["hooks"] = hooks
@@ -116,17 +96,20 @@ struct ClaudeHook: Sendable {
     }
 }
 
-/// Answers the hook events of one Claude Code conversation.
+/// Answers the hook events of one conversation with the primary.
 struct ClaudeHookResponder {
     /// Edits this small are quicker to make than to explain to a worker.
     static let smallEditLines = 5
     static let smallEditsPerRequest = 3
     let bridge: EngineBridge
     private var configuration: EngineConfiguration { bridge.configuration }
+    private var primary: EngineAgent { bridge.client ?? .claude }
+    /// What the user calls it.
+    private var lead: String { primary == .claude ? "Claude" : primary.label }
 
     /// What to print for a hook event, if anything. Nil lets Claude Code carry on.
     func respond(_ event: String, input: Data) -> [String: Any]? {
-        guard let state = try? WorkshopStore(root: configuration.root).load(), let team = state.team, team.primary == .claude,
+        guard let state = try? WorkshopStore(root: configuration.root).load(), let team = state.team, team.primary == primary,
               let input = try? JSONSerialization.jsonObject(with: input) as? [String: Any] else { return nil }
         switch event {
         case "session-start": return sessionStarted(state, team, input)
@@ -167,8 +150,8 @@ struct ClaudeHookResponder {
 
         var notice: String
         switch (workers.isEmpty, state.arabic) {
-        case (false, true): notice = "الفواعلي شغّال. Claude هيوزّع الشغل على: \(names(workers))."
-        case (false, false): notice = "Sudo Interns is on. Claude will hand work to: \(names(workers))."
+        case (false, true): notice = "الفواعلي شغّال. \(lead) هيوزّع الشغل على: \(names(workers))."
+        case (false, false): notice = "Sudo Interns is on. \(lead) will hand work to: \(names(workers))."
         case (true, true): notice = "الفواعلي متوصل، بس مفيش عامل جاهز، فالشغل مش هيتوزّع. افتح التطبيق واضغط «صلّح كل حاجة»."
         case (true, false): notice = "Sudo Interns is connected, but no worker is ready, so no work will be handed over. Open the app and press Fix everything."
         }
@@ -258,12 +241,12 @@ struct ClaudeHookResponder {
         }
         if let problem {
             return decision("ask", state.arabic
-                ? "⚠️ الفواعلي: مستشار التصميم مش متاح (\(problem))، وClaude عايز يعمل جزء التصميم بنفسه. توافق؟ أو ارفض، وافتح الفواعلي واضغط «أصلح الآن»."
-                : "⚠️ Sudo Interns: your design advisor is not available (\(problem)), and Claude wants to do the design part itself. Allow it? Or decline, open Sudo Interns and press Fix now.")
+                ? "⚠️ الفواعلي: مستشار التصميم مش متاح (\(problem))، و\(lead) عايز يعمل جزء التصميم بنفسه. توافق؟ أو ارفض، وافتح الفواعلي واضغط «أصلح الآن»."
+                : "⚠️ Sudo Interns: your design advisor is not available (\(problem)), and \(lead) wants to do the design part itself. Allow it? Or decline, open Sudo Interns and press Fix now.")
         }
         return decision("ask", state.arabic
-            ? "الفواعلي: Claude عايز يعدّل واجهة بنفسه من غير ما يرجع لمستشار التصميم (\(designer.label)). توافق؟"
-            : "Sudo Interns: Claude wants to change an interface itself without your design advisor (\(designer.label)). Allow it?")
+            ? "الفواعلي: \(lead) عايز يعدّل واجهة بنفسه من غير ما يرجع لمستشار التصميم (\(designer.label)). توافق؟"
+            : "Sudo Interns: \(lead) wants to change an interface itself without your design advisor (\(designer.label)). Allow it?")
     }
 
     private func beforeEdit(_ state: WorkshopState, _ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
@@ -282,8 +265,8 @@ struct ClaudeHookResponder {
         guard session.save(file) else { return nil }
         if repeated {
             return decision("ask", state.arabic
-                ? "الفواعلي: Claude عايز يعدّل بنفسه من غير ما يوزّع الشغل على الفريق (\(names(workers))). توافق؟"
-                : "Sudo Interns: Claude wants to edit this itself instead of delegating to your team (\(names(workers))). Allow it?")
+                ? "الفواعلي: \(lead) عايز يعدّل بنفسه من غير ما يوزّع الشغل على الفريق (\(names(workers))). توافق؟"
+                : "Sudo Interns: \(lead) wants to edit this itself instead of delegating to your team (\(names(workers))). Allow it?")
         }
         return decision("deny", "The user's Fawaly team does the editing in this project. Call the fawaly_team delegate tool with cwd \"\(project)\" and a precise brief (ready: \(names(workers))), then inspect and review the result. After you have delegated, you can edit here to fix or finish the work. If this is one small change the user spelled out, make the edit again and the user will be asked.")
     }
@@ -334,11 +317,11 @@ struct ClaudeHookResponder {
         }.joined(separator: ", ")
         let notice: String
         if jobs.isEmpty {
-            notice = state.arabic ? "الفواعلي: الطلب ده ما اتوزّعش. Claude عمل \(direct) تعديل بنفسه." : "Sudo Interns: nothing was handed over for this request. Claude made \(direct) edits itself."
+            notice = state.arabic ? "الفواعلي: الطلب ده ما اتوزّعش. \(lead) عمل \(direct) تعديل بنفسه." : "Sudo Interns: nothing was handed over for this request. \(lead) made \(direct) edits itself."
         } else if direct == 0 {
             notice = state.arabic ? "الفواعلي: الشغل اتوزّع على \(workers)." : "Sudo Interns: work was handed to \(workers)."
         } else {
-            notice = state.arabic ? "الفواعلي: الشغل اتوزّع على \(workers). وClaude عمل \(direct) تعديل بنفسه." : "Sudo Interns: work was handed to \(workers). Claude also made \(direct) edits itself."
+            notice = state.arabic ? "الفواعلي: الشغل اتوزّع على \(workers). و\(lead) عمل \(direct) تعديل بنفسه." : "Sudo Interns: work was handed to \(workers). \(lead) also made \(direct) edits itself."
         }
         return ["systemMessage": notice + missedDesign]
     }
@@ -405,7 +388,7 @@ struct ClaudeSession: Codable {
     /// counts while it runs or waits for this primary's review.
     func delegated(root: URL) throws -> [TeamJob] {
         try TeamJobLog(root: root).recent(limit: 50).filter { job in
-            job.primary == .claude && job.started >= started
+            job.primary?.takesDelegationRules == true && job.started >= started
                 && (job.started >= request || job.status == "running" || job.reviewRequired || job.finished.map { $0 >= request } == true)
         }
     }
@@ -423,7 +406,7 @@ struct TeamPulse: Equatable, Sendable {
         let sessions = ClaudeSession.files(root: root).compactMap(ClaudeSession.load)
         let since = now.addingTimeInterval(-Double(ClaudeSession.keptDays) * 86_400)
         return TeamPulse(lastSeen: sessions.map(\.seen).max(),
-                         delegated: jobs.filter { $0.primary == .claude && $0.started >= since }.count,
+                         delegated: jobs.filter { $0.primary?.takesDelegationRules == true && $0.started >= since }.count,
                          directEdits: sessions.reduce(0) { $0 + $1.directTotal })
     }
 }

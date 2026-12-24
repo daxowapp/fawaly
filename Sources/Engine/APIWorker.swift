@@ -261,6 +261,13 @@ struct APIWorker: Sendable {
         let (data, status) = try await transport(request)
         guard status == 200, data.count <= 2 * 1024 * 1024, let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw FawalyError.invalid("The provider model list is unavailable. Keep the configured model.") }
         let entries = (object["data"] as? [[String: Any]]) ?? []
+        // Google lists every kind of model, each under "models/".
+        if assistant.agent == .geminiAPI {
+            let names = entries.compactMap { ($0["id"] as? String)?.split(separator: "/").last.map(String.init) }
+            return Set(names.filter { name in
+                name.hasPrefix("gemini-") && !["embedding", "image", "tts", "live", "audio", "robotics", "computer-use"].contains(where: name.contains) && OfficialModels.valid(name)
+            }).sorted()
+        }
         let compatible = entries.filter { entry in
             guard assistant.agent == .openrouter else { return true }
             guard let id = entry["id"] as? String, !id.hasSuffix(":batch") else { return false }

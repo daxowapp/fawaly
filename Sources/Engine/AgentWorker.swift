@@ -80,6 +80,9 @@ struct AgentWorker: Sendable {
                          "--tools", workspace == nil ? "" : "Read,Glob,Grep,Edit,Write",
                          "--permission-mode", workspace == nil ? "default" : "acceptEdits"]
             if let workspace { arguments += ["--add-dir", workspace.path] }
+        case .gemini:
+            environment.merge(GeminiWorker.environment) { _, new in new }
+            arguments = try GeminiWorker.arguments(directory: directory, workspace: workspace, home: GeminiWorker.home())
         default: throw FawalyError.invalid("API assistants do not launch a native CLI.")
         }
         if let model {
@@ -127,6 +130,10 @@ struct AgentWorker: Sendable {
                 throw FawalyError.invalid("Open Fawaly Services and connect Codex.")
             }
         }
+        // Signed out, it would open a browser page in the middle of someone's work.
+        if agent == .gemini, try await !NativeSignIn(configuration: configuration).verify(.gemini) {
+            throw FawalyError.invalid(WorkerAuthenticationError().localizedDescription)
+        }
         // A plan carries its own key and must never see the user's Claude sign-in.
         let claudeHome = plan == nil && configuration.hasNativeSignIn(.claude) ? configuration.nativeAuthDirectory(.claude) : nil
         let token = agent == .claude && claudeHome == nil ? try EngineKeychain.claudeToken() : nil
@@ -145,8 +152,9 @@ struct AgentWorker: Sendable {
         let profile = directory.appendingPathComponent("worker.sb")
         let comparisonMetadata = managedSnapshot ? authorizedWorkspace.map { [$0.deletingLastPathComponent().appendingPathComponent("baseline.git")] } ?? [] : []
         try Self.sandboxProfile(invocation: invocation, directory: directory, workspace: authorizedWorkspace,
-                                codexHome: agent == .codex ? configuration.codexHome : agent == .kimi ? kimiHome : claudeHome,
-                                authKeychain: agent == .claude && claudeHome != nil ? EngineKeychain.defaultKeychainFile() : nil, protectGitMetadata: true, readOnly: comparisonMetadata).write(to: profile, atomically: true, encoding: .utf8)
+                                codexHome: agent == .codex ? configuration.codexHome : agent == .kimi ? kimiHome : agent == .gemini ? GeminiWorker.home() : claudeHome,
+                                authKeychain: agent == .gemini || (agent == .claude && claudeHome != nil) ? EngineKeychain.defaultKeychainFile() : nil, protectGitMetadata: true, readOnly: comparisonMetadata,
+                                protected: agent == .gemini ? GeminiWorker.protected(GeminiWorker.home()) : [], opensBrowser: agent != .gemini).write(to: profile, atomically: true, encoding: .utf8)
         let workerPrompt = authorizedWorkspace.map { "The only approved project directory is " + $0.path + ". Use absolute paths under that directory.\n\n" + prompt } ?? prompt
         let output: Data
         do { output = try await WorkerProcess.run(program: "/usr/bin/sandbox-exec", arguments: ["-f", profile.path, executable.path] + invocation.arguments,
@@ -163,7 +171,7 @@ struct AgentWorker: Sendable {
         return try Self.answer(runner, directory: directory, output: output, name: agent.label, secrets: WorkerProcess.secrets(invocation.environment))
     }
 
-    static func sandboxProfile(invocation: Invocation, directory: URL, workspace: URL?, codexHome: URL?, authKeychain: URL? = nil, protectGitMetadata: Bool = true, readOnly: [URL] = []) -> String {
+    static func sandboxProfile(invocation: Invocation, directory: URL, workspace: URL?, codexHome: URL?, authKeychain: URL? = nil, protectGitMetadata: Bool = true, readOnly: [URL] = [], protected: [URL] = [], opensBrowser: Bool = true) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
         let program = invocation.program
         let programPath = program.pathComponents
@@ -186,7 +194,8 @@ struct AgentWorker: Sendable {
                 return "(subpath \"\(escaped)\")"
             }.joined(separator: " ")
         }
-        let protectedGit = protectGitMetadata ? workspace.map { "(deny file-write* " + filters([filesystemPath($0.appendingPathComponent(".git"))]) + ")" } ?? "" : ""
+        let git = protectGitMetadata ? workspace.map { [filesystemPath($0.appendingPathComponent(".git"))] } ?? [] : []
+        let kept = git + protected.map { filesystemPath($0.deletingLastPathComponent()) + "/" + $0.lastPathComponent }
         return """
         (version 1)
         (allow default)
@@ -195,7 +204,8 @@ struct AgentWorker: Sendable {
         (allow file-read-data \(filters(readable)))
         (allow file-write* \(filters(writable)))
         (allow file-write-data (literal "/dev/null"))
-        \(protectedGit)
+        \(kept.isEmpty ? "" : "(deny file-write* \(filters(kept)))")
+        \(opensBrowser ? "" : "(deny process-exec (literal \"/usr/bin/open\"))")
         """
     }
 
@@ -221,6 +231,8 @@ struct AgentWorker: Sendable {
             }
         case .kimi:
             text = KimiWorker.answer(output)
+        case .gemini:
+            text = GeminiWorker.answer(output)
         case .claude:
             let object = try? JSONSerialization.jsonObject(with: output) as? [String: Any]
             text = object?["is_error"] as? Bool == true ? nil : object?["result"] as? String

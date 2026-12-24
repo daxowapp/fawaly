@@ -94,7 +94,7 @@ struct EngineBridge: Sendable {
         let active: [String]
         let language: String
         let schema = "delegate-relay.availability.v1"
-        let version = "rebuilt-0.8.1"
+        let version = "rebuilt-0.9.0"
     }
 
     func status() throws -> Status {

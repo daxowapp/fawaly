@@ -4,7 +4,7 @@ import Foundation
 enum PlanLimit {
     /// Whether a service's failure means the plan is used up, not that something broke.
     static func names(_ message: String) -> Bool {
-        ["usage limit", "hour limit", "weekly limit", "hit your limit", "limit will reset", "quota will reset", "quota exceeded", "exceeded your current quota", "quota reached"]
+        ["usage limit", "hour limit", "weekly limit", "hit your limit", "limit will reset", "quota will reset", "quota exceeded", "exceeded your current quota", "quota reached", "quota limit"]
             .contains { message.localizedCaseInsensitiveContains($0) }
     }
 }
@@ -39,7 +39,7 @@ struct Cooldown: Codable, Equatable, Sendable {
 
     static func after(_ message: String, subscription: Bool, now: Date = Date()) -> Cooldown {
         if subscription, PlanLimit.names(message) { return Cooldown(reason: .plan, since: now, until: renewal(message, now: now)) }
-        let busy = ["429", "rate limit", "rate_limit", "too many requests", "overloaded"].contains { message.localizedCaseInsensitiveContains($0) }
+        let busy = ["429", "rate limit", "rate_limit", "too many requests", "overloaded", "resource_exhausted"].contains { message.localizedCaseInsensitiveContains($0) }
         return busy ? Cooldown(reason: .rate, since: now, until: renewal(message, now: now)) : Cooldown(reason: .failure, since: now)
     }
 

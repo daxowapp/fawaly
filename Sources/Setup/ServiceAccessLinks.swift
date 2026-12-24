@@ -20,6 +20,8 @@ struct ServiceAccessLinks: View {
         case .codex: return [link("حساب ChatGPT والاشتراك", "ChatGPT account & subscription", "https://chatgpt.com/")]
         case .claude: return [link("حساب Claude والاشتراك", "Claude account & subscription", "https://claude.ai/")]
         case .kimi: return [link("حساب Kimi والاشتراك", "Kimi account & subscription", region == .global ? "https://www.kimi.ai/" : "https://www.kimi.com/")]
+        case .gemini: return [link("اشتراك Google AI", "Google AI subscription", "https://one.google.com/ai"), link("عن أداة Gemini الرسمية", "About Google's Gemini tool", "https://antigravity.google/product/antigravity-cli")]
+        case .geminiAPI: return [link("مفاتيح Gemini API", "Gemini API keys", "https://aistudio.google.com/apikey"), link("الأسعار", "Pricing", "https://ai.google.dev/gemini-api/docs/pricing")]
         case .zai: return [link("المفاتيح وحساب GLM", "GLM account & keys", "https://z.ai/manage-apikey/apikey-list"), link("دليل الاشتراك", "Subscription guide", "https://docs.z.ai/devpack/tool/claude")]
         case .minimax: return [link("مفتاح اشتراك MiniMax", "MiniMax subscription key", "https://platform.minimax.io/console/plan"), link("دليل الربط", "Connection guide", "https://platform.minimax.io/docs/m-plan/quickstart")]
         case .deepseek: return [link("تسجيل الدخول ومفاتيح DeepSeek", "DeepSeek sign-in & keys", "https://platform.deepseek.com/api_keys")]
