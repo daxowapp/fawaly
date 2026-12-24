@@ -37,6 +37,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 - **A design advisor.** A separate role for screens and user experience. The primary has to hand it every UI/UX part, and its edit to an interface file is held if it has not asked. When the design advisor is not ready, the app and the primary tell you, so nobody quietly designs without it.
 - **A new team page.** Each role has its own card, and workers are numbered in the order they get work. You see who is ready or resting, who runs on a subscription and who bills per use. Fill a role, change its model or reorder workers in place, and settle whatever an assistant needs from its own card.
 - **Use my subscription really switches.** The button opens the assistant on its plan and asks for the plan key. A pay-per-use key is never reused, because MiniMax and Z.AI bill by the kind of key.
+- **Workers write straight into your project.** The primary knows whether the folder you are in is approved. If it is not, the first line of the chat says so and where to allow it.
 
 ## What’s new in 0.8.1
 
@@ -184,6 +185,7 @@ Private modifications do not automatically require a public repository, and the 
 - **مستشار التصميم.** دور مستقل للشاشات وتجربة المستخدم. الأساسي لازم يسلّمه أي جزء UI/UX، ولو حاول يعدّل ملف واجهة قبل ما يسأله بيقف. ولو المستشار مش جاهز، التطبيق والأساسي بيقولولك بدل ما يتعمل التصميم من غيره في صمت.
 - **صفحة فريق جديدة.** كل دور في كارت لوحده، والفواعليه مترقّمين بترتيب استلام الشغل. شايف مين جاهز ومين في راحة، ومين على اشتراك ومين بالدفع. تقدر تختار مين في كل دور وتغيّر الموديل والترتيب من مكانك، ولو مساعد ناقصه حاجة زرارها في كارته.
 - **«حوّل للاشتراك» بيحوّل فعلًا.** الزرار بيفتح المساعد على اشتراكه ويطلب مفتاح الاشتراك. مفتاح الدفع بالاستخدام مش بيتنقل للاشتراك، لأن MiniMax وZ.AI بيحاسبوا على حسب نوع المفتاح.
+- **الفواعليه بيكتبوا في مشروعك على طول.** الأساسي عارف الفولدر اللي شغّال فيه مسموح ولا لأ. ولو مش مسموح، أول سطر في المحادثة بيقولك وبيقولك تسمح بيه منين.
 
 ### إيه الجديد في 0.8.1؟
 

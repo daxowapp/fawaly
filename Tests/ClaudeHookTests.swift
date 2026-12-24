@@ -22,8 +22,10 @@ private struct HookFixture {
         responder = ClaudeHookResponder(bridge: EngineBridge(configuration: .init(root: root), client: .claude, ready: { _ in ready }))
     }
 
-    func send(_ event: String, _ tool: [String: Any] = [:]) throws -> [String: Any]? {
-        responder.respond(event, input: try JSONSerialization.data(withJSONObject: ["session_id": "s-1", "tool_input": tool]))
+    func send(_ event: String, _ tool: [String: Any] = [:], in folder: URL? = nil) throws -> [String: Any]? {
+        var input: [String: Any] = ["session_id": "s-1", "tool_input": tool]
+        input["cwd"] = folder?.path
+        return responder.respond(event, input: try JSONSerialization.data(withJSONObject: input))
     }
     func edit(_ event: String = "pre-tool-use", _ path: String? = nil) throws -> String? {
         let file = path ?? project.appendingPathComponent("new/a.txt").path
@@ -46,6 +48,23 @@ private struct HookFixture {
     #expect((start["systemMessage"] as? String)?.contains("Claude will hand work to: Kimi") == true)
     let prompt = try #require((try fixture.send("prompt")?["hookSpecificOutput"] as? [String: Any])?["additionalContext"] as? String)
     #expect(prompt.contains("fawaly_team delegate tool (Kimi)"))
+}
+
+@Test func workersWriteInTheApprovedFolderTheChatRunsIn() throws {
+    let fixture = try HookFixture(); defer { try? FileManager.default.removeItem(at: fixture.base) }
+    let inside = fixture.project.appendingPathComponent("src")
+    try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+    func order(_ event: String, _ folder: URL) throws -> String {
+        try #require((try fixture.send(event, in: folder)?["hookSpecificOutput"] as? [String: Any])?["additionalContext"] as? String)
+    }
+    for event in ["session-start", "prompt"] {
+        #expect(try order(event, fixture.project).contains("cwd \"\(fixture.project.path)\""))
+        #expect(try order(event, inside).contains("cwd \"\(fixture.project.path)\""), "a delegate cwd is the approved folder itself")
+        #expect(try order(event, fixture.home).contains("has not approved this folder"))
+    }
+    #expect((try fixture.send("session-start", in: fixture.home)?["systemMessage"] as? String)?.contains("may not edit this folder yet") == true)
+    #expect((try fixture.send("session-start", in: fixture.project)?["systemMessage"] as? String)?.contains("may not edit") == false)
+    #expect(try fixture.responder.bridge.status().approvedProjects == [fixture.project.path])
 }
 
 @Test func theUserIsToldWhenNoWorkerIsReady() throws {

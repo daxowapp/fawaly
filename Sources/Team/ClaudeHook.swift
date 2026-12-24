@@ -146,6 +146,8 @@ struct ClaudeHookResponder {
             text += " Consult \(advisor.label) on your plan before the first project delegation."
         }
         if let designer = team.designer { text += " " + designOrder(designer) }
+        let folder = folder(input)
+        if !workers.isEmpty || team.designer != nil { text += folder.order }
         if !waiting.isEmpty { text += " Not connected: \(names(waiting)). If the user expects them, tell the user to open Sudo Interns and press Fix everything." }
 
         var notice: String
@@ -165,7 +167,9 @@ struct ClaudeHookResponder {
         if !paid.isEmpty { notice += state.arabic ? " مش بياخد شغل لأنه بالدفع حسب الاستخدام: \(names(paid))." : " Gets no work because it bills per use: \(names(paid))." }
         if !workers.isEmpty {
             if !waiting.isEmpty { notice += state.arabic ? " مش متوصل: \(names(waiting))." : " Not connected: \(names(waiting))." }
-            if (try? configuration.approvedWorkspaces().isEmpty) == true {
+            if folder.approved == false {
+                notice += state.arabic ? " الفولدر ده لسه مش مسموح للفواعليه يعدّلوا فيه، فهيرجّعوا شغلهم نص بس. اسمح بيه من التطبيق: «فولدر المشروع»." : " Workers may not edit this folder yet, so they only send text back. Allow it in the app under Project folder."
+            } else if (try? configuration.approvedWorkspaces().isEmpty) == true {
                 notice += state.arabic ? " لسه مفيش فولدر مشروع مسموح للعمال يعدّلوا فيه." : " No project folder is approved for workers to edit yet."
             }
         }
@@ -187,18 +191,30 @@ struct ClaudeHookResponder {
         session.beginRequest()
         session.save(file)
         let workers = (try? bridge.projectWorkers()) ?? []
-        let design = team.designer.map(designOrder)
+        let design = team.designer.map { designOrder($0) + folder(input).order }
         guard !workers.isEmpty else { return design.map { ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": "Fawaly is on for this request. " + $0]] } }
         var text = "Fawaly is on for this request. If it needs file changes or investigation, split it into bounded pieces and hand them to the team with the fawaly_team delegate tool (\(names(workers))) before doing any of it yourself, then review the results." + (workers.count > 1 && state.delegationPolicy?.oneAtATime != true ? " When the pieces do not depend on each other, send them together with delegate_batch, so that several workers run at once." : "") + " Answer questions and make one-line changes directly."
-        if let design { text += " " + design }
+        text += design.map { " " + $0 } ?? folder(input).order
         return ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": text]]
+    }
+
+    /// Whether workers may change files where this conversation runs, and what that means
+    /// for the primary. Nothing is said when the folder is not known.
+    private func folder(_ input: [String: Any]) -> (approved: Bool?, order: String) {
+        guard let path = input["cwd"] as? String, path.hasPrefix("/") else { return (nil, "") }
+        guard let project = project(at: path) else { return (false, " The user has not approved this folder for workers, so leave cwd out: they return text and you write the files.") }
+        return (true, " The user approved this project for workers. When a piece creates or changes files, pass cwd \"\(project)\" so that the worker writes them itself.")
     }
 
     /// The approved project an edit belongs to.
     private func project(_ input: [String: Any]) -> String? {
         let tool = input["tool_input"] as? [String: Any]
-        guard let path = tool?["file_path"] as? String ?? tool?["notebook_path"] as? String, path.hasPrefix("/"),
-              let projects = try? configuration.approvedWorkspaces() else { return nil }
+        guard let path = tool?["file_path"] as? String ?? tool?["notebook_path"] as? String, path.hasPrefix("/") else { return nil }
+        return project(at: path)
+    }
+
+    private func project(at path: String) -> String? {
+        guard let projects = try? configuration.approvedWorkspaces() else { return nil }
         let target = Self.located(path)
         return projects.first { target == $0 || target.hasPrefix($0 + "/") }
     }

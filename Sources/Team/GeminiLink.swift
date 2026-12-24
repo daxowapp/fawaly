@@ -109,6 +109,7 @@ struct GeminiHookResponder {
     private static func translate(_ event: String, _ input: [String: Any]) -> [String: Any]? {
         // Work by its own subagents belongs to the conversation the user is in.
         var translated: [String: Any] = ["session_id": input["rootConversationId"] as? String ?? input["conversationId"] as? String ?? ""]
+        translated["cwd"] = input["cwd"]
         switch event {
         // It runs before every model call. Only the first one of a turn follows a new request.
         case "prompt": guard input["invocationNum"] as? Int ?? 0 == 0 else { return nil }

@@ -91,6 +91,8 @@ struct EngineBridge: Sendable {
         let team: TeamSettings?
         let delegation: DelegationPolicy
         let projectDirectory: String?
+        /// Every folder the user lets workers change.
+        let approvedProjects: [String]
         let active: [String]
         let language: String
         let schema = "delegate-relay.availability.v1"
@@ -116,7 +118,7 @@ struct EngineBridge: Sendable {
                              enabled: ready(agent))]
             } ?? []
         }
-        return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path,
+        return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path, approvedProjects: try configuration.approvedWorkspaces(),
                       active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, language: state.arabic ? "ar" : "en")
     }
 

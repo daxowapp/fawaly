@@ -384,7 +384,7 @@ struct EngineMCP: Sendable {
         }
         return [
             tool("status", "Read native connection status, team roles, advisor policy, and approved project access.", readOnly: true),
-            tool("roster_get", "Read the configured primary, advisor, design advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", readOnly: true),
+            tool("roster_get", "Read the configured primary, advisor, design advisor, workers, advisor policy, and approvedProjects, the folders whose path a delegate cwd may be. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", readOnly: true),
             tool("delegate", "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. If the worker reaches a limit, fails or runs out of time, the next one takes the task over by itself; handedOverBy names who had it. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
                  fields: ["brief": "string", "cwd": "string", "provider": "string", "timeout": "string",
                           "kind": "string", "title": "string"], required: ["brief"], openWorld: true),
