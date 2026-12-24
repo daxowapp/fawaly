@@ -308,14 +308,21 @@ pub(crate) fn retry_while_denied<T>(mut action: impl FnMut() -> std::io::Result<
     }
 }
 
-/// Installs under the user's data folder. No administrator rights are involved.
+/// Whether the installed CLI starts. One that hangs or fails is as good as missing.
+pub fn works(engine: &Engine, agent: Agent) -> bool {
+    engine.executable(agent).is_some_and(|executable| verify(engine, &executable, &engine.root).is_ok())
+}
+
+/// Installs under the user's data folder. A copy already there that no longer
+/// starts is replaced once a new one is ready. No administrator rights are involved.
 pub fn install(engine: &Engine, agent: Agent, cancel: &AtomicBool) -> Result<PathBuf> {
     let runtimes = engine.root.join("runtimes");
     paths::ensure_private_dir(&runtimes)?;
     let target = engine.runtime_dir(agent);
     if let Some(existing) = find_entry(&target, agent) {
-        verify(engine, &existing, &runtimes)?;
-        return Ok(existing);
+        if verify(engine, &existing, &runtimes).is_ok() {
+            return Ok(existing);
+        }
     }
     let staging = runtimes.join(format!(".install-{}", uuid::Uuid::new_v4()));
     paths::ensure_private_dir(&staging)?;

@@ -67,12 +67,33 @@ impl Engine {
         self.candidates(agent).into_iter().find(|path| path.is_file()).map(|path| dunce::canonicalize(&path).unwrap_or(path))
     }
 
+    fn uses_subscription(&self, agent: Agent) -> bool {
+        !agent.is_native() && matches!(ApiAssistantStore::new(&self.root).load(agent), Ok(Some(assistant)) if assistant.subscription)
+    }
+
+    /// The official CLI that carries this assistant's work. None means the app
+    /// calls the service itself.
+    pub fn runner(&self, agent: Agent) -> Option<Agent> {
+        if agent.is_native() {
+            Some(agent)
+        } else {
+            self.uses_subscription(agent).then_some(Agent::Claude)
+        }
+    }
+
+    pub fn billing(&self, agent: Agent) -> &'static str {
+        if self.uses_subscription(agent) { "subscription" } else { agent.billing() }
+    }
+
     pub fn is_ready(&self, agent: Agent) -> bool {
         if !agent.is_native() {
             let Ok(Some(assistant)) = ApiAssistantStore::new(&self.root).load(agent) else {
                 return false;
             };
             if !assistant.enabled {
+                return false;
+            }
+            if assistant.subscription && self.executable(Agent::Claude).is_none() {
                 return false;
             }
             return assistant.is_local() || matches!(self.secrets.get(&assistant.key_account()), Ok(Some(_)));
@@ -102,7 +123,30 @@ impl Engine {
         if !agent.is_native() {
             return Ok(());
         }
+        self.note_accepted_sign_in(agent);
         paths::write_atomic(&self.auth_dir(agent).join("fawaly-reauth-required.json"), serde_json::to_string(&required)?.as_bytes())
+    }
+
+    fn rejection_file(&self, agent: Agent) -> PathBuf {
+        self.auth_dir(agent).join("fawaly-rejections.json")
+    }
+
+    /// One rejected request can be a service hiccup or a token refreshed at the same
+    /// moment, so only a second one in a row asks the user to sign in again. A Kimi
+    /// sign-in its own CLI has already given up on cannot recover and asks at once.
+    pub fn note_rejected_sign_in(&self, agent: Agent) -> Result<()> {
+        let revoked = agent == Agent::Kimi && !crate::native::kimi_has_credentials(&self.auth_dir(agent));
+        if revoked || self.rejection_file(agent).is_file() {
+            return self.set_requires_sign_in(agent, true);
+        }
+        if agent.is_native() {
+            paths::write_atomic(&self.rejection_file(agent), b"1")?;
+        }
+        Ok(())
+    }
+
+    pub fn note_accepted_sign_in(&self, agent: Agent) {
+        let _ = std::fs::remove_file(self.rejection_file(agent));
     }
 
     pub fn has_sign_in(&self, agent: Agent) -> bool {
@@ -369,6 +413,35 @@ mod tests {
         assert!(engine.lock_worker(Agent::Codex, Some(&project)).is_err(), "same project");
         drop(held);
         assert!(!engine.is_working(Agent::Kimi));
+    }
+
+    #[test]
+    fn one_rejected_request_does_not_force_a_new_sign_in() {
+        let (_base, engine) = setup();
+        engine.note_rejected_sign_in(Agent::Claude).unwrap();
+        assert!(!engine.requires_sign_in(Agent::Claude));
+        engine.note_accepted_sign_in(Agent::Claude);
+        engine.note_rejected_sign_in(Agent::Claude).unwrap();
+        assert!(!engine.requires_sign_in(Agent::Claude), "a success in between starts over");
+        engine.note_rejected_sign_in(Agent::Claude).unwrap();
+        assert!(engine.requires_sign_in(Agent::Claude));
+        engine.set_requires_sign_in(Agent::Claude, false).unwrap();
+        engine.note_rejected_sign_in(Agent::Claude).unwrap();
+        assert!(!engine.requires_sign_in(Agent::Claude), "a new sign-in starts over");
+    }
+
+    #[test]
+    fn a_kimi_sign_in_its_cli_gave_up_on_asks_at_once() {
+        let (_base, engine) = setup();
+        let file = engine.auth_dir(Agent::Kimi).join("credentials/kimi-code.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"access_token":"a","refresh_token":"r"}"#).unwrap();
+        engine.note_rejected_sign_in(Agent::Kimi).unwrap();
+        assert!(!engine.requires_sign_in(Agent::Kimi));
+        engine.note_accepted_sign_in(Agent::Kimi);
+        std::fs::write(&file, r#"{"access_token":"","refresh_token":""}"#).unwrap();
+        engine.note_rejected_sign_in(Agent::Kimi).unwrap();
+        assert!(engine.requires_sign_in(Agent::Kimi));
     }
 
     #[test]

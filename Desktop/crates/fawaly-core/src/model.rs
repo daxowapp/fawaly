@@ -225,6 +225,8 @@ pub struct WorkshopState {
     pub appearance: Appearance,
     /// Off by default: a busy assigned worker never rolls over to a paid one.
     pub allow_paid_fallback: bool,
+    /// Off by default: Claude Code hands work to the team before editing a project itself.
+    pub allow_direct_edits: bool,
     /// Off by default: Kimi on Windows has no enforceable file boundary.
     pub allow_unconfined_windows_kimi: bool,
     /// Off by default: without Landlock, native workers cannot edit a project.

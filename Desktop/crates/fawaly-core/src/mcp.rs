@@ -50,12 +50,18 @@ fn tool(name: &str, description: &str, fields: &[(&str, &str)], required: &[&str
         }
         properties.insert((*key).to_string(), property);
     }
-    json!({
+    let mut spec = json!({
         "name": name,
         "description": description,
         "inputSchema": {"type":"object","properties":properties,"required":required,"additionalProperties":false},
         "annotations": {"readOnlyHint":read_only,"openWorldHint":open_world}
-    })
+    });
+    // Claude Code hides MCP tools behind a search unless a tool asks to stay visible,
+    // and a team the primary cannot see is a team it does not use.
+    if ["roster_get", "delegate", "consult", "review"].contains(&name) {
+        spec["_meta"] = json!({"anthropic/alwaysLoad": true});
+    }
+    spec
 }
 
 pub fn tools() -> &'static Vec<Value> {
@@ -453,6 +459,12 @@ mod tests {
 
     fn call(server: &Server, frame: Value, initialized: &mut bool) -> Value {
         server.handle(frame.to_string().as_bytes(), initialized).unwrap()
+    }
+
+    #[test]
+    fn the_tools_a_primary_needs_first_are_never_hidden() {
+        let visible: Vec<&str> = tools().iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(visible, ["roster_get", "delegate", "consult", "review"]);
     }
 
     #[test]

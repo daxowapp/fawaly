@@ -52,6 +52,37 @@ pub const OUTPUT_LIMIT: u64 = 1_048_576;
 const LOGIN_OUTPUT_LIMIT: usize = 131_072;
 const AUTH_MARKERS: [&str; 5] = ["not logged in", "invalid api key", "failed to authenticate", "authentication failed", "401 unauthorized"];
 
+fn names_rejected_sign_in(text: &str) -> bool {
+    let text = text.to_lowercase();
+    AUTH_MARKERS.iter().any(|marker| text.contains(marker))
+}
+
+/// What a CLI itself reported as a failure. A JSON stream also carries the task,
+/// files the worker read and its answers, and any of those can mention a rejected
+/// key without the worker's own sign-in being at fault.
+fn reported_failure(event: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or_default();
+    let failed = event.get("is_error").and_then(Value::as_bool) == Some(true) || matches!(kind, "error" | "turn.failed");
+    if !failed {
+        return None;
+    }
+    let texts = [event.get("message"), event.get("result"), event.get("error"), event.pointer("/error/message")];
+    Some(texts.into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
+}
+
+fn reports_rejected_sign_in(output: &[u8], error_output: &str) -> bool {
+    if names_rejected_sign_in(error_output) {
+        return true;
+    }
+    output.split(|byte| *byte == b'\n').any(|line| match serde_json::from_slice::<serde_json::Value>(line) {
+        Ok(event) if event.is_object() => {
+            event.get("api_error_status").and_then(serde_json::Value::as_i64) == Some(401) || reported_failure(&event).is_some_and(|text| names_rejected_sign_in(&text))
+        }
+        _ => names_rejected_sign_in(&String::from_utf8_lossy(line)),
+    })
+}
+
 #[cfg(windows)]
 mod group {
     use std::os::windows::io::AsRawHandle;
@@ -315,10 +346,7 @@ pub fn run_worker(spec: &WorkerSpec) -> Result<Vec<u8>> {
         if detail.contains("landlock") && detail.contains("sudo interns") {
             return Err(Error::invalid("The worker file boundary could not be applied. The request was stopped."));
         }
-        let response = String::from_utf8_lossy(&output).to_lowercase();
-        let combined = detail + &response;
-        let api_status = serde_json::from_slice::<serde_json::Value>(&output).ok().and_then(|value| value.get("api_error_status").and_then(serde_json::Value::as_i64));
-        if api_status == Some(401) || AUTH_MARKERS.iter().any(|marker| combined.contains(marker)) {
+        if reports_rejected_sign_in(&output, &detail) {
             return Err(Error::WorkerAuthentication);
         }
         return Err(Error::invalid("The worker exited before returning a result. Check its isolated sign-in and CLI version."));
@@ -471,6 +499,25 @@ pub fn base_environment(home: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_that_mentions_a_rejected_key_is_not_a_rejected_sign_in() {
+        let kimi = br#"{"role":"tool","content":"server.log: 401 Unauthorized, invalid api key"}
+{"role":"assistant","content":"The log says authentication failed."}"#;
+        assert!(!reports_rejected_sign_in(kimi, ""));
+        let codex = br#"{"type":"item.completed","item":{"type":"agent_message","text":"Fixed the 401 unauthorized bug"}}
+{"type":"turn.failed","error":{"message":"stream disconnected"}}"#;
+        assert!(!reports_rejected_sign_in(codex, ""));
+    }
+
+    #[test]
+    fn a_sign_in_the_cli_reports_as_rejected_is_recognized() {
+        assert!(reports_rejected_sign_in(b"", "Error: Not logged in"));
+        assert!(reports_rejected_sign_in(br#"{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}"#, ""));
+        assert!(reports_rejected_sign_in(br#"{"is_error":true,"api_error_status":401,"result":"x"}"#, ""));
+        assert!(reports_rejected_sign_in(br#"{"is_error":true,"result":"Invalid API key"}"#, ""));
+        assert!(reports_rejected_sign_in(b"Not logged in. Run login first.", ""));
+    }
 
     #[test]
     fn only_official_sign_in_hosts_are_opened() {

@@ -97,7 +97,7 @@ impl Bridge {
             worker: Arc::new(move |agent, prompt, workspace, timeout, stop, model| native::run(&for_worker, agent, prompt, workspace, timeout, stop, model)),
             ready: Arc::new(move |agent| for_ready.is_ready(agent)),
             takes_project: Arc::new(move |agent| {
-                let landlock = agent.is_native() && confine::landlock_available(for_projects.helper.as_deref());
+                let landlock = for_projects.runner(agent).is_some() && confine::landlock_available(for_projects.helper.as_deref());
                 native::choose_confinement(&for_projects, agent, true, landlock).is_ok()
             }),
             consulted: Arc::new(AtomicBool::new(false)),
@@ -136,7 +136,8 @@ impl Bridge {
     }
 
     fn has_capacity(&self, agent: Agent) -> Result<bool> {
-        if agent.is_native() {
+        // The local cap counts requests the app sends itself.
+        if self.engine.runner(agent).is_some() {
             return Ok(true);
         }
         match ApiAssistantStore::new(&self.engine.root).load(agent)? {
@@ -174,7 +175,7 @@ impl Bridge {
                 "authentication_required"
             };
             let worker_model = state.worker_models.get(agent.raw()).cloned().or(configured.map(|profile| profile.model));
-            providers.insert(agent.provider_id(), Availability { provider: agent.provider_id(), status: status.to_string(), worker_model, billing: agent.billing() });
+            providers.insert(agent.provider_id(), Availability { provider: agent.provider_id(), status: status.to_string(), worker_model, billing: self.engine.billing(agent) });
         }
         let mut advisor = state.advisors.clone();
         if let Some(team) = &state.team {
@@ -205,6 +206,22 @@ impl Bridge {
         })
     }
 
+    pub fn is_ready(&self, agent: Agent) -> bool {
+        (self.ready)(agent)
+    }
+
+    /// Assigned workers that are connected and may edit a project, busy or not.
+    pub fn project_workers(&self) -> Result<Vec<Agent>> {
+        let workers = self.state()?.team.map(|team| team.workers).unwrap_or_default();
+        let mut fit = Vec::new();
+        for agent in workers {
+            if (self.ready)(agent) && (self.takes_project)(agent) && self.has_capacity(agent)? {
+                fit.push(agent);
+            }
+        }
+        Ok(fit)
+    }
+
     fn available(&self, agent: Agent) -> Result<bool> {
         Ok((self.ready)(agent) && !self.engine.is_working(agent) && self.has_capacity(agent)?)
     }
@@ -215,7 +232,7 @@ impl Bridge {
     /// A pinned worker had no selection loop, and a failed probe refuses.
     fn refuse_paid_fallback(&self, state: &WorkshopState, allowed: &[Agent], candidate: Agent, pinned: bool, skipped: Option<Agent>) -> Result<()> {
         let position = allowed.iter().position(|agent| *agent == candidate).unwrap_or(0);
-        if position == 0 || candidate.billing() != "provider_account" || state.allow_paid_fallback {
+        if position == 0 || self.engine.billing(candidate) != "provider_account" || state.allow_paid_fallback {
             return Ok(());
         }
         let mut passed_over = skipped;
@@ -389,7 +406,7 @@ impl Bridge {
                     changed_files: (!has_workspace).then(Vec::new),
                     schema: "delegate-relay.result.v1",
                     job_id: job.id,
-                    billing: agent.billing(),
+                    billing: self.engine.billing(agent),
                     confinement: Some(confinement.name()),
                     git_changes: job.git_changes,
                     git_scan_incomplete: job.git_scan_incomplete,
@@ -418,7 +435,7 @@ impl Bridge {
             changed_files: None,
             schema: "delegate-relay.result.v1",
             job_id: job.id,
-            billing: agent.billing(),
+            billing: self.engine.billing(agent),
             confinement: Some(confinement.name()),
             git_changes: job.git_changes.clone(),
             git_scan_incomplete: job.git_scan_incomplete,

@@ -1,3 +1,4 @@
+use crate::claude_hook;
 use crate::engine::{same_path, Engine};
 use crate::installer::retry_while_denied;
 use crate::model::Agent;
@@ -98,7 +99,23 @@ fn install_launcher(source: &Path, target: &Path, park_first: bool, rename: impl
     installed
 }
 
+/// A registration this app wrote earlier, whose program has since been deleted.
+/// It can never start, so replacing it takes nothing away from the user.
+fn is_dead_copy(entry: &Entry, expected: &[String]) -> bool {
+    let program = Path::new(&entry.command);
+    let named = program.file_stem().is_some_and(|name| name == ENGINE_NAME || name == "fawaly-team");
+    named && program.is_absolute() && entry.arguments == expected && !entry.environment && matches!(program.try_exists(), Ok(false))
+}
+
+fn expected_arguments(primary: Agent) -> Vec<String> {
+    vec!["mcp".to_string(), "--client".to_string(), primary.raw().to_string()]
+}
+
 impl ClientLink {
+    pub(crate) fn is_dead(&self, primary: Agent, entry: &Entry) -> bool {
+        is_dead_copy(entry, &expected_arguments(primary))
+    }
+
     pub fn new(engine: Engine) -> Self {
         let never = Arc::new(AtomicBool::new(false));
         Self {
@@ -157,10 +174,16 @@ impl ClientLink {
         paths::ensure_private_dir(&self.engine.root)?;
         let launcher = launcher_path(&self.engine);
         let launcher_text = launcher.to_string_lossy().to_string();
-        let expected = vec!["mcp".to_string(), "--client".to_string(), primary.raw().to_string()];
+        let expected = expected_arguments(primary);
         let mut saved = self.entry(primary, &executable)?;
         if let Some(existing) = &saved {
-            if !same_path(Path::new(&existing.command), &launcher) || existing.arguments != expected || existing.environment {
+            if is_dead_copy(existing, &expected) {
+                let reply = (self.execute)(&self.command(&executable, Self::remove_arguments(primary)), Duration::from_secs(30))?;
+                if reply.exit_code != 0 {
+                    return Err(Error::invalid("An old team connection could not be removed. Please retry."));
+                }
+                saved = None;
+            } else if !same_path(Path::new(&existing.command), &launcher) || existing.arguments != expected || existing.environment {
                 return Err(Error::invalid("A different Sudo Interns team connection already exists. Open your agent's MCP settings to review it before reconnecting."));
             }
         }
@@ -184,11 +207,19 @@ impl ClientLink {
         if primary == Agent::Codex && self.write_codex_timeout {
             write_codex_timeout(&executable, &self.engine.home, &self.engine.root, &self.environment())?;
         }
-        self.check_engine(primary)
+        self.check_engine(primary)?;
+        if primary == Agent::Claude {
+            // The team works without this. The health check reports it if it is missing.
+            let _ = claude_hook::install(&self.engine);
+        }
+        Ok(())
     }
 
     /// Removes only a registration that points at this app's launcher.
     pub fn disconnect(&self, primary: Agent) -> Result<bool> {
+        if primary == Agent::Claude {
+            claude_hook::remove(&self.engine)?;
+        }
         let Some(executable) = self.engine.executable(primary) else {
             return Ok(false);
         };
@@ -360,6 +391,19 @@ mod tests {
         assert!(fixture.link.connect(Agent::Claude, &fixture.source).unwrap_err().to_string().contains("different"));
         assert!(fixture.link.disconnect(Agent::Claude).is_err());
         assert!(fixture.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_this_apps_own_dead_registration_is_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let expected = ["mcp", "--client", "claude"].map(str::to_string).to_vec();
+        let entry = |command: PathBuf| Entry { command: command.to_string_lossy().to_string(), arguments: expected.clone(), environment: false };
+        let gone = folder.path().join("fawaly-team");
+        assert!(is_dead_copy(&entry(gone.clone()), &expected));
+        assert!(!is_dead_copy(&entry(folder.path().join("someone-else")), &expected));
+        assert!(!is_dead_copy(&Entry { arguments: vec![], ..entry(gone.clone()) }, &expected));
+        std::fs::write(&gone, "").unwrap();
+        assert!(!is_dead_copy(&entry(gone), &expected), "a program that exists may be another copy of the app");
     }
 
     #[test]
