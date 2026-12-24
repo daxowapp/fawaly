@@ -93,6 +93,12 @@ fn services(app: &App) -> Reply<Vec<Value>> {
         .collect()
 }
 
+/// The agents the user already has, so that a first setup can start with one.
+fn present_primaries(app: &App) -> Vec<Agent> {
+    let link = ClientLink::new(app.engine.clone());
+    Agent::ALL.iter().copied().filter(|agent| agent.is_primary() && link.is_present(*agent)).collect()
+}
+
 #[tauri::command(async)]
 fn bootstrap(app: State<'_, App>) -> Reply<Value> {
     let state = load_state(&app)?;
@@ -102,6 +108,7 @@ fn bootstrap(app: State<'_, App>) -> Reply<Value> {
         "platform": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH},
         "capabilities": support::capabilities(&app.engine),
         "workspaces": app.engine.workspaces().map_err(text)?,
+        "presentPrimaries": present_primaries(&app),
         "version": fawaly_core::VERSION,
         "selftest": std::env::var_os(SELFTEST_FILE).is_some(),
     }))
@@ -266,6 +273,18 @@ fn sign_in(window: tauri::Window, app: State<'_, App>, agent: String, region: Op
         .map_err(text)
 }
 
+/// The user's own command, not the copy this app keeps for its workers.
+#[tauri::command(async)]
+fn sign_in_primary(window: tauri::Window, app: State<'_, App>) -> Reply<()> {
+    let team = load_state(&app)?.team.ok_or("Choose your team first.")?;
+    app.cancel.store(false, Ordering::SeqCst);
+    ClientLink::new(app.engine.clone())
+        .sign_in(team.primary, &app.cancel, &move |url| {
+            let _ = window.emit("signin-url", url);
+        })
+        .map_err(text)
+}
+
 #[tauri::command(async)]
 fn sign_out(app: State<'_, App>, agent: String) -> Reply<()> {
     let agent = parse_agent(&agent)?;
@@ -344,8 +363,8 @@ fn revoke_project(app: State<'_, App>, path: String) -> Reply<()> {
 }
 
 fn official_link(value: &str) -> bool {
-    const HOSTS: [&str; 22] = [
-        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "console.anthropic.com", "platform.claude.com",
+    const HOSTS: [&str; 23] = [
+        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com",
         "www.kimi.com", "www.kimi.ai", "kimi.com", "kimi.ai", "auth.kimi.com", "auth.kimi.ai", "z.ai", "docs.z.ai", "platform.minimax.io", "platform.deepseek.com",
         "nagdy.me", "openai.com", "github.blog", "huggingface.co",
     ];
@@ -612,7 +631,7 @@ fn main() {
         })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
-            bootstrap, team_health, repair_team, stop_job, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, finish_onboarding, cancel_operation, prepare_service, sign_in, sign_out, connect_team, connection_status,
+            bootstrap, team_health, repair_team, stop_job, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, finish_onboarding, cancel_operation, prepare_service, sign_in, sign_in_primary, sign_out, connect_team, connection_status,
             disconnect_team, choose_project, pick_folder, revoke_project, open_link, activity, save_assistant, remove_assistant, test_assistant, list_models,
             set_worker_model, openrouter_sign_in, skills_list, skills_preview, skills_install, daily_load, daily_mark, daily_brief, remove_my_data
         ])

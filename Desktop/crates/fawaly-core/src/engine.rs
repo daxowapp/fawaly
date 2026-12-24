@@ -60,6 +60,12 @@ impl Engine {
         candidates
     }
 
+    /// The command the user runs, apart from the copy this app keeps for its workers.
+    pub fn own_executable(&self, agent: Agent) -> Option<PathBuf> {
+        let managed = self.managed_candidates(agent);
+        self.candidates(agent).into_iter().find(|path| !managed.contains(path) && path.is_file())
+    }
+
     pub fn executable(&self, agent: Agent) -> Option<PathBuf> {
         if !agent.is_native() {
             return None;

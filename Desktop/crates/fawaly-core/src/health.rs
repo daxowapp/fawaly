@@ -3,7 +3,7 @@
 //! presses the button. Signing in and entering keys stay with the user.
 
 use crate::claude_hook;
-use crate::client_link::{launcher_path, prepare_launcher, ClientLink};
+use crate::client_link::{launcher_path, prepare_launcher, Access, ClientLink};
 use crate::engine::{same_path, Engine};
 use crate::installer;
 use crate::model::{Agent, TeamSettings};
@@ -31,6 +31,12 @@ pub enum Problem {
     KeyUnreadable,
     AssistantPaused,
     NoProject,
+    /// The team has nobody to hand work to.
+    NoWorkers,
+    /// The user does not have the agent they chose to talk to.
+    PrimaryMissing,
+    /// The primary's own command is signed out.
+    PrimarySignedOut,
 }
 
 impl Problem {
@@ -109,7 +115,16 @@ pub fn check_with(link: &ClientLink, works: &dyn Fn(Agent) -> bool) -> Result<Ve
     let engine = &link.engine;
     let state = WorkshopStore::new(&engine.root).load()?;
     let Some(team) = state.team else { return Ok(Vec::new()) };
-    let mut issues: Vec<Issue> = tools_needed(engine, &team).into_iter().filter(|agent| engine.executable(*agent).is_none() || !works(*agent)).map(|agent| Issue::new(Problem::ToolMissing, Some(agent))).collect();
+    let mut issues = Vec::new();
+    if team.workers.is_empty() {
+        issues.push(Issue::new(Problem::NoWorkers, None));
+    }
+    match link.access(team.primary) {
+        Access::Ready => {}
+        Access::SignedOut => issues.push(Issue::new(Problem::PrimarySignedOut, Some(team.primary))),
+        Access::Missing => issues.push(Issue::new(Problem::PrimaryMissing, Some(team.primary))),
+    }
+    issues.extend(tools_needed(engine, &team).into_iter().filter(|agent| engine.executable(*agent).is_none() || !works(*agent)).map(|agent| Issue::new(Problem::ToolMissing, Some(agent))));
     let connection = connection_problem(link, team.primary);
     if let Some(problem) = connection {
         issues.push(Issue::new(problem, Some(team.primary)));
@@ -181,6 +196,8 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         let home = dunce::canonicalize(base.path()).unwrap().join("home");
         std::fs::create_dir_all(home.join("code/demo")).unwrap();
+        // The user has used Claude Code here before.
+        std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
         let engine = Engine::with(home.join(".local/share/data"), home, Arc::new(MemorySecrets::default()));
         let state = WorkshopState { team: Some(TeamSettings { primary: Agent::Claude, advisor: None, workers }), ..Default::default() };
         WorkshopStore::new(&engine.root).save(&state).unwrap();
@@ -188,7 +205,7 @@ mod tests {
     }
 
     fn found(link: &ClientLink) -> Vec<(Problem, Option<Agent>)> {
-        check_with(link, &|_| true).unwrap().into_iter().map(|issue| (issue.problem, issue.agent)).collect()
+        check_with(link, &|_| true).unwrap().into_iter().filter(|issue| issue.problem != Problem::NoWorkers).map(|issue| (issue.problem, issue.agent)).collect()
     }
 
     fn install_stub(engine: &Engine, agent: Agent) {
@@ -252,10 +269,24 @@ mod tests {
         std::fs::write(&other, "x").unwrap();
         register(&link.engine, &other);
         let issues = check_with(&link, &|_| true).unwrap();
-        assert_eq!(issues[0].problem, Problem::ConnectedElsewhere);
-        assert!(!issues[0].automatic);
+        assert!(issues.contains(&Issue { problem: Problem::ConnectedElsewhere, agent: Some(Agent::Claude), automatic: false }));
         register(&link.engine, &base.path().join("gone/fawaly-team"));
-        assert_eq!(check_with(&link, &|_| true).unwrap()[0].problem, Problem::NotConnected);
+        assert_eq!(found(&link)[0].0, Problem::NotConnected);
+    }
+
+    #[test]
+    fn a_team_without_workers_or_a_usable_primary_is_reported() {
+        let (_base, mut link) = fixture(vec![]);
+        let problems = |link: &ClientLink| -> Vec<Problem> { check_with(link, &|_| true).unwrap().into_iter().map(|issue| issue.problem).collect() };
+        assert!(problems(&link).contains(&Problem::NoWorkers));
+        assert!(!problems(&link).contains(&Problem::PrimaryMissing), "past sessions show that the user has it");
+        let own = link.engine.home.join(".local/bin").join(paths::exe_name("claude"));
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "x").unwrap();
+        for (output, signed_out) in [(r#"{"loggedIn":false}"#, true), (r#"{"loggedIn":true}"#, false), ("unexpected", false)] {
+            link.execute = Arc::new(move |_, _| Ok(LoginReply { output: output.into(), ..Default::default() }));
+            assert_eq!(problems(&link).contains(&Problem::PrimarySignedOut), signed_out, "{output}");
+        }
     }
 
     #[test]

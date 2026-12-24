@@ -147,7 +147,21 @@ const BUSY = {
   "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
   "Sudo Interns is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
 };
-const problem = (error) => (ui.arabic && BUSY[String(error)]) || String(error);
+/** Why a worker stopped. What a service itself said stays in its own words. */
+const STOPPED = {
+  "The worker stopped. It reported: ": "العامل اتوقف. ده اللي قاله: ",
+  "The worker exited before returning a result. Check its isolated sign-in and CLI version.": "العامل اتوقف قبل ما يرجّع نتيجة. راجع تسجيل دخوله من صفحة المساعدين.",
+  "The worker exceeded its time limit.": "العامل عدّى الوقت المسموح للمهمة. تقدر تزوّده من قواعد التفويض.",
+  "The worker rejected its isolated sign-in. Reconnect it in Services.": "تسجيل دخول العامل اترفض. اربطه تاني من صفحة المساعدين.",
+  "Stopped by the user. Review any partial changes before continuing.": "إنت وقّفت المهمة. راجع أي تعديلات ما كملتش.",
+};
+function problem(error) {
+  const message = String(error);
+  if (!ui.arabic) return message;
+  if (BUSY[message]) return BUSY[message];
+  const known = Object.keys(STOPPED).find((english) => message.startsWith(english));
+  return known ? STOPPED[known] + message.slice(known.length).replace(" Review the workspace for partial edits.", " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.") : message;
+}
 
 function report(error) {
   toast(problem(error));
@@ -254,6 +268,12 @@ const BILLING = () => ({
 
 /* ---------- Team editor ---------- */
 
+// A first setup starts with the primary the user already has.
+function suggestedTeam() {
+  const present = ui.data.presentPrimaries;
+  return present.length === 1 ? { primary: present[0], advisor: null, workers: [] } : { primary: "codex", advisor: "claude", workers: [] };
+}
+
 function selectableAgents() {
   return ui.data.services.filter((item) => item.native || item.configured || ["openrouter", "deepseek", "minimax", "zai", "ollama", "lmstudio"].includes(item.agent)).map((item) => item.agent);
 }
@@ -310,6 +330,7 @@ function teamEditor() {
         )
       ),
     h("h3", {}, t("الفواعلي", "Workers")),
+    !team.workers.length && h("div", { class: "notice", "data-testid": "no-workers" }, t("اختار واحد على الأقل. من غير فواعلي مفيش شغل هيتوزّع.", "Choose at least one. Without workers, no work is handed over.")),
     workers.map((agent) =>
       h(
         "label",
@@ -370,7 +391,7 @@ async function prepareServices(agents) {
       if (reply.message) ui.reasons[agent] = reply.message;
     } catch (error) {
       ui.phases[agent] = "failed";
-      ui.reasons[agent] = String(error);
+      ui.reasons[agent] = problem(error);
     }
     await refresh();
     render();
@@ -425,7 +446,7 @@ const PLAN_NOTES = () => ({
 
 function apiForm(agent) {
   const item = service(agent);
-  const form = (ui.apiForm[agent] ||= { model: item.model || "", key: "", endpoint: item.endpoint || "", query: "", oauth: false });
+  const form = (ui.apiForm[agent] ||= { model: item.model || "", key: "", endpoint: item.endpoint || "", limit: item.dailyRequestLimit, query: "", oauth: false });
   const models = ui.models[agent] || [];
   const custom = ["anthropicAPI", "openAIAPI"].includes(agent);
   const query = form.query.toLowerCase();
@@ -436,7 +457,7 @@ function apiForm(agent) {
     if (!item.configured) form.model = item.planModel;
   }
   const save = async () => {
-    await invoke("save_assistant", { input: { agent, model: form.model, endpoint: custom ? form.endpoint : null, key: form.key || null, usePendingOpenrouter: form.oauth, subscription: item.planAvailable ? form.plan : null } });
+    await invoke("save_assistant", { input: { agent, model: form.model, endpoint: custom ? form.endpoint : null, key: form.key || null, usePendingOpenrouter: form.oauth, dailyRequestLimit: form.limit, subscription: item.planAvailable ? form.plan : null } });
     // A plan runs on Claude Code, so the app fetches it when this computer has none.
     if (form.plan) await invoke("prepare_service", { agent });
   };
@@ -464,6 +485,7 @@ function apiForm(agent) {
     KEY_LINKS[agent] && !form.oauth && h("button", { class: "btn", style: "align-self:flex-start", onclick: () => openLink(KEY_LINKS[agent]) }, t("هات مفتاح من الموقع الرسمي", "Get a key from the official site")),
     custom && h("label", { class: "field" }, t("عنوان الخدمة", "Endpoint"), h("input", { type: "text", dir: "ltr", value: form.endpoint, oninput: (event) => { form.endpoint = event.target.value; } })),
     h("label", { class: "field" }, t("الموديل", "Model"), h("input", { type: "text", dir: "ltr", value: form.model, "data-testid": `model-${agent}`, oninput: (event) => { form.model = event.target.value; } })),
+    !form.plan && !item.local && h("label", { class: "field" }, t("حد طلبات الموديل في اليوم (1–10000)", "Daily model request limit (1–10000)"), h("input", { type: "number", min: 1, max: 10000, value: form.limit, "data-testid": `limit-${agent}`, oninput: (event) => { form.limit = Number(event.target.value); } })),
     h(
       "div",
       { class: "row" },
@@ -531,7 +553,7 @@ function onboarding() {
   ];
 
   const next = {
-    0: [t("ابدأ الإعداد", "Start setup"), () => { ui.draft = ui.draft || { primary: "codex", advisor: "claude", workers: [] }; ui.step = 1; render(); }],
+    0: [t("ابدأ الإعداد", "Start setup"), () => { ui.draft = ui.draft || suggestedTeam(); ui.step = 1; render(); }],
     1: [
       t("جهّز الفريق", "Prepare team"),
       () =>
@@ -711,7 +733,7 @@ function jobCard(job) {
     changedFiles(job),
     job.gitChanges?.length > 0 && h("div", { class: "notice" }, t("اتغيّرت ملفات جوّه .git أثناء المهمة. راجعها.", "Files inside .git changed during this job. Please review them."), h("div", { class: "pre ltr", dir: "ltr" }, job.gitChanges.join("\n"))),
     job.gitScanIncomplete && h("div", { class: "notice" }, t("المشروع كبير قوي ومقدرناش نفحص كل ملفات .git. راجع .git/config و.git/hooks بنفسك.", "This project is too large to check every .git file. Please inspect .git/config and .git/hooks yourself.")),
-    job.result && h("div", { class: "pre" }, job.result),
+    job.result && h("div", { class: "pre", dir: "auto" }, job.reviews?.length ? job.result : problem(job.result)),
     review && h("div", { class: "stack" }, h("strong", {}, `${t("مراجعة الأساسي", "Primary review")} · ${label(review.primary)}${review.score ? ` · ${review.score}/5` : ""}`), h("p", {}, review.summary), h("p", { class: "muted small" }, review.verification))
   );
 }
@@ -730,6 +752,9 @@ function issueText(issue) {
     key_unreadable: t(`مفتاح ${name} محفوظ بس النظام مش سامح نقراه. احفظه تاني.`, `${name}'s key is saved, but the system will not let the app read it. Save it again.`),
     assistant_paused: t(`${name} متوقف.`, `${name} is paused.`),
     no_project: t("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files."),
+    no_workers: t("فريقك مفيهوش فواعلي، فمفيش شغل هيتوزّع. ضيف واحد على الأقل.", "Your team has no workers, so no work will be handed over. Add at least one."),
+    primary_missing: t(`ما لقيناش ${name} على الجهاز. ده البرنامج اللي هتكتب فيه شغلك. نزّله وسجّل دخولك، وارجع هنا.`, `${name} was not found on this computer. It is where you write your requests. Install it, sign in, and come back.`),
+    primary_signed_out: t(`أمر ${name} في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل وتقدر تتخطّى دي.`, `The ${name} command in the terminal needs you to sign in. If you only use the desktop app, it has its own sign-in and you can skip this.`),
   }[issue.problem];
 }
 
@@ -739,12 +764,19 @@ function healthCard() {
   if (!ui.health.length) return h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "badge good", "data-testid": "team-healthy" }, t("الفريق جاهز ومتوصل", "The team is ready and connected"))));
   const automatic = ui.health.some((issue) => issue.automatic);
   const page = (issue) => (issue.problem === "no_project" ? "connection" : ["sign_in_needed", "key_needed", "key_unreadable", "assistant_paused"].includes(issue.problem) ? "assistants" : null);
+  const action = (issue) => {
+    if (issue.problem === "no_workers") return [t("عدّل الفريق", "Edit team"), startEdit];
+    if (issue.problem === "primary_missing") return [t("نزّله", "Get it"), () => openLink(issue.agent === "codex" ? "https://openai.com/codex/" : "https://claude.com/download")];
+    if (issue.problem === "primary_signed_out") return [t("سجّل دخول", "Sign in"), () => run("primary-in", async () => { await invoke("sign_in_primary"); await loadHealth(); })];
+    return page(issue) && [t("كمّلها", "Finish"), () => goto(page(issue))];
+  };
   return h(
     "div",
     { class: "notice", "data-testid": "team-health" },
     h("strong", {}, t("فيه حاجات ناقصة عشان الفريق يشتغل", "The team needs a few things before it can work")),
-    ui.health.map((issue) => h("div", { class: "status-line" }, h("span", {}, issueText(issue)), page(issue) && h("button", { class: "btn", onclick: () => goto(page(issue)) }, t("كمّلها", "Finish")))),
-    ui.failures.map((failure) => h("p", { class: "small", dir: "auto" }, `${failure.agent ? `${label(failure.agent)}: ` : ""}${failure.message}`)),
+    ui.health.map((issue) => h("div", { class: "status-line" }, h("span", {}, issueText(issue)), action(issue) && h("button", { class: "btn", disabled: ui.busy, "data-testid": `fix-${issue.problem}`, onclick: action(issue)[1] }, action(issue)[0]))),
+    ui.busy === "primary-in" && h("div", { class: "row" }, busyRow(t("كمّل تسجيل الدخول في المتصفح", "Complete sign-in in your browser")), ui.browserUrl && h("button", { class: "btn", onclick: () => openLink(ui.browserUrl) }, t("افتح صفحة تسجيل الدخول", "Open sign-in page")), h("button", { class: "btn", onclick: () => invoke("cancel_operation") }, t("إلغاء", "Cancel"))),
+    ui.failures.map((failure) => h("p", { class: "small" }, failure.agent && `${label(failure.agent)}: `, h("bdi", {}, problem(failure.message)))),
     automatic && h("button", { class: "btn primary", style: "align-self:flex-start", disabled: ui.busy, "data-testid": "fix-everything", onclick: () => repairTeam(false) }, t("صلّح كل حاجة", "Fix everything"))
   );
 }
@@ -822,7 +854,7 @@ function home() {
 
 function startEdit() {
   const team = ui.data.state.team;
-  ui.draft = team ? structuredClone(team) : { primary: "codex", advisor: "claude", workers: [] };
+  ui.draft = team ? structuredClone(team) : suggestedTeam();
   ui.mode = ui.data.state.advisors.mode === "on_request" && !team ? "important" : ui.data.state.advisors.mode;
   ui.step = 1;
   ui.page = "edit";

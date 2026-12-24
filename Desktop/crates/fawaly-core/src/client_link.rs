@@ -28,6 +28,14 @@ pub struct Entry {
     pub environment: bool,
 }
 
+/// Whether the user can give this primary work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Ready,
+    SignedOut,
+    Missing,
+}
+
 pub struct ClientLink {
     pub engine: Engine,
     pub execute: Execute,
@@ -138,6 +146,46 @@ impl ClientLink {
     fn remove_arguments(primary: Agent) -> Vec<String> {
         let values: &[&str] = if primary == Agent::Codex { &["mcp", "remove", SERVER_NAME] } else { &["mcp", "remove", "--scope", "user", SERVER_NAME] };
         values.iter().map(ToString::to_string).collect()
+    }
+
+    /// The user's own command, a desktop app, a package manager's copy, or past sessions.
+    pub fn is_present(&self, primary: Agent) -> bool {
+        let codex = primary == Agent::Codex;
+        let home = &self.engine.home;
+        let traces = [
+            home.join(if codex { ".codex/sessions" } else { ".claude/projects" }),
+            home.join("AppData/Roaming/npm").join(format!("{}.cmd", primary.raw())),
+            home.join(if codex { "AppData/Local/Programs/Codex" } else { "AppData/Local/AnthropicClaude" }),
+        ];
+        self.engine.own_executable(primary).is_some() || traces.iter().any(|path| path.exists())
+    }
+
+    /// Only a clear answer from the user's own command counts as signed out.
+    pub fn access(&self, primary: Agent) -> Access {
+        let Some(executable) = self.engine.own_executable(primary) else {
+            return if self.is_present(primary) { Access::Ready } else { Access::Missing };
+        };
+        let arguments: &[&str] = if primary == Agent::Codex { &["login", "status"] } else { &["auth", "status", "--json"] };
+        let command = self.command(&executable, arguments.iter().map(ToString::to_string).collect());
+        let Ok(reply) = (self.execute)(&command, Duration::from_secs(20)) else { return Access::Ready };
+        let signed_out = if primary == Agent::Codex {
+            format!("{}{}", reply.output, reply.error_output).to_lowercase().contains("not logged in")
+        } else {
+            serde_json::from_str::<Value>(&reply.output).is_ok_and(|answer| answer.get("loggedIn").and_then(Value::as_bool) == Some(false))
+        };
+        if signed_out { Access::SignedOut } else { Access::Ready }
+    }
+
+    /// Signs the user's own command in through the browser, as its login command does in a terminal.
+    pub fn sign_in(&self, primary: Agent, cancel: &AtomicBool, on_url: process::UrlCallback<'_>) -> Result<()> {
+        let executable = self.engine.own_executable(primary).ok_or_else(|| Error::invalid("Prepare your primary agent first."))?;
+        let arguments: &[&str] = if primary == Agent::Codex { &["login"] } else { &["auth", "login", "--claudeai"] };
+        let command = self.command(&executable, arguments.iter().map(ToString::to_string).collect());
+        let reply = process::run_login(&command, Duration::from_secs(600), cancel, on_url)?;
+        if reply.exit_code != 0 || self.access(primary) != Access::Ready {
+            return Err(Error::invalid("Sign-in was not completed. You can retry from this screen."));
+        }
+        Ok(())
     }
 
     pub fn entry(&self, primary: Agent, executable: &Path) -> Result<Option<Entry>> {
