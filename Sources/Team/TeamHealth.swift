@@ -11,6 +11,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         /// Copies this app left behind or replaced are still on the Mac.
         case oldCopies
         case noTeam
+        /// The team has nobody to hand work to.
+        case noWorkers
         /// The user has no Claude Code or Codex of their own to give work to.
         case primaryMissing
         /// The primary's own command, which the user starts, has no sign-in.
@@ -36,7 +38,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
     /// Worth telling, but the team works without it.
-    var advisory: Bool { [.oldCopies, .primarySignedOut, .assistantPaused, .paidUse, .planAvailable, .limitReached].contains(problem) }
+    var advisory: Bool { [.oldCopies, .noWorkers, .primarySignedOut, .assistantPaused, .paidUse, .planAvailable, .limitReached].contains(problem) }
     /// Decides which copy of the app runs, so it comes before any setup.
     var aboutThisCopy: Bool { [.misplaced, .olderInstalled, .secondCopy].contains(problem) }
     var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
@@ -49,7 +51,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .misplaced, .olderInstalled: .install
         case .secondCopy: .openInstalled
         case .oldCopies: .removeCopies
-        case .noTeam: .buildTeam
+        case .noTeam, .noWorkers: .buildTeam
         case .primaryMissing: .getPrimary
         case .primarySignedOut: .signInPrimary
         case .signInNeeded: .signIn
@@ -70,6 +72,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .olderInstalled: return text("عندك نسخة أقدم متسطّبة. هنحط دي مكانها، والقديمة هتروح الـTrash. إعداداتك ومفاتيحك هتفضل زي ما هي.", "An older version is installed. This one will take its place and the old one goes to the Trash. Your settings and keys stay.")
         case .oldCopies: return text("فيه نسخ قديمة من التطبيق على الماك، وممكن تتفتح بالغلط. هننقلها للـTrash من غير ما نلمس إعداداتك.", "Old copies of the app are on this Mac and could be opened by mistake. They will move to the Trash. Your settings are not touched.")
         case .noTeam: return text("لسه ما اخترتش فريقك.", "You have not chosen your team yet.")
+        case .noWorkers: return text("فريقك مفيهوش فواعلي، فمفيش شغل هيتوزّع. ضيف واحد على الأقل.", "Your team has no workers, so no work will be handed over. Add at least one.")
         case .primaryMissing: return text("ما لقيناش \(name) على الماك. ده البرنامج اللي هتكتب فيه شغلك. نزّله وسجّل دخولك، وارجع هنا.", "\(name) was not found on this Mac. It is where you write your requests. Install it, sign in, and come back.")
         case .primarySignedOut: return text("أمر \(name) في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل وتقدر تتخطّى دي.", "The \(name) command in Terminal needs you to sign in. If you only use the desktop app, it has its own sign-in and you can skip this.")
         case .toolMissing: return text("\(name) مش متسطّب أو نسخته تالفة. هنسطّبه.", "\(name) is missing or damaged. The app will install it.")
@@ -141,6 +144,7 @@ struct TeamHealth: Sendable {
         }
         var issues = placement.leftovers.isEmpty ? [] : [TeamIssue(problem: .oldCopies)]
         guard let team = state.team else { return issues + [TeamIssue(problem: .noTeam)] }
+        if team.workers.isEmpty { issues.append(TeamIssue(problem: .noWorkers)) }
         switch await link.access(team.primary) {
         case .missing: issues.append(TeamIssue(problem: .primaryMissing, agent: team.primary))
         case .signedOut: issues.append(TeamIssue(problem: .primarySignedOut, agent: team.primary))

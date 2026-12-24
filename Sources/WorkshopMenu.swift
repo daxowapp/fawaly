@@ -12,6 +12,7 @@ struct WorkshopMenu: View {
         }
         Text(model.activeWorkCount > 0
              ? model.text("مهام شغّالة: \(model.activeWorkCount)", "Active work: \(model.activeWorkCount)")
+             : model.health?.contains(where: { !$0.advisory }) == true ? model.text("فيه حاجة ناقصة. افتح الورشة.", "Something is missing. Open the workshop.")
              : model.text("الفريق مستعد", "Team ready"))
         Divider()
         Button(model.text("افتح الورشة", "Open workshop")) { show(.home) }.keyboardShortcut("o")

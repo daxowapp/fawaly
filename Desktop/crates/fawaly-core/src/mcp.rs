@@ -72,8 +72,8 @@ pub fn tools() -> &'static Vec<Value> {
             tool("roster_get", "Read the configured primary, advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", &[], &[], true, false),
             tool(
                 "delegate",
-                "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId. allowMetered has no effect: only the user can allow paid fallback, in the app.",
-                &[("brief", "string"), ("cwd", "string"), ("provider", "string"), ("timeout", "string"), ("lane", "string"), ("kind", "string"), ("title", "string"), ("allowMetered", "boolean")],
+                "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
+                &[("brief", "string"), ("cwd", "string"), ("provider", "string"), ("timeout", "string"), ("kind", "string"), ("title", "string")],
                 &["brief"],
                 false,
                 true,
@@ -228,7 +228,8 @@ impl Server {
     fn call_tool(&self, name: &str, args: &Map<String, Value>, request: &str) -> Result<Value> {
         let spec = tools().iter().find(|spec| spec["name"] == name).ok_or_else(|| Error::invalid("Unknown Fawaly tool."))?;
         let fields = spec["inputSchema"]["properties"].as_object().cloned().unwrap_or_default();
-        for (key, value) in args {
+        // Earlier versions offered these two. They never had an effect.
+        for (key, value) in args.iter().filter(|(key, _)| name != "delegate" || !["lane", "allowMetered"].contains(&key.as_str())) {
             let kind = fields.get(key).and_then(|field| field["type"].as_str());
             let matches_kind = match kind {
                 Some("string") => value.is_string(),

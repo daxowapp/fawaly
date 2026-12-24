@@ -11,8 +11,13 @@ struct DelegationRulesPage<Header: View>: View {
     @State private var saved = false
     @State private var showLimits = false
 
+    private var savedPolicy: DelegationPolicy {
+        let policy = model.state.delegationPolicy ?? DelegationPolicy()
+        return model.state.team.map(policy.following) ?? policy
+    }
+
     private var hasChanges: Bool {
-        policy != (model.state.delegationPolicy ?? DelegationPolicy()) ||
+        policy != savedPolicy ||
         enforced == (model.state.allowDirectEdits == true) ||
         paidAllowed != (model.state.allowPaidWorkers == true) ||
         advisors.mode != model.state.advisors.mode ||
@@ -299,7 +304,7 @@ struct DelegationRulesPage<Header: View>: View {
     }
 
     private func loadSavedRules() {
-        policy = model.state.delegationPolicy ?? DelegationPolicy()
+        policy = savedPolicy
         advisors = model.state.advisors
         enforced = model.state.allowDirectEdits != true
         paidAllowed = model.state.allowPaidWorkers == true

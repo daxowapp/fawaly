@@ -261,7 +261,7 @@ fn finish_kimi(directory: &Path, authentication: &Path) {
     }
 }
 
-pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8]) -> Result<String> {
+pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8], name: &str, secrets: &[String]) -> Result<String> {
     let text = match agent {
         Agent::Codex => codex_answer(directory, output),
         Agent::Kimi => kimi_answer(output),
@@ -273,7 +273,14 @@ pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8]) -> Result<Str
     };
     match text {
         Some(text) if !text.trim().is_empty() => Ok(cap_text(&text, ADVICE_LIMIT).0),
-        _ => Err(Error::invalid(format!("{} did not return a usable answer. Check the isolated sign-in.", agent.label()))),
+        _ => {
+            // A CLI can report a failure and still exit as if it had worked.
+            let diagnostics = process::bounded_read(&directory.join("stderr"));
+            Err(Error::invalid(match process::failure_reason(output, &String::from_utf8_lossy(&diagnostics), secrets) {
+                Some(reason) => format!("{}{reason}", process::STOPPED_PREFIX),
+                None => format!("{name} did not return a usable answer. Check the isolated sign-in."),
+            }))
+        }
     }
 }
 
@@ -543,7 +550,8 @@ fn run_native(engine: &Engine, agent: Agent, launch: NativeLaunch) -> Result<Str
         Ok(_) => engine.note_accepted_sign_in(agent),
         Err(_) => {}
     }
-    parse_answer(engine.runner(agent).unwrap_or(agent), &launch.spec.directory, &output?)
+    let secrets = process::secrets_in(&launch.spec.environment);
+    parse_answer(engine.runner(agent).unwrap_or(agent), &launch.spec.directory, &output?, agent.label(), &secrets)
 }
 
 #[cfg(test)]
@@ -609,12 +617,14 @@ mod tests {
     #[test]
     fn parses_each_cli_answer_format() {
         let directory = tempfile::tempdir().unwrap();
-        assert_eq!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"ok","is_error":false}"#).unwrap(), "ok");
-        assert!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"no","is_error":true}"#).is_err());
+        assert_eq!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"ok","is_error":false}"#, "Kimi", &[]).unwrap(), "ok");
+        assert!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"no","is_error":true}"#, "Kimi", &[]).is_err());
+        let limited = parse_answer(Agent::Claude, directory.path(), br#"{"result":"Plan limit reached","is_error":true}"#, "MiniMax", &[]).unwrap_err();
+        assert_eq!(limited.to_string(), "The worker stopped. It reported: Plan limit reached");
         let codex = b"{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\"}\n";
-        assert_eq!(parse_answer(Agent::Codex, directory.path(), codex).unwrap(), "done");
+        assert_eq!(parse_answer(Agent::Codex, directory.path(), codex, "Kimi", &[]).unwrap(), "done");
         let kimi = b"{\"role\":\"assistant\",\"tool_calls\":[]}\n{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}\n";
-        assert_eq!(parse_answer(Agent::Kimi, directory.path(), kimi).unwrap(), "hi");
+        assert_eq!(parse_answer(Agent::Kimi, directory.path(), kimi, "Kimi", &[]).unwrap(), "hi");
     }
 
     #[test]

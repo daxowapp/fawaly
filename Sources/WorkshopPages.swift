@@ -29,7 +29,7 @@ struct UsagePage: View {
                     Text(model.text("النشاط المحلي", "Local activity")).font(.headline)
                     Text(model.text("مهام الفريق المحفوظة: \(model.teamJobs.count) · مراجعات الأساسي: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) })", "Saved team tasks: \(model.teamJobs.count) · Primary reviews: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) })"))
                     Text(model.text("مهام محلية: \(model.state.work.count) · استشارات محفوظة: \(model.consults.count)", "Local tasks: \(model.state.work.count) · Saved consultations: \(model.consults.count)"))
-                    Text(model.text("تشمل أعداد الفريق كل السجلات المحلية، والاستشارات أحدث ٥٠ سجلًا. هذه أعداد نشاط وليست قياسًا للتوكنز أو التكلفة أو التوفير.", "Team counts include all local records; consultations include the latest 50 records. These are activity counts, not token, cost or savings measurements.")).font(.caption).foregroundStyle(.secondary)
+                    Text(model.text("تشمل أعداد الفريق كل السجلات المحلية، والاستشارات أحدث ١٠٠ سجل. هذه أعداد نشاط وليست قياسًا للتوكنز أو التكلفة أو التوفير.", "Team counts include all local records; consultations include the latest 100 records. These are activity counts, not token, cost or savings measurements.")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             ForEach(EngineAgent.allCases, id: \.self) { agent in

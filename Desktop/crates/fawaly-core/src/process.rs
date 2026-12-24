@@ -71,6 +71,60 @@ fn reported_failure(event: &serde_json::Value) -> Option<String> {
     Some(texts.into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
 }
 
+pub const STOPPED_PREFIX: &str = "The worker stopped. It reported: ";
+const REASON_LIMIT: usize = 300;
+
+/// Values the worker was given that must not come back in a message.
+pub fn secrets_in(environment: &[(String, String)]) -> Vec<String> {
+    environment.iter().filter(|(key, value)| key.ends_with("TOKEN") && value.len() >= 8).map(|(_, value)| value.clone()).collect()
+}
+
+/// One line without terminal colors or control characters.
+fn plain(line: &str) -> String {
+    let mut text = String::new();
+    let mut characters = line.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '\u{1b}' && characters.peek() == Some(&'[') {
+            characters.next();
+            while characters.next().is_some_and(|next| !next.is_ascii_alphabetic()) {}
+        } else {
+            text.push(if character.is_control() { ' ' } else { character });
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Why a CLI says it stopped, such as a used-up plan, on one short line. Its own
+/// failure event comes first, then what it printed as plain text. Task text and
+/// answers in the stream are never taken for a reason.
+pub fn failure_reason(output: &[u8], error_output: &str, secrets: &[String]) -> Option<String> {
+    let mut reported = None;
+    let mut printed = Vec::new();
+    for line in String::from_utf8_lossy(output).lines() {
+        match serde_json::from_str::<serde_json::Value>(line) {
+            Ok(event) if event.is_object() => reported = reported_failure(&event).map(|text| plain(&text)).filter(|text| !text.is_empty()).or(reported),
+            _ if !line.starts_with('{') => printed.push(plain(line)),
+            _ => {}
+        }
+    }
+    let telling = |lines: Vec<String>| {
+        let lines: Vec<String> = lines.into_iter().filter(|line| !line.is_empty()).collect();
+        let named = |line: &&String| {
+            let line = line.to_lowercase();
+            ["error", "fail", "limit", "quota", "denied", "expired"].iter().any(|word| line.contains(word))
+        };
+        lines.iter().rev().find(named).or(lines.last()).cloned()
+    };
+    let mut reason = reported.or_else(|| telling(error_output.lines().map(plain).collect())).or_else(|| telling(printed))?;
+    for secret in secrets {
+        reason = reason.replace(secret.as_str(), "•••");
+    }
+    if reason.chars().count() > REASON_LIMIT {
+        reason = reason.chars().take(REASON_LIMIT).chain(['…']).collect();
+    }
+    Some(reason)
+}
+
 fn reports_rejected_sign_in(output: &[u8], error_output: &str) -> bool {
     if names_rejected_sign_in(error_output) {
         return true;
@@ -267,7 +321,7 @@ fn create_new(path: &Path) -> Result<File> {
     Ok(std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(path)?)
 }
 
-fn bounded_read(path: &Path) -> Vec<u8> {
+pub(crate) fn bounded_read(path: &Path) -> Vec<u8> {
     let mut data = Vec::new();
     if let Ok(file) = File::open(path) {
         let _ = file.take(OUTPUT_LIMIT + 1).read_to_end(&mut data);
@@ -348,6 +402,9 @@ pub fn run_worker(spec: &WorkerSpec) -> Result<Vec<u8>> {
         }
         if reports_rejected_sign_in(&output, &detail) {
             return Err(Error::WorkerAuthentication);
+        }
+        if let Some(reason) = failure_reason(&output, &String::from_utf8_lossy(&bounded_read(&stderr_path)), &secrets_in(&spec.environment)) {
+            return Err(Error::invalid(format!("{STOPPED_PREFIX}{reason}")));
         }
         return Err(Error::invalid("The worker exited before returning a result. Check its isolated sign-in and CLI version."));
     }
@@ -517,6 +574,25 @@ mod tests {
         assert!(reports_rejected_sign_in(br#"{"is_error":true,"api_error_status":401,"result":"x"}"#, ""));
         assert!(reports_rejected_sign_in(br#"{"is_error":true,"result":"Invalid API key"}"#, ""));
         assert!(reports_rejected_sign_in(b"Not logged in. Run login first.", ""));
+    }
+
+    #[test]
+    fn a_stopped_worker_says_why_without_quoting_the_task_or_a_key() {
+        let reason = |output: &str, diagnostics: &str, secrets: &[&str]| {
+            let secrets: Vec<String> = secrets.iter().map(|secret| secret.to_string()).collect();
+            failure_reason(output.as_bytes(), diagnostics, &secrets)
+        };
+        let task = r#"{"role":"tool","content":"error: the build failed"}"#;
+        assert_eq!(reason(task, "", &[]), None, "what the worker read is not its reason for stopping");
+        let limit = format!("{task}\n{}", r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit.\nTry again at 5 PM."}}"#);
+        assert_eq!(reason(&limit, "", &[]).unwrap(), "You've hit your usage limit. Try again at 5 PM.");
+        assert_eq!(reason(r#"{"is_error":true,"result":"Quota used up"}"#, "a warning", &[]).unwrap(), "Quota used up");
+        let expired = "\u{1b}[31mError: 403 membership expired\u{1b}[0m\nTo resume this session: kimi -r 1\n";
+        assert_eq!(reason(task, expired, &[]).unwrap(), "Error: 403 membership expired");
+        assert_eq!(reason("", "key plan-secret-1 was refused", &["plan-secret-1"]).unwrap(), "key ••• was refused");
+        assert_eq!(reason("", &"x".repeat(900), &[]).unwrap().chars().count(), 301);
+        let environment = [("ANTHROPIC_AUTH_TOKEN".to_string(), "plan-secret-1".to_string()), ("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        assert_eq!(secrets_in(&environment), ["plan-secret-1"]);
     }
 
     #[test]

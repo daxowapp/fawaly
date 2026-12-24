@@ -157,7 +157,7 @@ struct AgentWorker: Sendable {
             throw FawalyError.invalid(error.localizedDescription)
         }
         if plan == nil { configuration.noteAcceptedSignIn(agent) }
-        return try Self.answer(runner, directory: directory, output: output)
+        return try Self.answer(runner, directory: directory, output: output, name: agent.label, secrets: WorkerProcess.secrets(invocation.environment))
     }
 
     static func sandboxProfile(invocation: Invocation, directory: URL, workspace: URL?, codexHome: URL?, authKeychain: URL? = nil, protectGitMetadata: Bool = true, readOnly: [URL] = []) -> String {
@@ -196,7 +196,7 @@ struct AgentWorker: Sendable {
         """
     }
 
-    static func answer(_ agent: EngineAgent, directory: URL, output: Data) throws -> String {
+    static func answer(_ agent: EngineAgent, directory: URL, output: Data, name: String? = nil, secrets: [String] = []) throws -> String {
         let text: String?
         switch agent {
         case .codex:
@@ -224,7 +224,12 @@ struct AgentWorker: Sendable {
         default: text = nil
         }
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw FawalyError.invalid(agent.label + " did not return a usable answer. Check the isolated sign-in.")
+            // A CLI can report a failure and still exit as if it had worked.
+            let diagnostics = (try? WorkerFiles.read(directory.appendingPathComponent("stderr"), limit: WorkerProcess.outputLimit)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            if let reason = WorkerProcess.failureReason(output: String(decoding: output, as: UTF8.self), diagnostics: diagnostics, secrets: secrets) {
+                throw FawalyError.invalid(WorkerProcess.stoppedPrefix + reason)
+            }
+            throw FawalyError.invalid((name ?? agent.label) + " did not return a usable answer. Check the isolated sign-in.")
         }
         return ConsultRound.cap(text).0
     }

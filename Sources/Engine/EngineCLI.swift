@@ -246,7 +246,8 @@ struct EngineMCP: Sendable {
               let fields = schema["properties"] as? [String: [String: Any]] else {
             throw FawalyError.invalid("Unknown Fawaly tool.")
         }
-        for (key, value) in args {
+        // Earlier versions offered these two. They never had an effect.
+        for (key, value) in args where name != "delegate" || !["lane", "allowMetered"].contains(key) {
             guard let type = fields[key]?["type"] as? String,
                   type == "string" ? value is String : (value is NSNumber && CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()) else {
                 throw FawalyError.invalid("Unsupported argument or argument type for \(key).")
@@ -337,6 +338,9 @@ struct EngineMCP: Sendable {
             if name == "delegate" {
                 properties["timeout"]?["description"] = "Duration from 1 second to 1 hour, e.g. 90s or 15m. A numeric string is seconds. Omit to use the saved worker timeout."
                 properties["timeout"]?["examples"] = ["90s", "15m", "900"]
+                properties["kind"]?["description"] = "general, code, research or review. Chooses the worker order the user set for that kind of work. Anything else counts as general."
+                properties["provider"]?["description"] = "A worker's provider name from roster_get. Omit to use the first available worker."
+                properties["cwd"]?["description"] = "Absolute path of a project the user approved. Omit for work that changes no files."
             }
             if name == "consult" { properties["reason"]?["enum"] = ConsultReason.allCases.map(\.rawValue) }
             if name == "review" { properties["decision"]?["enum"] = TeamReview.Decision.allCases.map(\.rawValue) }
@@ -355,7 +359,7 @@ struct EngineMCP: Sendable {
             tool("roster_get", "Read the configured primary, advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", readOnly: true),
             tool("delegate", "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
                  fields: ["brief": "string", "cwd": "string", "provider": "string", "timeout": "string",
-                          "lane": "string", "kind": "string", "title": "string", "allowMetered": "boolean"], required: ["brief"], openWorld: true),
+                          "kind": "string", "title": "string"], required: ["brief"], openWorld: true),
             tool("consult", "Ask the configured Fawaly advisor for a text-only second opinion. Send only context approved by the user.",
                  fields: ["question": "string", "context": "string", "reason": "string", "advisor": "string", "consultId": "string"],
                  required: ["question"], openWorld: true),

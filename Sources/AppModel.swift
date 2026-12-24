@@ -98,7 +98,7 @@ final class AppModel: ObservableObject {
             state = try store.load()
             loaded = true
             showOnboarding = state.onboardingVersion != 2
-            setup.team = state.team ?? TeamSettings()
+            setup.team = state.team ?? setup.suggestedTeam()
             setup.advisorMode = state.team == nil ? .important : state.advisors.mode
             setup.kimiRegion = state.kimiRegion ?? .global
             problem = nil
@@ -198,8 +198,10 @@ final class AppModel: ObservableObject {
         moveApp { [root = engine.root] in try await AppInstaller.open(AppInstaller.installRunningCopy(replacing: older, root: root)) }
     }
     func openInstalledCopy() {
-        guard case .superseded(let installed) = placement.state else { return }
-        moveApp { try await AppInstaller.open(installed.url) }
+        // A build being tested can be newer than the installed copy its team runs on.
+        let installed: URL? = if case .superseded(let copy) = placement.state { copy.url } else { ClientLauncher(root: engine.root).installedApp }
+        guard let installed else { return }
+        moveApp { try await AppInstaller.open(installed) }
     }
     func removeOldCopies() {
         let copies = placement.leftovers
@@ -303,9 +305,7 @@ final class AppModel: ObservableObject {
         guard backup.appearance.map({ ["light", "dark"].contains($0) }) ?? true else { throw FawalyError.invalid("Invalid appearance in preferences backup.") }
         guard backup.workerModels?.allSatisfy({ EngineAgent(rawValue: $0.key) != nil && OfficialModels.valid($0.value) }) ?? true else { throw FawalyError.invalid("Invalid assistant model preferences.") }
         guard backup.schema == "fawaly.preferences.v1", AdvisorSettings.rounds.contains(backup.advisorRounds), AdvisorSettings.minutes.contains(backup.advisorMinutes), (0...23).contains(backup.morningHour) else { throw FawalyError.invalid("Invalid preferences backup.") }
-        var policy = backup.policy
-        let workers = state.team?.workers ?? []
-        policy.orders = policy.orders.mapValues { order in order.filter { workers.contains($0) } }
+        let policy = backup.policy.following(state.team ?? TeamSettings())
         try policy.validate(team: state.team)
         try change {
             $0.arabic = backup.arabic
@@ -359,6 +359,7 @@ final class AppModel: ObservableObject {
                 $0.kimiRegion = setup.kimiRegion
                 if !previewOnly {
                     $0.team = setup.team
+                    $0.delegationPolicy = $0.delegationPolicy?.following(setup.team)
                     $0.advisors.mode = setup.team.advisor == nil ? .off : setup.advisorMode
                 }
             }
@@ -400,7 +401,7 @@ final class AppModel: ObservableObject {
 
     func editTeam() {
         guard !busy, !setup.busy else { return }
-        setup.team = state.team ?? TeamSettings()
+        setup.team = state.team ?? setup.suggestedTeam()
         setup.advisorMode = state.advisors.mode
         setup.resetIntegration()
         setup.editingTeam = true
@@ -412,7 +413,7 @@ final class AppModel: ObservableObject {
 
     func cancelTeamEdit() {
         guard setup.editingTeam, !setup.busy else { return }
-        setup.team = state.team ?? TeamSettings()
+        setup.team = state.team ?? setup.suggestedTeam()
         setup.advisorMode = state.advisors.mode
         showOnboarding = false
     }

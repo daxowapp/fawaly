@@ -35,6 +35,10 @@ struct TeamRoleEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.text("الفواعلي", "Workers")).font(.headline)
                 let available = selectable.filter { $0 != team.primary && $0 != team.advisor }
+                if team.workers.isEmpty, !available.isEmpty {
+                    Label(model.text("اختار واحد على الأقل. من غير فواعلي مفيش شغل هيتوزّع.", "Choose at least one. Without workers, no work is handed over."), systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
+                }
                 if available.isEmpty {
                     Text(model.text("فريقك الحالي أساسي ومستشار. تقدر تغيّر الأدوار في أي وقت.", "Your current team has a primary and an advisor. You can change roles at any time.")).font(.callout).foregroundStyle(.secondary)
                 }

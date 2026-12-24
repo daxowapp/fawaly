@@ -119,8 +119,9 @@ impl ApiWorker<'_> {
             self.check_stop(deadline)?;
             if !(200..300).contains(&status) {
                 return Err(Error::invalid(format!(
-                    "{} returned HTTP {status}. Check the key, model or provider limits. No automatic retry or paid fallback was sent.",
-                    assistant.agent.label()
+                    "{} returned HTTP {status}. {} No automatic retry or paid fallback was sent.",
+                    assistant.agent.label(),
+                    refusal(status, &data, &key)
                 )));
             }
             let reply: Value = serde_json::from_slice(&data).map_err(|_| Error::invalid("The service returned invalid JSON."))?;
@@ -291,6 +292,25 @@ fn tool_definitions(format: ApiFormat) -> Value {
     )
 }
 
+/// What a refused request means, with the service's own words when it gave any.
+fn refusal(status: u16, data: &[u8], key: &str) -> String {
+    let meaning = match status {
+        401 | 403 => "The service rejected the key. Check it in Assistants & plans.",
+        402 => "The account has no balance left.",
+        404 => "The service does not know this address or model.",
+        408 | 429 => "The account reached a limit at the service, or its balance ran out.",
+        500.. => "The service has a problem on its side. Try again later.",
+        _ => "Check the key, model or provider limits.",
+    };
+    let reply: Value = if data.len() <= 65_536 { serde_json::from_slice(data).unwrap_or_default() } else { Value::Null };
+    let words = [reply.pointer("/error/message"), reply.get("error"), reply.get("message")].into_iter().flatten().find_map(Value::as_str);
+    let secrets: Vec<String> = (!key.is_empty()).then(|| key.to_string()).into_iter().collect();
+    match words.and_then(|words| crate::process::failure_reason(b"", words, &secrets)) {
+        Some(said) => format!("{meaning} It said: {said}"),
+        None => meaning.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,5 +465,12 @@ mod tests {
         );
         let models = ApiWorker { engine: &engine, transport, stop_file: None }.models(&assistant).unwrap();
         assert_eq!(models, vec!["good/model".to_string()]);
+    }
+
+    #[test]
+    fn a_refused_request_names_the_problem_and_hides_the_key() {
+        let body = br#"{"error":{"message":"Insufficient balance for key service-key-1"}}"#;
+        assert_eq!(refusal(402, body, "service-key-1"), "The account has no balance left. It said: Insufficient balance for key •••");
+        assert_eq!(refusal(401, b"<html>private</html>", ""), "The service rejected the key. Check it in Assistants & plans.");
     }
 }

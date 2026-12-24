@@ -22,6 +22,8 @@ final class SetupCoordinator: ObservableObject {
         var works: @Sendable (EngineAgent) async -> Bool = { _ in true }
         /// The official CLI an assistant's work runs on, if any.
         var runner: @Sendable (EngineAgent) -> EngineAgent? = { $0.isNative ? $0 : nil }
+        /// Whether the user has this primary on their Mac.
+        var present: @Sendable (EngineAgent) -> Bool = { _ in true }
 
         static func live(root: URL) -> Self {
             let service = NativeSignIn(configuration: EngineConfiguration(root: root))
@@ -36,7 +38,12 @@ final class SetupCoordinator: ObservableObject {
                             try await ClientLink(root: root, application: executable).connect(primary)
                         }, apiReady: { EngineConfiguration(root: root).isReady($0) },
                         works: { await RuntimeInstaller(root: root).works($0) },
-                        runner: { EngineConfiguration(root: root).runner($0) })
+                        runner: { EngineConfiguration(root: root).runner($0) },
+                        present: { agent in
+                            let link = ClientLink(root: root, application: root)
+                            let own = link.ownCopy(agent, link.home)
+                            return own.command != nil || own.elsewhere
+                        })
         }
     }
 
@@ -67,6 +74,12 @@ final class SetupCoordinator: ObservableObject {
     /// that is not ready must not keep the others from working.
     var teamReady: Bool { dependencies.executable(team.primary) != nil }
     var missingSupporters: [EngineAgent] { team.supporters.filter { phases[$0] != .connected } }
+    /// Where a first setup starts: with a primary the user already has.
+    func suggestedTeam() -> TeamSettings {
+        let present = EngineAgent.primaryAgents.filter(dependencies.present)
+        guard present.count == 1 else { return TeamSettings() }
+        return TeamSettings(primary: present[0], advisor: nil)
+    }
     func needsInstall(_ agent: EngineAgent) -> Bool { agent.isNative && dependencies.executable(agent) == nil }
     var selectedConnected: [EngineAgent] { connected.filter { selected.contains($0) } }
 

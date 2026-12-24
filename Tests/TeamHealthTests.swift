@@ -233,3 +233,33 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     try launcher.follow(copy)
     #expect(try String(contentsOf: launcher.url, encoding: .utf8).contains(copy.path), "the installed app is gone, so the launcher follows")
 }
+
+@Test func aStoppedWorkerSaysWhyWithoutQuotingTheTaskOrAKey() throws {
+    let task = #"{"role":"tool","content":"error: the build failed"}"#
+    func reason(_ output: String, _ diagnostics: String = "", _ secrets: [String] = []) -> String? {
+        WorkerProcess.failureReason(output: output, diagnostics: diagnostics, secrets: secrets)
+    }
+    #expect(reason(task) == nil, "what the worker read is not its reason for stopping")
+    #expect(reason(task + "\n" + #"{"type":"turn.failed","error":{"message":"You've hit your usage limit.\nTry again at 5 PM."}}"#) == "You've hit your usage limit. Try again at 5 PM.")
+    #expect(reason(#"{"is_error":true,"result":"Quota used up"}"#, "a warning") == "Quota used up", "its own report comes first")
+    #expect(reason(task, "\u{1B}[31mError: 403 membership expired\u{1B}[0m\nTo resume this session: kimi -r 1\n") == "Error: 403 membership expired")
+    #expect(reason("", "key plan-secret-1 was refused", ["plan-secret-1"]) == "key ••• was refused")
+    #expect(reason("", String(repeating: "x", count: 900))?.count == 301)
+    #expect(WorkerProcess.secrets(["ANTHROPIC_AUTH_TOKEN": "plan-secret-1", "PATH": "/usr/bin:/bin"]) == ["plan-secret-1"])
+
+    let folder = try healthRoot(); defer { try? FileManager.default.removeItem(at: folder) }
+    do {
+        _ = try AgentWorker.answer(.claude, directory: folder, output: Data(#"{"is_error":true,"result":"Plan limit reached"}"#.utf8), name: "MiniMax")
+        Issue.record("a reported failure is not an answer")
+    } catch {
+        #expect(error.localizedDescription == "The worker stopped. It reported: Plan limit reached")
+        #expect(WorkshopCopy.report(error.localizedDescription + " Review the workspace for partial edits.", arabic: true).hasSuffix("Plan limit reached راجع المشروع، ممكن يكون فيه تعديلات ما كملتش."))
+        #expect(WorkshopCopy.report(error.localizedDescription, arabic: false) == error.localizedDescription)
+    }
+}
+
+@Test func aRefusedRequestNamesTheProblemAndHidesTheKey() {
+    let body = Data(#"{"error":{"message":"Insufficient balance for key service-key-1"}}"#.utf8)
+    #expect(APIWorker.refusal(402, body, key: "service-key-1") == "The account has no balance left. It said: Insufficient balance for key •••")
+    #expect(APIWorker.refusal(401, Data("<html>private</html>".utf8), key: "") == "The service rejected the key. Check it in Assistants & plans.")
+}

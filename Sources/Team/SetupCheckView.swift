@@ -80,7 +80,8 @@ private struct TeamIssueRow: View {
         case .install: model.installThisCopy()
         case .openInstalled: model.openInstalledCopy()
         case .removeCopies: model.removeOldCopies()
-        case .buildTeam: model.showSetupCheck = false; model.restartOnboarding()
+        case .buildTeam: model.showSetupCheck = false
+            if issue.problem == .noTeam { model.restartOnboarding() } else { model.editTeam() }
         case .getPrimary: NSWorkspace.shared.open(URL(string: issue.agent == .codex ? "https://openai.com/codex/" : "https://claude.com/download")!)
         case .signInPrimary: if let agent = issue.agent { setup.signInPrimary(agent) }
         case .editAssistant: if let agent = issue.agent { edit(agent) }

@@ -60,6 +60,7 @@ private func makeApp(_ url: URL, _ version: String, identifier: String = AppCopy
     #expect(try await health.check() == [TeamIssue(problem: .noTeam)], "a first launch is told to choose a team")
     var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.zai]); try WorkshopStore(root: root).save(state)
     let first = try await health.check()
+    #expect(!first.contains(TeamIssue(problem: .noWorkers)))
     #expect(first.contains(TeamIssue(problem: .primaryMissing, agent: .claude)))
     #expect(first.contains(TeamIssue(problem: .keyNeeded, agent: .zai)))
     let command = root.appendingPathComponent("claude")
@@ -87,4 +88,32 @@ private func makeApp(_ url: URL, _ version: String, identifier: String = AppCopy
     }
     #expect(TeamIssue(problem: .paidUse, agent: .minimax).action == .editAssistant)
     #expect(TeamIssue(problem: .paidUse, agent: .deepseek).action == .rules, "there is no subscription to switch to")
+}
+
+@Test @MainActor func aFirstSetupStartsWithThePrimaryTheUserHas() async throws {
+    func suggested(_ present: Set<EngineAgent>) -> TeamSettings {
+        SetupCoordinator(dependencies: .init(executable: { _ in nil }, install: { _ in throw CancellationError() }, signIn: { _, _, _ in }, verify: { _ in false },
+                                             signOut: { _ in }, present: { present.contains($0) })).suggestedTeam()
+    }
+    #expect(suggested([.claude]) == TeamSettings(primary: .claude, advisor: nil))
+    #expect(suggested([.codex]) == TeamSettings(primary: .codex, advisor: nil))
+    #expect(suggested([]) == TeamSettings() && suggested([.codex, .claude]) == TeamSettings())
+    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
+    var state = WorkshopState(); state.team = suggested([.claude]); try WorkshopStore(root: root).save(state)
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root
+    link.ownCopy = { _, _ in .init(elsewhere: true) }
+    #expect(try await TeamHealth(link: link, works: { _ in true }, install: { _ in }).check().contains(TeamIssue(problem: .noWorkers)), "a team without workers hands nothing over")
+}
+
+@Test func theInstalledAppIsFoundThroughTheLauncher() throws {
+    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
+    let launcher = ClientLauncher(root: root)
+    #expect(launcher.installedApp == nil)
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-app-test-" + UUID().uuidString); defer { try? FileManager.default.removeItem(at: folder) }
+    let program = folder.appendingPathComponent("Sudo Interns.app/Contents/MacOS/Fawaly Rebuilt")
+    try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\n".utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+    try launcher.prepare(application: program)
+    #expect(launcher.installedApp?.path == folder.appendingPathComponent("Sudo Interns.app").path)
 }

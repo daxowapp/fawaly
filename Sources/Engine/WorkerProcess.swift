@@ -102,6 +102,9 @@ enum WorkerProcess {
             }
             let response = (try? WorkerFiles.read(outputFD, limit: outputLimit)).map { String(decoding: $0, as: UTF8.self) } ?? ""
             if reportsRejectedSignIn(output: response, diagnostics: detail) { throw WorkerAuthenticationError() }
+            if let reason = failureReason(output: response, diagnostics: detail, secrets: secrets(environment)) {
+                throw FawalyError.invalid(stoppedPrefix + reason)
+            }
             throw FawalyError.invalid("The worker exited before returning a result. Check its isolated sign-in and CLI version.")
         }
         // Recheck both streams after reaping: a fast, successful child can finish
@@ -127,10 +130,48 @@ enum WorkerProcess {
                 return namesRejectedSignIn(String(line))
             }
             if event["api_error_status"] as? Int == 401 { return true }
-            guard event["is_error"] as? Bool == true || ["error", "turn.failed"].contains(event["type"] as? String ?? "") else { return false }
-            let details: [Any?] = [event["message"], event["result"], event["error"], (event["error"] as? [String: Any])?["message"]]
-            return details.contains { ($0 as? String).map(namesRejectedSignIn) == true }
+            return reportedFailure(event).contains(where: namesRejectedSignIn)
         }
+    }
+
+    /// The texts of an event with which a CLI reports its own failure.
+    private static func reportedFailure(_ event: [String: Any]) -> [String] {
+        guard event["is_error"] as? Bool == true || ["error", "turn.failed"].contains(event["type"] as? String ?? "") else { return [] }
+        let details: [Any?] = [event["message"], event["result"], event["error"], (event["error"] as? [String: Any])?["message"]]
+        return details.compactMap { $0 as? String }
+    }
+
+    static let stoppedPrefix = "The worker stopped. It reported: "
+    private static let reasonLimit = 300
+
+    /// Values the worker was given that must not come back in a message.
+    static func secrets(_ environment: [String: String]) -> [String] {
+        environment.filter { $0.key.hasSuffix("TOKEN") && $0.value.count >= 8 }.map(\.value)
+    }
+
+    /// Why a CLI says it stopped, such as a used-up plan, on one short line. Its own
+    /// failure event comes first, then what it printed as plain text. Task text and
+    /// answers in the stream are never taken for a reason.
+    static func failureReason(output: String, diagnostics: String, secrets: [String] = []) -> String? {
+        var reported: String?, printed: [Substring] = []
+        for line in output.split(whereSeparator: \.isNewline) {
+            if let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] {
+                reported = reportedFailure(event).first { !$0.allSatisfy(\.isWhitespace) } ?? reported
+            } else if !line.hasPrefix("{") { printed.append(line) }
+        }
+        let lines = [diagnostics.split(whereSeparator: \.isNewline), printed].map { $0.map(plain).filter { !$0.isEmpty } }
+        let telling = lines.lazy.compactMap { lines in
+            lines.last { line in ["error", "fail", "limit", "quota", "denied", "expired"].contains { line.localizedCaseInsensitiveContains($0) } } ?? lines.last
+        }.first
+        guard var reason = reported.map({ plain(Substring($0)) }) ?? telling, !reason.isEmpty else { return nil }
+        for secret in secrets { reason = reason.replacingOccurrences(of: secret, with: "•••") }
+        return reason.count > reasonLimit ? String(reason.prefix(reasonLimit)) + "…" : reason
+    }
+
+    /// One line without terminal colors or control characters.
+    private static func plain(_ line: Substring) -> String {
+        line.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
+            .split { $0.isWhitespace || $0.unicodeScalars.allSatisfy { $0.properties.generalCategory == .control } }.joined(separator: " ")
     }
 
     private static var launchError: FawalyError { .invalid("Fawaly could not start the worker process.") }

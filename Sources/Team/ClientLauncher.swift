@@ -11,6 +11,13 @@ struct ClientLauncher {
         return String(text.dropFirst(Self.marker.count + 6).dropLast(7)).replacingOccurrences(of: "'\"'\"'", with: "'")
     }
 
+    /// The app that program belongs to.
+    var installedApp: URL? {
+        guard let target, FileManager.default.isExecutableFile(atPath: target) else { return nil }
+        let bundle = URL(fileURLWithPath: target).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return bundle.pathExtension == "app" ? bundle : nil
+    }
+
     /// Whether `application` is a second copy, such as a build being tested, while the
     /// installed one still works. It must not take over the team or its saved keys: a key
     /// saved by one copy cannot be read by the other.

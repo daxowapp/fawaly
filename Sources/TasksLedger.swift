@@ -312,7 +312,7 @@ private struct LedgerEntryRow: View {
                     Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)
                 }
                 if let result = entry.resultText, !result.isEmpty {
-                    resultSection(result)
+                    resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
                 }
                 if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
                 if entry.isTeamJob {

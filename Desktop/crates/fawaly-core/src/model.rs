@@ -193,12 +193,13 @@ impl DelegationPolicy {
     }
 
     pub fn workers(&self, kind: Option<&str>, team: &TeamSettings) -> Vec<Agent> {
-        let order = self.orders.get(kind.unwrap_or("general")).cloned().unwrap_or_default();
-        if order.is_empty() {
-            team.workers.clone()
-        } else {
-            order.into_iter().filter(|agent| team.workers.contains(agent)).collect()
-        }
+        // Any other kind counts as general.
+        let kind = kind.filter(|kind| TASK_KINDS.contains(kind)).unwrap_or("general");
+        let order = self.orders.get(kind).cloned().unwrap_or_default();
+        let mut order: Vec<Agent> = order.into_iter().filter(|agent| team.workers.contains(agent)).collect();
+        // A worker who joined after the order was saved goes last.
+        order.extend(team.workers.iter().filter(|agent| !order.contains(agent)).copied().collect::<Vec<_>>());
+        order
     }
 }
 

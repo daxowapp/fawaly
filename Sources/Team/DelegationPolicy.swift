@@ -13,7 +13,17 @@ struct DelegationPolicy: Codable, Equatable, Sendable {
     }
 
     func workers(kind: String?, team: TeamSettings) -> [EngineAgent] {
-        let order = orders[kind ?? Kind.general.rawValue] ?? []
-        return order.isEmpty ? team.workers : order.filter { team.workers.contains($0) }
+        following(team).orders[kind.flatMap(Kind.init)?.rawValue ?? Kind.general.rawValue] ?? team.workers
+    }
+
+    /// Saved orders outlive a team edit. Workers who left the team are dropped, and a
+    /// worker who joined goes last, because the rules page can only reorder.
+    func following(_ team: TeamSettings) -> DelegationPolicy {
+        var policy = self
+        policy.orders = orders.compactMapValues { order in
+            let kept = order.filter(team.workers.contains)
+            return kept.isEmpty ? nil : kept + team.workers.filter { !kept.contains($0) }
+        }
+        return policy
     }
 }
