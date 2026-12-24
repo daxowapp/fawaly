@@ -36,7 +36,9 @@ struct EngineBridge: Sendable {
         let model: String
         let finalMessage: String
         let reviewRequired: Bool
+        /// What changed on disk while the worker ran. Nil when it is not known.
         let changedFiles: [String]?
+        var changedFileCount: Int?
         let schema = "delegate-relay.result.v1"
         var jobId = UUID()
         var billing = "subscription"
@@ -98,6 +100,13 @@ struct EngineBridge: Sendable {
         try log.save(job)
         let stopFile = configuration.stopFile(job.id)
         defer { try? FileManager.default.removeItem(at: stopFile) }
+        let before = workspace.flatMap { WorkspaceInventory($0) }
+        func noteChanges() {
+            guard let workspace, let before, let after = WorkspaceInventory(workspace) else { return }
+            let changes = after.changes(since: before)
+            job.changedFiles = changes.files
+            job.changedFileCount = changes.total
+        }
         let result: Result
         do {
             let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
@@ -105,18 +114,21 @@ struct EngineBridge: Sendable {
                     try await worker(agent, brief, workspace, effectiveTimeout)
                 }
             }
+            noteChanges()
             result = Result(status: workspace == nil ? "completed" : "needs_handoff",
                             provider: agent.providerID, model: selectedModel ?? agent.modelLabel, finalMessage: answer,
-                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : nil, jobId: job.id, billing: configuration.billingLabel(agent))
+                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent))
         } catch is WorkerStopped {
+            noteChanges()
             job.status = workspace == nil ? "cancelled" : "needs_handoff"
             job.finished = Date()
             job.result = "Stopped by the user. Review any partial changes before continuing."
             job.reviewRequired = workspace != nil
             try log.save(job)
             return Result(status: job.status, provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
-                          finalMessage: job.result!, reviewRequired: job.reviewRequired, changedFiles: nil, jobId: job.id, billing: configuration.billingLabel(agent))
+                          finalMessage: job.result!, reviewRequired: job.reviewRequired, changedFiles: job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent))
         } catch is CancellationError {
+            noteChanges()
             job.status = workspace == nil ? "cancelled" : "needs_handoff"
             job.reviewRequired = workspace != nil
             job.result = "Request stopped. Review any partial workspace changes."
@@ -124,6 +136,7 @@ struct EngineBridge: Sendable {
             try log.save(job)
             throw CancellationError()
         } catch {
+            noteChanges()
             job.status = workspace == nil ? "failed" : "needs_handoff"
             job.finished = Date()
             job.result = error.localizedDescription
@@ -132,7 +145,7 @@ struct EngineBridge: Sendable {
             guard workspace != nil else { throw error }
             return Result(status: "needs_handoff", provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
                           finalMessage: error.localizedDescription + " Review the workspace for partial edits.",
-                          reviewRequired: true, changedFiles: nil, jobId: job.id, billing: configuration.billingLabel(agent))
+                          reviewRequired: true, changedFiles: job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent))
         }
         job.status = result.status
         job.finished = Date()

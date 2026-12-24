@@ -274,6 +274,8 @@ mod tests {
             confinement: None,
             git_changes: vec![],
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         }
     }
 

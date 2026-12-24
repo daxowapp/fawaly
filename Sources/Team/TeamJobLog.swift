@@ -24,6 +24,10 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     var result: String?
     var reviewRequired = false
     var reviews: [TeamReview]?
+    /// Project files that changed while the worker ran. Nil when it is not known.
+    var changedFiles: [String]?
+    /// How many changed in all, because the list is cut.
+    var changedFileCount: Int?
 
     var latestReview: TeamReview? { reviews?.last }
 

@@ -314,6 +314,7 @@ private struct LedgerEntryRow: View {
                 if let result = entry.resultText, !result.isEmpty {
                     resultSection(result)
                 }
+                if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
                 if entry.isTeamJob {
                     reviewSection
                 }
@@ -356,6 +357,19 @@ private struct LedgerEntryRow: View {
         DisclosureGroup(entry.isTeamJob ? model.text("تقرير العامل", "Worker report") : model.text("النتيجة", "Result")) {
             Text((try? AttributedString(markdown: result, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(result))
                 .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+        }
+    }
+
+    /// A worker can say it finished without changing anything.
+    @ViewBuilder private func changesSection(_ files: [String], total: Int) -> some View {
+        if total == 0 {
+            Label(model.text("العامل ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.orange)
+        } else {
+            DisclosureGroup(model.text("الملفات المتغيرة: \(total)", "Changed files: \(total)")) {
+                Text(files.joined(separator: "\n") + (total > files.count ? "\n… +\(total - files.count)" : ""))
+                    .font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+            }
         }
     }
 

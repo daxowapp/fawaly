@@ -1,3 +1,4 @@
+use crate::changes::Inventory;
 use crate::confine::{self, Confinement};
 use crate::engine::Engine;
 use crate::log::{ApiUsage, ConsultLog, TeamJobLog};
@@ -55,7 +56,9 @@ pub struct DelegateResult {
     pub model: String,
     pub final_message: String,
     pub review_required: bool,
+    /// What changed on disk while the worker ran. None when it is not known.
     pub changed_files: Option<Vec<String>>,
+    pub changed_file_count: Option<usize>,
     pub schema: &'static str,
     pub job_id: Uuid,
     pub billing: &'static str,
@@ -367,12 +370,15 @@ impl Bridge {
             confinement: None,
             git_changes: Vec::new(),
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         };
         log.save(&job)?;
         started(job.id);
         let model = self.selected_model(&state, agent)?;
         let model_label = model.clone().unwrap_or_else(|| "default".to_string());
         let stop = self.engine.stop_file(job.id);
+        let before = workspace.as_deref().and_then(Inventory::read);
         let outcome = (self.worker)(agent, request.brief, workspace.as_deref(), timeout, Some(stop.clone()), model);
         let _ = std::fs::remove_file(&stop);
         let has_workspace = workspace.is_some();
@@ -392,6 +398,10 @@ impl Bridge {
         job.git_changes = outcome.git_changes;
         job.git_scan_incomplete = outcome.git_scan_incomplete;
         job.review_required = has_workspace;
+        let after = before.as_ref().and(workspace.as_deref()).and_then(Inventory::read);
+        let changes = after.zip(before).map(|(after, before)| after.changes_since(&before));
+        job.changed_file_count = changes.as_ref().map(|changes| changes.total);
+        job.changed_files = changes.map(|changes| changes.files);
         let result = match outcome.answer {
             Ok(answer) => {
                 job.status = if has_workspace { "needs_handoff" } else { "completed" }.to_string();
@@ -403,7 +413,8 @@ impl Bridge {
                     model: model_label,
                     final_message: answer,
                     review_required: has_workspace,
-                    changed_files: (!has_workspace).then(Vec::new),
+                    changed_files: if has_workspace { job.changed_files } else { Some(Vec::new()) },
+                    changed_file_count: job.changed_file_count,
                     schema: "delegate-relay.result.v1",
                     job_id: job.id,
                     billing: self.engine.billing(agent),
@@ -432,7 +443,8 @@ impl Bridge {
             model,
             final_message: message,
             review_required: job.review_required,
-            changed_files: None,
+            changed_files: job.changed_files.clone(),
+            changed_file_count: job.changed_file_count,
             schema: "delegate-relay.result.v1",
             job_id: job.id,
             billing: self.engine.billing(agent),
@@ -637,6 +649,26 @@ mod tests {
     }
 
     #[test]
+    fn a_result_shows_what_the_worker_really_changed() {
+        let harness = Harness::new(team());
+        let idle = harness.bridge(Agent::Claude, &[]);
+        idle.consult("Is the plan sound?", "", ConsultReason::Plan, None, None).unwrap();
+        let result = idle.delegate(harness.delegate("x")).unwrap();
+        assert_eq!(result.changed_files, Some(vec![]), "it says finished but changed nothing");
+        let worker: WorkerFn = Arc::new(|_, _, workspace, _, _, _| {
+            if let Some(project) = workspace {
+                std::fs::write(project.join("made.txt"), "x").unwrap();
+            }
+            Ok(WorkerOutcome { answer: Err(Error::invalid("cut off")), confinement: Confinement::AppEnforced, git_changes: vec![], git_scan_incomplete: false })
+        });
+        let busy = Bridge::with_doubles(harness.engine.clone(), Some(Agent::Claude), worker, Arc::new(|_| true));
+        busy.consult("Is the plan sound?", "", ConsultReason::Plan, None, None).unwrap_err();
+        let result = busy.delegate(harness.delegate("x")).unwrap();
+        assert_eq!(result.changed_files, Some(vec!["made.txt".to_string()]), "a failed worker's edits are listed too");
+        assert_eq!(harness.last_job().changed_file_count, Some(1));
+    }
+
+    #[test]
     fn every_failed_ending_keeps_the_git_report_and_the_limit() {
         let harness = Harness::new(team());
         let endings: [fn() -> Error; 3] = [|| Error::invalid("The worker exceeded its time limit."), || Error::Stopped, || Error::Cancelled];
@@ -802,6 +834,8 @@ mod tests {
             confinement: None,
             git_changes: Vec::new(),
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         };
         TeamJobLog::new(&harness.engine.root).save(&job).unwrap();
         job.id

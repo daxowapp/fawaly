@@ -682,6 +682,15 @@ function confinementLabel(value) {
   );
 }
 
+/** What changed on disk, because a worker can say it finished without changing anything. */
+function changedFiles(job) {
+  const total = job.changedFileCount;
+  if (total == null) return null;
+  if (!total) return h("div", { class: "notice" }, t("المساعد ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."));
+  const hidden = total - job.changedFiles.length;
+  return h("div", { class: "stack" }, h("strong", {}, `${t("الملفات اللي اتغيّرت", "Changed files")}: ${total}`), h("div", { class: "pre ltr", dir: "ltr" }, job.changedFiles.join("\n") + (hidden > 0 ? `\n… +${hidden}` : "")));
+}
+
 function jobCard(job) {
   const review = job.reviews?.[job.reviews.length - 1];
   return disclosure(
@@ -691,6 +700,7 @@ function jobCard(job) {
     h("summary", {}, job.title),
     h("div", { class: "row" }, h("span", { class: "muted small" }, label(job.worker)), h("span", { class: `badge ${job.status === "reviewed" ? "good" : ""}` }, statusLabel(job.status)), job.confinement && h("span", { class: "badge" }, confinementLabel(job.confinement))),
     job.status === "running" && h("button", { class: "btn danger", style: "align-self:flex-start", "data-testid": `stop-${job.id}`, onclick: () => run("stop", async () => { await invoke("stop_job", { id: job.id }); toast(t("طلبنا منه يقف. راجع أي تعديل ناقص.", "Asked it to stop. Check for partial edits.")); await loadActivity(); }) }, t("وقّف المهمة", "Stop this task")),
+    changedFiles(job),
     job.gitChanges?.length > 0 && h("div", { class: "notice" }, t("اتغيّرت ملفات جوّه .git أثناء المهمة. راجعها.", "Files inside .git changed during this job. Please review them."), h("div", { class: "pre ltr", dir: "ltr" }, job.gitChanges.join("\n"))),
     job.gitScanIncomplete && h("div", { class: "notice" }, t("المشروع كبير قوي ومقدرناش نفحص كل ملفات .git. راجع .git/config و.git/hooks بنفسك.", "This project is too large to check every .git file. Please inspect .git/config and .git/hooks yourself.")),
     job.result && h("div", { class: "pre" }, job.result),

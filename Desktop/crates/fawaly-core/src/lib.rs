@@ -3,6 +3,7 @@
 
 pub mod api_worker;
 pub mod bridge;
+pub mod changes;
 pub mod claude_hook;
 pub mod client_link;
 pub mod confine;

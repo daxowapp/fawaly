@@ -166,6 +166,13 @@
 			"path" = "Sources/Engine/WorkerProcess.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"78B36D25BC28922261207EC2" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "WorkspaceInventory.swift";
+			"path" = "Sources/Engine/WorkspaceInventory.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"315EC6831F2906AC9E27E7EA" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -848,6 +855,7 @@
 				"3BEA3962FD0E48F6EBEDF7FE",
 				"74742C5B07B50B66A304C653",
 				"4C7742B94FFA38FA7B0ACC0D",
+				"78B36D25BC28922261207EC2",
 				"315EC6831F2906AC9E27E7EA",
 				"1EE02A772CBAD4C580336EF1",
 				"D67E86D3A7C79FDAEDA6A023",
@@ -1246,6 +1254,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4C7742B94FFA38FA7B0ACC0D";
 		};
+		"9D2B0DC346BE88289DC66931" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "78B36D25BC28922261207EC2";
+		};
 		"06BB57BA13D6DADB5D270B4C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "315EC6831F2906AC9E27E7EA";
@@ -1449,6 +1461,7 @@
 				"1E7F53C741FE1E87B4407441",
 				"3A4A78F079744776C74FC2B5",
 				"F13C73B4AFF686E549A734F0",
+				"9D2B0DC346BE88289DC66931",
 				"06BB57BA13D6DADB5D270B4C",
 				"809299E8C4A154A3E85D1DAA",
 				"278F0D390B9608049D0E231B",

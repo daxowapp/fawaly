@@ -152,3 +152,28 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(jobs.first { $0.id == lost.id }?.status == "interrupted" && jobs.first { $0.id == lost.id }?.reviewRequired == true)
     #expect(jobs.first { $0.id == fresh.id }?.status == "running")
 }
+
+@Test func aResultShowsWhatTheWorkerReallyChanged() async throws {
+    let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let project = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-changes-test-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: project) }
+    try Paths.ensurePrivateDirectory(project.appendingPathComponent(".git"))
+    for name in ["same.txt", "edited.txt", "removed.txt", ".git/config"] { try Data("a".utf8).write(to: project.appendingPathComponent(name)) }
+    try JSONEncoder().encode([project.path]).write(to: root.appendingPathComponent("engine-workspaces.json"))
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi])
+    try WorkshopStore(root: root).save(state)
+    func delegate(_ worker: @escaping @Sendable () throws -> String) async throws -> EngineBridge.Result {
+        try await EngineBridge(configuration: .init(root: root), client: .claude, worker: { _, _, _, _ in try worker() }, ready: { _ in true })
+            .delegate(brief: "x", cwd: project.path, provider: nil, timeout: nil)
+    }
+    #expect(try await delegate { "All done, I edited everything." }.changedFiles == [], "a report without a change is caught")
+    let result = try await delegate {
+        try Data("longer".utf8).write(to: project.appendingPathComponent("edited.txt"))
+        try Data("longer".utf8).write(to: project.appendingPathComponent(".git/config"))
+        try FileManager.default.removeItem(at: project.appendingPathComponent("removed.txt"))
+        throw FawalyError.invalid("cut off")
+    }
+    #expect(result.changedFiles == ["edited.txt", "removed.txt"] && result.changedFileCount == 2, "a failed worker's edits are listed too")
+    #expect(try TeamJobLog(root: root).recent().first { $0.id == result.jobId }?.changedFiles == result.changedFiles)
+    #expect(WorkspaceInventory(project, limit: 1) == nil, "a huge project is unknown, not unchanged")
+}

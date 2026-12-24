@@ -283,6 +283,12 @@ pub struct TeamJob {
     /// The project was too large to check every .git file.
     #[serde(default)]
     pub git_scan_incomplete: bool,
+    /// Project files that changed while the worker ran. None when it is not known.
+    #[serde(default)]
+    pub changed_files: Option<Vec<String>>,
+    /// How many changed in all, because the list is cut.
+    #[serde(default)]
+    pub changed_file_count: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

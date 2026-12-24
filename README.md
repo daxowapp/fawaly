@@ -30,6 +30,13 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
+## What’s new in 0.8.0
+
+- **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
+- **You can see it.** Claude Code says who is ready when a session starts, and who did the work when it stops. Home shows whether Claude Code is connected and what was delegated. Each task lists the files that really changed.
+- **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
+- **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
+
 ## What’s new in 0.7.1
 
 - **Your team comes first.** The primary agent is told to use the team before changing files. When your advisor policy is **Important**, the engine refuses the first project delegation of a session until the advisor has been consulted. A failed or busy advisor does not block the work.
@@ -59,7 +66,7 @@ flowchart LR
 | Advisor | Native accounts plus configured API/local assistants |
 | Worker | Native accounts plus configured API/local assistants |
 
-An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy.
+An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The Claude Code hooks cover its file editing tools, not files it changes through a shell command.
 
 ## Get started
 
@@ -96,7 +103,7 @@ Daily news is a reading list, not an instruction to install everything that move
 
 Services include official account/key or local setup links. OpenRouter supports browser PKCE sign-in or a manual key, plus a searchable live catalog of text/tool-capable models. OAuth-derived keys can be saved without a paid generation probe; Save & test is a separate explicit action. Requests use the user's OpenRouter credits, a selected model, and `provider.allow_fallbacks=false`; unrelated website subscriptions are not imported. See [OpenRouter OAuth](https://openrouter.ai/docs/guides/overview/auth/oauth) and [model catalog](https://openrouter.ai/docs/api/api-reference/models/get-models).
 
-Subscription keys are provider-specific: MiniMax's M Plan/Coding Plan key is separate from its pay-as-you-go key ([official guide](https://platform.minimax.io/docs/m-plan/quickstart)). Z.ai's GLM Coding Plan provides a key under Personal Coding Plan → Plan Overview, but [restricts subscription use to supported tools](https://docs.z.ai/devpack/tool/others), including Claude Code and ZCode. Fawaly is not currently listed. Its direct Z.AI preset uses the standard, separately billed OpenAI-compatible API endpoint; it does not claim GLM subscription support or modify the user's Claude Code provider settings. Existing saved endpoints are preserved.
+Subscription keys are provider-specific: MiniMax's M Plan/Coding Plan key is separate from its pay-as-you-go key ([official guide](https://platform.minimax.io/docs/m-plan/quickstart)). Z.ai's GLM Coding Plan provides a key under Personal Coding Plan → Plan Overview, but [restricts subscription use to supported tools](https://docs.z.ai/devpack/tool/others), including Claude Code and ZCode. Fawaly itself is not listed, so it runs a plan key only through the official Claude Code CLI, in a separate configuration that never touches your own Claude Code provider settings. The pay-per-use preset still uses the standard, separately billed API endpoint. The plan route has fixture coverage and has not yet been verified with a live plan. Existing saved endpoints are preserved.
 - Signed-update infrastructure and a universal Developer ID/notarization packaging script. Ad-hoc previews cannot self-update; see [distribution](Docs/Distribution.md).
 
 Official subscription balances and dollar spending caps are unavailable. There is no automatic paid retry/fallback. Compatible APIs can list their models; Anthropic-compatible services keep the explicitly configured ID. New API adapters have fixture coverage; live cloud-provider verification requires the user’s keys and is not claimed. Complete old app/widget parity is not claimed. Account availability and local job counts are not quota measurements.
@@ -146,6 +153,13 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### إيه الجديد في 0.8.0؟
+
+- **Claude Code بيوزّع الشغل بجد.** التطبيق بيضيف hooks في `~/.claude/settings.json`. كل طلب بيوصل ومعاه أمر التوزيع، وأي تعديل مباشر في مشروع موافق عليه بيقف لحد ما Claude يوزّع أو إنت تسمح. التعديلات الصغيرة بتعدّي. تقدر تقفلها من **قواعد التفويض**. Codex مفيهوش الـhooks دي، فبياخد تعليمات بس.
+- **وبتشوف ده بعينك.** Claude Code بيقولك مين جاهز أول الجلسة، ومين اللي عمل الشغل في الآخر. والرئيسية بتقول متوصل ولا لأ واتوزّع إيه. وكل مهمة فيها الملفات اللي اتغيّرت فعلًا.
+- **بيصلّح نفسه.** لما يفتح بيسطّب أي أداة رسمية ناقصة أو تالفة، ويرجّع ملف التشغيل والـhooks. وزرار **صلّح كل حاجة** بيرجّع ربط الوكيل الأساسي كمان. تسجيل الدخول والمفاتيح عليك إنت.
+- **اشتراك GLM وMiniMax.** مفتاح الاشتراك بيشتغل من خلال Claude Code، وده من الأدوات اللي الاشتراكات دي بتدعمها، بدل الـAPI المدفوع بالاستخدام.
 
 ### إيه الجديد في 0.7.1؟
 

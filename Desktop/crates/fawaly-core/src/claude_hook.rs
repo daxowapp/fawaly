@@ -487,6 +487,8 @@ mod tests {
             confinement: None,
             git_changes: Vec::new(),
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         };
         TeamJobLog::new(&fixture.bridge.engine.root).save(&job).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
