@@ -227,7 +227,7 @@ final class AppModel: ObservableObject {
     /// The problem, and what it stops when it is the design advisor's.
     func describe(_ issue: TeamIssue) -> String {
         let said = issue.text(arabic: arabic)
-        let stops: Set<TeamIssue.Problem> = [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .limitReached, .failing]
+        let stops: Set<TeamIssue.Problem> = [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .limitReached, .planLimit, .failing]
         guard let agent = issue.agent, agent == state.team?.designer, stops.contains(issue.problem) else { return said }
         return said + text(" ده مستشار التصميم بتاعك، فشغل الواجهة (UI/UX) مستنيه.", " It is your design advisor, so interface work (UI/UX) waits for it.")
     }
@@ -252,7 +252,7 @@ final class AppModel: ObservableObject {
         Task { [engine] in
             var answered: Date?
             do {
-                _ = try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90)
+                _ = try await engine.notingPlanLimit(agent) { try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90) }
                 answered = Date()
                 assistantTests[agent] = nil
             } catch {
@@ -261,7 +261,7 @@ final class AppModel: ObservableObject {
                 if engine.isWorking(agent) { return }
             }
             noteAnswer(agent, answered)
-            if answered == nil || health?.contains(TeamIssue(problem: .failing, agent: agent)) == true { refreshEngine(); await checkTeamHealth() }
+            if answered == nil || health?.contains(where: { $0.agent == agent && [.failing, .planLimit].contains($0.problem) }) == true { refreshEngine(); await checkTeamHealth() }
         }
     }
 

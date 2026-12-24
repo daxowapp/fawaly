@@ -151,6 +151,7 @@ struct ClaudeHookResponder {
         let ready = team.supporters.filter(bridge.isReady), waiting = team.supporters.filter { !ready.contains($0) }
         let workers = (try? bridge.projectWorkers()) ?? []
         let limited = team.workers.filter { (try? bridge.standing($0, state)) == .limitReached }
+        let spent = team.workers.filter { (try? bridge.standing($0, state)) == .planLimit }
         let paid = team.workers.filter { (try? bridge.standing($0, state)) == .payPerUse }
         var text = "The user set up a Fawaly team in Sudo Interns and wants you to use it. You are its primary agent, and it is reached through the fawaly_team MCP tools."
         if workers.isEmpty { text += " No worker is connected right now, so do the work yourself." }
@@ -177,6 +178,7 @@ struct ClaudeHookResponder {
             } else { notice += state.arabic ? " وشغل التصميم (UI/UX) هيروح لـ\(designer.label)." : " UI/UX work goes to \(designer.label)." }
         }
         if !limited.isEmpty { notice += state.arabic ? " وصل حد الطلبات اليومي: \(names(limited))." : " Reached its daily request limit: \(names(limited))." }
+        if !spent.isEmpty { notice += state.arabic ? " حد الاشتراك خلص دلوقتي: \(names(spent))." : " Its plan has no use left for now: \(names(spent))." }
         if !paid.isEmpty { notice += state.arabic ? " مش بياخد شغل لأنه بالدفع حسب الاستخدام: \(names(paid))." : " Gets no work because it bills per use: \(names(paid))." }
         if !workers.isEmpty {
             if !waiting.isEmpty { notice += state.arabic ? " مش متوصل: \(names(waiting))." : " Not connected: \(names(waiting))." }

@@ -24,13 +24,14 @@ struct EngineBridge: Sendable {
 
     func isReady(_ agent: EngineAgent) -> Bool { ready(agent) }
 
-    enum Standing { case ready, notConnected, limitReached, payPerUse }
+    enum Standing { case ready, notConnected, limitReached, planLimit, payPerUse }
 
     /// Whether an assigned worker may take a task, busy or not, and what stops it.
     func standing(_ agent: EngineAgent, _ state: WorkshopState) throws -> Standing {
         guard ready(agent) else { return .notConnected }
         if configuration.waitsForPaidApproval(agent, state) { return .payPerUse }
-        return try hasCapacity(agent) ? .ready : .limitReached
+        guard try hasCapacity(agent) else { return .limitReached }
+        return configuration.planLimit(agent) == nil ? .ready : .planLimit
     }
 
     func projectWorkers() throws -> [EngineAgent] {
@@ -50,6 +51,7 @@ struct EngineBridge: Sendable {
         let name = designer.agent.label
         switch (designer.standing, configuration.problem(designer.agent)) {
         case (.limitReached, _): return arabic ? "\(name) وصل حد الطلبات اليومي" : "\(name) reached its daily request limit"
+        case (.planLimit, _): return arabic ? "حد اشتراك \(name) خلص دلوقتي" : "\(name)'s plan has no use left for now"
         case (.payPerUse, _): return arabic ? "\(name) بيتحاسب بالاستخدام وإنت مختار الاشتراكات بس" : "\(name) bills per use, and you chose subscriptions only"
         case (_, .keyNeeded), (_, .keyUnreadable): return arabic ? "مفتاح \(name) ناقص أو مش مقروء" : "\(name)'s key is missing or cannot be read"
         case (_, .assistantPaused): return arabic ? "\(name) متوقف" : "\(name) is paused"
@@ -96,7 +98,7 @@ struct EngineBridge: Sendable {
         let providers = try Dictionary(uniqueKeysWithValues: EngineAgent.allCases.map { agent in
             let configured = agent.isNative ? nil : try APIAssistantStore(root: configuration.root).load(agent)
             let available = ready(agent)
-            let status = available && configuration.waitsForPaidApproval(agent, state) ? "paid_use_not_allowed" : available ? (try hasCapacity(agent) ? (configuration.isWorking(agent) ? "busy" : "available") : "local_limit_reached") : configured?.enabled == false ? "paused" : "authentication_required"
+            let status = available && configuration.waitsForPaidApproval(agent, state) ? "paid_use_not_allowed" : available ? (try hasCapacity(agent) ? (configuration.isWorking(agent) ? "busy" : configuration.planLimit(agent) == nil ? "available" : "plan_limit_reached") : "local_limit_reached") : configured?.enabled == false ? "paused" : "authentication_required"
             return (agent.providerID, Status.Availability(provider: agent.providerID, status: status, workerModel: state.workerModels?[agent.rawValue] ?? configured?.model, billing: configuration.billingLabel(agent)))
         })
         var advisor = state.advisors
@@ -150,7 +152,7 @@ struct EngineBridge: Sendable {
         do {
             let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
                 try await WorkerContext.$stopFile.withValue(stopFile) {
-                    try await worker(agent, design ? DesignWork.brief + brief : brief, workspace, effectiveTimeout)
+                    try await configuration.notingPlanLimit(agent) { try await worker(agent, design ? DesignWork.brief + brief : brief, workspace, effectiveTimeout) }
                 }
             }
             noteChanges()
@@ -182,9 +184,15 @@ struct EngineBridge: Sendable {
             job.result = error.localizedDescription
             job.reviewRequired = workspace != nil
             try log.save(job)
-            guard workspace != nil else { throw error }
+            let spent = PlanLimit.names(error.localizedDescription) && configuration.planLimit(agent) != nil
+            // Nothing was done yet, so a worker with room on its plan can take the whole task.
+            if spent, !design, provider == nil, workspace == nil || job.changedFiles?.isEmpty == true {
+                return try await delegate(brief: brief, cwd: cwd, provider: nil, timeout: timeout, kind: kind, title: title)
+            }
+            let limited = spent ? " " + Self.planLimitAdvice(agent, design: design) : ""
+            guard workspace != nil else { throw limited.isEmpty ? error : FawalyError.invalid(error.localizedDescription + limited) }
             return Result(status: "needs_handoff", provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
-                          finalMessage: error.localizedDescription + " Review the workspace for partial edits.",
+                          finalMessage: error.localizedDescription + " Review the workspace for partial edits." + limited,
                           reviewRequired: true, changedFiles: job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent), nextStep: nextStep())
         }
         job.status = result.status
@@ -224,7 +232,7 @@ struct EngineBridge: Sendable {
         let configuredModel = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         let selectedModel = previous?.modelPinned == true ? previous?.requestedModel : configuredModel
         let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
-            try await worker(agent, prompt, nil, settings.timeoutMinutes * 60)
+            try await configuration.notingPlanLimit(agent) { try await worker(agent, prompt, nil, settings.timeoutMinutes * 60) }
         }
         let finished = Date()
         var record = previous ?? ConsultRecord(caller: client.caller, reason: reason, provider: agent.providerID,
@@ -309,10 +317,15 @@ struct EngineBridge: Sendable {
             if !consultation, let pinned, let designer = team.designer, EngineAgent(provider: pinned) == designer, !allowed.contains(designer) { allowed.append(designer) }
             let candidate: EngineAgent?
             if let pinned { candidate = EngineAgent(provider: pinned) }
-            else { candidate = try allowed.first(where: { try ready($0) && !unpaid($0) && !configuration.isWorking($0) && hasCapacity($0) }) }
+            else {
+                candidate = try allowed.first { try ready($0) && !unpaid($0) && !configuration.isWorking($0) && hasCapacity($0) && (consultation || configuration.planLimit($0) == nil) }
+            }
             if pinned == nil, candidate == nil, allowed.contains(where: ready) {
                 if !allowed.contains(where: { ready($0) && !unpaid($0) }), let paid = allowed.first(where: ready) { throw Self.paidUse(paid) }
                 if try allowed.contains(where: { try ready($0) && !unpaid($0) && !hasCapacity($0) }) { throw FawalyError.invalid("Assigned workers reached their local daily request cap. Adjust it in Fawaly or wait for the next UTC day.") }
+                if let limited = allowed.first(where: { ready($0) && !unpaid($0) && configuration.planLimit($0) != nil }), !allowed.contains(where: { ready($0) && configuration.isWorking($0) }) {
+                    throw FawalyError.invalid("Every assigned worker that could take this has used up its plan for now. " + Self.planLimitAdvice(limited, design: false))
+                }
                 throw FawalyError.invalid(consultation ? "Your advisor is busy. Retry when its current task finishes." : "Your assigned workers are busy. Retry after a current task finishes.")
             }
             if pinned == nil, candidate == nil, !allowed.isEmpty { throw unavailable(allowed) }
@@ -355,6 +368,13 @@ struct EngineBridge: Sendable {
             return agent.label + reason
         }
         return .invalid(reasons.joined(separator: " ") + " No request was sent. Tell the user to open Sudo Interns and choose Check the system, which has a button to fix this.")
+    }
+
+    /// The sign-in is fine, so the primary must not send the user to repair it.
+    private static func planLimitAdvice(_ agent: EngineAgent, design: Bool) -> String {
+        "\(agent.label)'s subscription has no use left for now. Its sign-in is fine, and nothing extra was bought. "
+            + (design ? "Tell the user that the design part is waiting for it."
+                : "Delegate again without a provider to use another worker, or tell the user if there is none.")
     }
 
     private static func paidUse(_ agent: EngineAgent) -> FawalyError {

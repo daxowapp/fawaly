@@ -29,6 +29,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         /// Claude Code is connected but may skip the team.
         case delegationNotEnforced
         case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
+        /// A subscription with no use left until it renews.
+        case planLimit
         /// Every worker bills per use, and the user has not said whether that is fine.
         case paidTeam
         /// A task runs past the time its worker was given.
@@ -47,7 +49,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
     /// Worth telling, but the team works without it.
-    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .paidTeam, .taskStuck, .failing, .updateAvailable].contains(problem) }
+    var advisory: Bool { [.oldCopies, .assistantPaused, .paidUse, .planAvailable, .limitReached, .planLimit, .paidTeam, .taskStuck, .failing, .updateAvailable].contains(problem) }
     /// Decides which copy of the app runs, so it comes before any setup.
     var aboutThisCopy: Bool { [.misplaced, .olderInstalled, .secondCopy].contains(problem) }
     var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
@@ -68,7 +70,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .paidUse: hasPlan ? .editAssistant : .rules
         case .paidTeam: .rules
         case .taskStuck: .stopTask
-        case .failing: .test
+        case .failing, .planLimit: .test
         case .updateAvailable: .update
         case .noProject: .chooseProject
         case .connectedElsewhere, .settingsUnreadable: nil
@@ -104,6 +106,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
             : text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل إلا لو سمحت بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work unless you allow paid workers in Delegation rules.")
         case .planAvailable: return text("\(name) بيتحاسب عليك بالاستخدام. لو عندك اشتراك فيه، حوّله عليه عشان ما تدفعش مرتين.", "\(name) bills you per use. If you have its subscription, switch to it so you do not pay twice.")
         case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
+        case .planLimit: return text("حد اشتراك \(name) خلص دلوقتي. دخوله سليم، والشغل هيروح لباقي الفواعلي لحد ما يتجدّد. بنجرّبه تاني بعد نص ساعة، وتقدر تجرّبه دلوقتي.", "\(name)'s subscription has no use left for now. Its sign-in is fine, and work goes to your other workers until it renews. It gets another try after half an hour, or you can test it now.")
         case .paidTeam: return text("كل الفواعلي في فريقك بيتحاسبوا بالاستخدام، فكل مهمة بتتخصم من رصيدك. وافق على ده أو اقفله من قواعد التفويض.", "Every worker on your team bills per use, so each task is charged to your balance. Allow this or turn it off in Delegation rules.")
         case .taskStuck: return text("مهمة عند \(name) عدّت وقتها ولسه شغّالة. وقّفها وراجع اللي اتعمل.", "A task given to \(name) has run past its time. Stop it and review what it did.")
         case .failing: return text("آخر \(TeamJobLog.failuresInARow) مهام عند \(name) فشلوا ورا بعض. السبب في المهام والمراجعات. جرّب الاتصال عشان تتأكد إنه بيرد.", "The last \(TeamJobLog.failuresInARow) tasks given to \(name) failed. The reason is under Tasks & reviews. Test the connection to see whether it answers.")
@@ -190,6 +193,7 @@ struct TeamHealth: Sendable {
             switch try bridge.standing(agent, state) {
             case .payPerUse: notes.append(TeamIssue(problem: .paidUse, agent: agent))
             case .limitReached: notes.append(TeamIssue(problem: .limitReached, agent: agent))
+            case .planLimit: notes.append(TeamIssue(problem: .planLimit, agent: agent))
             case .ready: ready = ready || team.workers.contains(agent)
             case .notConnected: break
             }
@@ -201,7 +205,7 @@ struct TeamHealth: Sendable {
         if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
         let jobs = try TeamJobLog(root: root).recent(limit: nil), stuck = Set(jobs.filter { $0.isStuck() }.map(\.worker))
         issues += team.supporters.filter { agent in
-            !issues.contains { $0.agent == agent } && TeamJobLog.keepsFailing(agent, jobs, answered: state.testedAssistants?[agent.rawValue])
+            !issues.contains { $0.agent == agent } && configuration.lastPlanLimit(agent) == nil && TeamJobLog.keepsFailing(agent, jobs, answered: state.testedAssistants?[agent.rawValue])
         }.map { TeamIssue(problem: .failing, agent: $0) }
         issues += EngineAgent.allCases.filter(stuck.contains).map { TeamIssue(problem: .taskStuck, agent: $0) }
         return issues

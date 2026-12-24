@@ -26,6 +26,9 @@ enum WorkshopCopy {
         guard arabic else { return message }
         if let known = errors[message] ?? refused(message) { return ordered(known) }
         if message.hasSuffix(partialEdits.en), let known = errors[String(message.dropLast(partialEdits.en.count))] { return ordered(known) + partialEdits.ar }
+        if PlanLimit.names(message), message.hasPrefix(WorkerProcess.stoppedPrefix) {
+            return ordered("حد الاشتراك خلص عند العامل ده لحد ما يتجدّد. دخوله سليم. ده اللي قاله: ") + message.dropFirst(WorkerProcess.stoppedPrefix.count).replacingOccurrences(of: partialEdits.en, with: "")
+        }
         for (english, translated) in stopped where message.hasPrefix(english) {
             return ordered(translated) + message.dropFirst(english.count).replacingOccurrences(of: partialEdits.en, with: partialEdits.ar)
         }
