@@ -2,9 +2,19 @@ import Foundation
 
 /// One thing that keeps the team from working.
 struct TeamIssue: Equatable, Hashable, Sendable {
-    enum Problem: Sendable {
+    enum Problem: String, CaseIterable, Sendable {
+        /// This copy runs from a download or a disk image. `olderInstalled` when it can
+        /// replace an older installed copy.
+        case misplaced, olderInstalled
         /// Another, installed copy of the app runs this team.
         case secondCopy
+        /// Copies this app left behind or replaced are still on the Mac.
+        case oldCopies
+        case noTeam
+        /// The user has no Claude Code or Codex of their own to give work to.
+        case primaryMissing
+        /// The primary's own command, which the user starts, has no sign-in.
+        case primarySignedOut
         /// An official CLI the team needs is not on this Mac, or is damaged.
         case toolMissing
         case launcherMissing, notConnected
@@ -14,7 +24,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case settingsUnreadable
         /// Claude Code is connected but may skip the team.
         case delegationNotEnforced
-        case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, limitReached
+        case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
     }
     let problem: Problem
     var agent: EngineAgent?
@@ -25,11 +35,43 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     /// connection the user already made working. Never shows a prompt.
     var unattended: Bool { [.toolMissing, .launcherMissing, .delegationNotEnforced].contains(problem) }
 
+    /// Worth telling, but the team works without it.
+    var advisory: Bool { [.oldCopies, .primarySignedOut, .assistantPaused, .paidUse, .planAvailable, .limitReached].contains(problem) }
+    /// Decides which copy of the app runs, so it comes before any setup.
+    var aboutThisCopy: Bool { [.misplaced, .olderInstalled, .secondCopy].contains(problem) }
+    var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
+
+    /// What the user can do about it right where they read it.
+    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules }
+    var action: Action? {
+        switch problem {
+        case .toolMissing, .launcherMissing, .notConnected, .delegationNotEnforced, .keyUnreadable: .repair
+        case .misplaced, .olderInstalled: .install
+        case .secondCopy: .openInstalled
+        case .oldCopies: .removeCopies
+        case .noTeam: .buildTeam
+        case .primaryMissing: .getPrimary
+        case .primarySignedOut: .signInPrimary
+        case .signInNeeded: .signIn
+        case .keyNeeded, .assistantPaused, .planAvailable, .limitReached: .editAssistant
+        case .paidUse: hasPlan ? .editAssistant : .rules
+        case .noProject: .chooseProject
+        case .connectedElsewhere, .settingsUnreadable: nil
+        }
+    }
+    private var hasPlan: Bool { agent.flatMap(APIAssistant.plan) != nil }
+
     func text(arabic: Bool) -> String {
         let name = agent?.label ?? ""
         func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
         switch problem {
         case .secondCopy: return text("دي نسخة تانية من التطبيق، والفريق متوصل بالمتسطّبة. اقفل دي وافتح المتسطّبة.", "This is a second copy of the app, and your team runs on the installed one. Quit this copy and open that one.")
+        case .misplaced: return text("التطبيق شغّال من مكان مؤقت. هننقله لفولدر Applications ونفتحه من هناك.", "The app is running from a temporary place. It will move to Applications and open from there.")
+        case .olderInstalled: return text("عندك نسخة أقدم متسطّبة. هنحط دي مكانها، والقديمة هتروح الـTrash. إعداداتك ومفاتيحك هتفضل زي ما هي.", "An older version is installed. This one will take its place and the old one goes to the Trash. Your settings and keys stay.")
+        case .oldCopies: return text("فيه نسخ قديمة من التطبيق على الماك، وممكن تتفتح بالغلط. هننقلها للـTrash من غير ما نلمس إعداداتك.", "Old copies of the app are on this Mac and could be opened by mistake. They will move to the Trash. Your settings are not touched.")
+        case .noTeam: return text("لسه ما اخترتش فريقك.", "You have not chosen your team yet.")
+        case .primaryMissing: return text("ما لقيناش \(name) على الماك. ده البرنامج اللي هتكتب فيه شغلك. نزّله وسجّل دخولك، وارجع هنا.", "\(name) was not found on this Mac. It is where you write your requests. Install it, sign in, and come back.")
+        case .primarySignedOut: return text("أمر \(name) في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل وتقدر تتخطّى دي.", "The \(name) command in Terminal needs you to sign in. If you only use the desktop app, it has its own sign-in and you can skip this.")
         case .toolMissing: return text("\(name) مش متسطّب أو نسخته تالفة. هنسطّبه.", "\(name) is missing or damaged. The app will install it.")
         case .launcherMissing: return text("ملف تشغيل الفريق ناقص. هنرجّعه.", "The team's launcher is missing. The app will restore it.")
         case .notConnected: return text("الفريق مش متوصل بـ\(name).", "The team is not connected to \(name).")
@@ -40,7 +82,10 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .keyNeeded: return text("\(name) محتاج مفتاحك.", "\(name) needs your key.")
         case .keyUnreadable: return text("مفتاح \(name) محفوظ بس الماك مش سامح نقراه. وافق على الطلب اللي هيظهر.", "\(name)'s key is saved, but this Mac will not let the app read it. Approve the request that appears.")
         case .assistantPaused: return text("\(name) متوقف.", "\(name) is paused.")
-        case .paidUse: return text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل. لو عندك اشتراك حوّله عليه، أو اسمح بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work. Switch it to your subscription, or allow paid workers in Delegation rules.")
+        case .paidUse: return hasPlan
+            ? text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل. لو عندك اشتراك حوّله عليه، أو اسمح بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work. Switch it to your subscription, or allow paid workers in Delegation rules.")
+            : text("\(name) بيتحاسب بالاستخدام، فمش بياخد شغل إلا لو سمحت بالدفع من قواعد التفويض.", "\(name) bills per use, so it gets no work unless you allow paid workers in Delegation rules.")
+        case .planAvailable: return text("\(name) بيتحاسب عليك بالاستخدام. لو عندك اشتراك فيه، حوّله عليه عشان ما تدفعش مرتين.", "\(name) bills you per use. If you have its subscription, switch to it so you do not pay twice.")
         case .limitReached: return text("\(name) وصل حد الطلبات اليومي اللي إنت حاطه. زوّده أو استنى لبكرة.", "\(name) reached the daily request limit you set. Raise it or wait until tomorrow.")
         case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
         }
@@ -58,6 +103,7 @@ struct TeamHealth: Sendable {
     let link: ClientLink
     var works: @Sendable (EngineAgent) async -> Bool
     var install: @Sendable (EngineAgent) async throws -> Void
+    var placement: @Sendable () -> AppPlacement = { AppPlacement() }
     private var root: URL { link.root }
     private var configuration: EngineConfiguration { EngineConfiguration(root: root) }
     private var hook: ClaudeHook { ClaudeHook(root: root, home: link.home) }
@@ -86,10 +132,20 @@ struct TeamHealth: Sendable {
 
     func check() async throws -> [TeamIssue] {
         let state = try WorkshopStore(root: root).load()
-        guard let team = state.team else { return [] }
-        // Nothing here is for this copy to judge or repair.
-        if ClientLauncher(root: root).isSecondCopy(link.application) { return [TeamIssue(problem: .secondCopy)] }
-        var issues: [TeamIssue] = []
+        // While another copy should run instead, nothing here is for this one to judge or repair.
+        let placement = placement()
+        switch placement.state {
+        case .installed: if ClientLauncher(root: root).isSecondCopy(link.application) { return [TeamIssue(problem: .secondCopy)] }
+        case .movable(let older): return [TeamIssue(problem: older == nil ? .misplaced : .olderInstalled)]
+        case .superseded: return [TeamIssue(problem: .secondCopy)]
+        }
+        var issues = placement.leftovers.isEmpty ? [] : [TeamIssue(problem: .oldCopies)]
+        guard let team = state.team else { return issues + [TeamIssue(problem: .noTeam)] }
+        switch await link.access(team.primary) {
+        case .missing: issues.append(TeamIssue(problem: .primaryMissing, agent: team.primary))
+        case .signedOut: issues.append(TeamIssue(problem: .primarySignedOut, agent: team.primary))
+        case .ready: break
+        }
         for agent in toolsNeeded(team) {
             var usable = configuration.executable(agent) != nil
             if usable { usable = await works(agent) }
@@ -108,6 +164,11 @@ struct TeamHealth: Sendable {
             }
         }
         issues += team.supporters.compactMap { agent in assistantProblem(agent).map { TeamIssue(problem: $0, agent: agent) } }
+        // The advisor is not held back by its billing, and neither is a worker the user allowed.
+        issues += team.supporters.filter { agent in
+            APIAssistant.plan(agent) != nil && configuration.isReady(agent) && configuration.billingLabel(agent) == "provider_account"
+                && !configuration.waitsForPaidApproval(agent, state)
+        }.map { TeamIssue(problem: .planAvailable, agent: $0) }
         let bridge = EngineBridge(configuration: configuration, client: team.primary)
         for agent in team.workers {
             switch try bridge.standing(agent, state) {

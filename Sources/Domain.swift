@@ -133,6 +133,8 @@ struct WorkshopState: Codable, Equatable {
     var allowDirectEdits: Bool?
     /// The user lets workers billed per use take tasks while others run on a subscription.
     var allowPaidWorkers: Bool?
+    /// Advice from the setup check the user chose to leave for later.
+    var postponedAdvice: [String]?
 }
 
 struct WorkshopStore {

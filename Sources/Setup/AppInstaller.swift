@@ -1,0 +1,91 @@
+import AppKit
+import Security
+
+/// The parts of finding, installing and removing copies of the app that need macOS.
+enum AppInstaller {
+    static func placement() -> AppPlacement {
+        guard let running = AppCopy(bundle: Bundle.main.bundleURL) else { return AppPlacement() }
+        let found = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: AppCopy.identifier)
+        return AppPlacement(running: running, others: found.compactMap { AppCopy(bundle: $0) })
+    }
+
+    /// Installs the running copy in Applications. Settings, history and keys live
+    /// outside the app, so they stay.
+    @MainActor
+    static func installRunningCopy(replacing old: AppCopy?, root: URL) async throws -> URL {
+        let files = FileManager.default
+        var folder = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        if !files.isWritableFile(atPath: folder.path) {
+            folder = files.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let destination = old?.url ?? folder.appendingPathComponent("Sudo Interns.app")
+        // No task may be running in the copy that is replaced.
+        let lease = try WorkActivityLease(root: root)
+        defer { withExtendedLifetime(lease) {} }
+        if let old { try await quit(old) }
+        let source = Bundle.main.bundleURL
+        try await Task.detached(priority: .userInitiated) {
+            try AppPlacement.install(source, at: destination, check: accept, trash: trash)
+        }.value
+        return destination
+    }
+
+    /// Moves leftover copies to the Trash, where the user can still get them back.
+    @MainActor
+    static func remove(_ copies: [AppCopy]) async throws {
+        for copy in copies {
+            // It may have been replaced since it was found.
+            guard AppCopy(bundle: copy.url) == copy else { continue }
+            try await quit(copy)
+            _ = try trash(copy.url)
+        }
+    }
+
+    /// Opens another copy and closes this one.
+    @MainActor
+    static func open(_ application: URL) async throws {
+        let configuration = NSWorkspace.OpenConfiguration()
+        // Both have the same identifier, so macOS would only bring this one forward.
+        configuration.createsNewApplicationInstance = true
+        _ = try await NSWorkspace.shared.openApplication(at: application, configuration: configuration)
+        WorkshopLifecycle.allowQuitOnce = true
+        NSApp.terminate(nil)
+    }
+
+    @MainActor
+    private static func quit(_ copy: AppCopy) async throws {
+        func running() -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: AppCopy.identifier).filter {
+                $0.processIdentifier != getpid() && !$0.isTerminated && $0.bundleURL?.standardizedFileURL == copy.url
+            }
+        }
+        running().forEach { $0.terminate() }
+        for _ in 0..<20 where !running().isEmpty { try await Task.sleep(for: .milliseconds(250)) }
+        guard running().isEmpty else { throw FawalyError.invalid("The other copy of the app is still open. Quit it and try again.") }
+    }
+
+    private static func trash(_ url: URL) throws -> URL? {
+        var result: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+        return result as URL?
+    }
+
+    /// The copy must carry the same valid signature as the app the user already chose to
+    /// open. Only then is the download mark removed, because macOS otherwise keeps
+    /// running the installed app from a temporary place.
+    private static func accept(_ bundle: URL) throws {
+        var own: SecCode?, ownStatic: SecStaticCode?, requirement: SecRequirement?, copy: SecStaticCode?
+        guard SecCodeCopySelf([], &own) == errSecSuccess, let own,
+              SecCodeCopyStaticCode(own, [], &ownStatic) == errSecSuccess, let ownStatic,
+              SecCodeCopyDesignatedRequirement(ownStatic, [], &requirement) == errSecSuccess, let requirement,
+              SecStaticCodeCreateWithPath(bundle as CFURL, [], &copy) == errSecSuccess, let copy,
+              SecStaticCodeCheckValidity(copy, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), requirement) == errSecSuccess else {
+            throw FawalyError.invalid("The app could not be verified. Download it again.")
+        }
+        let mark = "com.apple.quarantine"
+        removexattr(bundle.path, mark, XATTR_NOFOLLOW)
+        let items = FileManager.default.enumerator(at: bundle, includingPropertiesForKeys: nil)
+        while let item = items?.nextObject() as? URL { removexattr(item.path, mark, XATTR_NOFOLLOW) }
+    }
+}

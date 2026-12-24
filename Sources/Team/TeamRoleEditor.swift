@@ -7,7 +7,7 @@ struct TeamRoleEditor: View {
     private var selectable: [EngineAgent] {
         let configured = (try? APIAssistantStore(root: model.dataDirectory).all().map(\.agent)) ?? []
         let assigned = model.state.team?.supporters ?? []
-        return EngineAgent.nativeAgents + EngineAgent.allCases.filter { !$0.isNative && (configured.contains($0) || assigned.contains($0)) }
+        return EngineAgent.nativeAgents + EngineAgent.allCases.filter { !$0.isNative && (configured.contains($0) || assigned.contains($0) || APIAssistant.plan($0) != nil) }
     }
 
     var body: some View {
@@ -43,6 +43,9 @@ struct TeamRoleEditor: View {
                         team.workers.removeAll { $0 == agent }
                         if selected { team.workers.append(agent) }
                     }))
+                    if team.workers.contains(agent), !agent.isNative, model.setup.phases[agent] != .connected {
+                        Text(model.text("هتكتب مفتاح اشتراكك في خطوة الحسابات.", "You enter your subscription key in the accounts step.")).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }

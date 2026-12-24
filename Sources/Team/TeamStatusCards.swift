@@ -28,15 +28,9 @@ struct TeamHealthCard: View {
 
     private func problems(_ issues: [TeamIssue]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(model.text("فيه حاجات ناقصة عشان الفريق يشتغل", "The team needs a few things before it can work"), systemImage: "exclamationmark.triangle.fill")
+            Label(issues.allSatisfy(\.advisory) ? model.text("الفريق شغّال، وفيه حاجات تستاهل تبص عليها", "The team works, and a few things are worth a look") : model.text("فيه حاجات ناقصة عشان الفريق يشتغل", "The team needs a few things before it can work"), systemImage: "exclamationmark.triangle.fill")
                 .font(.headline).foregroundStyle(Workshop.warning)
-            ForEach(issues, id: \.self) { issue in
-                HStack {
-                    Text(issue.text(arabic: model.arabic)).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    if let page = page(issue) { Button(model.text("كمّلها", "Finish")) { open(page) } }
-                }
-            }
+            TeamIssueList(issues: issues, open: open)
             ForEach(model.repairFailures, id: \.self) { failure in
                 Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(failure.message)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -44,14 +38,6 @@ struct TeamHealthCard: View {
                 Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy)
             }
-        }
-    }
-
-    private func page(_ issue: TeamIssue) -> AppPage? {
-        switch issue.problem {
-        case .noProject: .connection
-        case .signInNeeded, .keyNeeded, .assistantPaused, .paidUse, .limitReached: .contractors
-        default: nil
         }
     }
 }

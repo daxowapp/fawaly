@@ -38,13 +38,18 @@ struct OnboardingView: View {
         .frame(width: 700, height: 600)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .interactiveDismissDisabled(!setup.editingTeam || setup.busy)
+        .task { if model.health == nil { await model.checkTeamHealth() } }
         .onChange(of: setup.busy) { _, busy in
             if !busy && setup.integrationReady { model.finishOnboarding(previewOnly: false) }
         }
     }
 
+    /// What decides which copy of the app is set up comes first.
+    private var copyIssues: [TeamIssue] { (model.health ?? []).filter { $0.aboutThisCopy || $0.problem == .oldCopies } }
+
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
+            if !copyIssues.isEmpty { TeamIssueList(issues: copyIssues) }
             Label(model.text("اختار الأساسي والمستشار والفواعلي", "Choose your primary, advisor, and workers"), systemImage: "person.3")
             Label(model.text("سجّل الدخول في المتصفح", "Sign in using your browser"), systemImage: "person.crop.circle")
             Label(model.text("وصّل الفريق وارجع لتطبيق أجنتك", "Connect the team and return to your agent app"), systemImage: "checkmark.seal")
@@ -129,7 +134,7 @@ struct OnboardingView: View {
             switch setup.step {
             case .welcome:
                 Button(model.text("ابدأ الإعداد", "Start setup")) { setup.scan(); setup.step = .team }
-                    .buttonStyle(WorkshopPrimaryButtonStyle())
+                    .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.movingApp || copyIssues.contains(where: \.aboutThisCopy))
             case .team:
                 Button(setup.editingTeam ? model.text("احفظ الفريق", "Save team") : model.text("جهّز الفريق", "Prepare team")) {
                     do {
@@ -187,6 +192,7 @@ struct ConnectionList: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var setup: SetupCoordinator
     let agents: [EngineAgent]
+    @State private var editing: EngineAgent?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -206,7 +212,10 @@ struct ConnectionList: View {
                         }.disabled(setup.busy)
                     }
                     HStack {
-                        if setup.phases[agent] == .connected {
+                        if !agent.isNative {
+                            Button(setup.phases[agent] == .connected ? model.text("إدارة الربط…", "Manage connection…") : model.text("اكتب مفتاح \(agent.label)", "Enter your \(agent.label) key")) { editing = agent }
+                                .disabled(setup.busy)
+                        } else if setup.phases[agent] == .connected {
                             Button(model.text("تسجيل خروج", "Sign out")) { setup.disconnect(agent) }.disabled(setup.busy)
                         } else {
                             if setup.needsInstall(agent) {
@@ -224,8 +233,10 @@ struct ConnectionList: View {
             }
         }
         .disabled(model.busy)
+        .assistantEditor($editing)
         .onChange(of: setup.connected) { before, after in
             model.refreshEngine()
+            Task { await model.checkTeamHealth() }
             if after.count > before.count { NSApp.activate() }
         }
     }

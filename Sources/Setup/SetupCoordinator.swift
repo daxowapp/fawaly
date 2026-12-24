@@ -14,6 +14,8 @@ final class SetupCoordinator: ObservableObject {
         var signIn: @Sendable (EngineAgent, KimiRegion, @escaping @Sendable (URL) -> Void) async throws -> Void
         var verify: @Sendable (EngineAgent) async throws -> Bool
         var signOut: @Sendable (EngineAgent) async throws -> Void
+        /// Signs in the command the user starts themselves.
+        var signInPrimary: @Sendable (EngineAgent, @escaping @Sendable (URL) -> Void) async throws -> Void = { _, _ in }
         var integrate: @Sendable (EngineAgent) async throws -> Void = { _ in }
         var apiReady: @Sendable (EngineAgent) -> Bool = { _ in false }
         /// Whether an installed service is intact.
@@ -28,6 +30,7 @@ final class SetupCoordinator: ObservableObject {
                         signIn: { try await service.signIn($0, region: $1, onURL: $2) },
                         verify: { try await service.verify($0) },
                         signOut: { try await service.signOut($0) },
+                        signInPrimary: { try await ClientLink(root: root, application: Bundle.main.executableURL ?? root).signIn($0, onURL: $1) },
                         integrate: { primary in
                             guard let executable = Bundle.main.executableURL else { throw FawalyError.invalid("The Fawaly application could not be located.") }
                             try await ClientLink(root: root, application: executable).connect(primary)
@@ -49,6 +52,8 @@ final class SetupCoordinator: ObservableObject {
     @Published private(set) var activeAgent: EngineAgent?
     @Published private(set) var browserURL: URL?
     @Published private(set) var busy = false
+    @Published private(set) var primarySigningIn = false
+    @Published private(set) var primaryIssue: String?
     private let dependencies: Dependencies
     private var operation: Task<Void, Never>?
 
@@ -133,6 +138,28 @@ final class SetupCoordinator: ObservableObject {
             }
         }
     }
+
+    func signInPrimary(_ agent: EngineAgent) {
+        guard !busy else { return }
+        begin()
+        primarySigningIn = true
+        primaryIssue = nil
+        operation = Task { [weak self] in
+            guard let self else { return }
+            defer { primarySigningIn = false; finishOperation() }
+            do {
+                try await dependencies.signInPrimary(agent) { [weak self] url in
+                    Task { @MainActor in
+                        guard let self, self.primarySigningIn else { return }
+                        self.browserURL = url
+                    }
+                }
+            } catch is CancellationError {} catch { primaryIssue = error.localizedDescription }
+        }
+    }
+
+    /// A check outside this screen found that a saved sign-in no longer works.
+    func noteSignedOut(_ agent: EngineAgent) { if !busy, phases[agent] == .connected { phases[agent] = .available } }
 
     func verifyConnections() {
         guard !busy else { return }

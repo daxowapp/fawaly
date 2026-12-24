@@ -26,6 +26,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var repairingTeam = false
     @Published private(set) var repairStep: TeamIssue?
     @Published private(set) var pulse = TeamPulse()
+    @Published private(set) var placement = AppPlacement()
+    /// The setup check, shown when something needs the user.
+    @Published var showSetupCheck = false
+    @Published private(set) var movingApp = false
     private var repair: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private let monitoringStarted = Date()
@@ -159,14 +163,56 @@ final class AppModel: ObservableObject {
     }
 
     private var teamHealth: TeamHealth? {
-        Bundle.main.executableURL.map { TeamHealth(link: ClientLink(root: engine.root, application: $0)) }
+        Bundle.main.executableURL.map {
+            var health = TeamHealth(link: ClientLink(root: engine.root, application: $0))
+            health.placement = { AppInstaller.placement() }
+            return health
+        }
     }
 
     func checkTeamHealth() async {
-        guard loaded, !repairingTeam, state.team != nil, let checker = teamHealth else { return }
-        let latest = await Task.detached(priority: .utility) { try? await checker.check() }.value
+        guard loaded, !repairingTeam, let checker = teamHealth else { return }
+        let (latest, place) = await Task.detached(priority: .utility) { (try? await checker.check(), checker.placement()) }.value
         guard !repairingTeam else { return }
+        placement = place
         health = latest
+    }
+
+    /// Opens the setup check when it has something to say. Advice the user postponed
+    /// does not open it again.
+    func offerSetupCheck() async {
+        await checkTeamHealth()
+        guard !showOnboarding, let health else { return }
+        let postponed = Set(state.postponedAdvice ?? [])
+        if health.contains(where: { !$0.advisory || !postponed.contains($0.key) }) { showSetupCheck = true }
+    }
+
+    func postponeAdvice() {
+        let advice = (health ?? []).filter(\.advisory).map(\.key).sorted()
+        if loaded, advice != state.postponedAdvice ?? [] { do { try change { $0.postponedAdvice = advice.isEmpty ? nil : advice } } catch { report(error) } }
+    }
+
+    /// Installs this copy in Applications in place of any older one, and opens it.
+    func installThisCopy() {
+        guard case .movable(let older) = placement.state else { return }
+        moveApp { [root = engine.root] in try await AppInstaller.open(AppInstaller.installRunningCopy(replacing: older, root: root)) }
+    }
+    func openInstalledCopy() {
+        guard case .superseded(let installed) = placement.state else { return }
+        moveApp { try await AppInstaller.open(installed.url) }
+    }
+    func removeOldCopies() {
+        let copies = placement.leftovers
+        moveApp { try await AppInstaller.remove(copies) }
+    }
+    private func moveApp(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !movingApp, !busy, !setup.busy else { return }
+        movingApp = true
+        Task {
+            do { try await action() } catch { report(error) }
+            movingApp = false
+            await checkTeamHealth()
+        }
     }
 
     /// `unattended` is the repair at launch. It installs what the team runs on and
@@ -206,8 +252,12 @@ final class AppModel: ObservableObject {
     func startMonitoring() {
         guard monitor == nil else { return }
         monitor = Task { [weak self] in
+            // A sign-in that ended since the last time is found now, not in the middle of work.
+            await self?.checkAccountsNow()
             await self?.checkTeamHealth()
             if self?.health?.contains(where: \.unattended) == true { self?.repairTeam(unattended: true) }
+            await self?.repair?.value
+            await self?.offerSetupCheck()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 guard let self else { return }
@@ -288,7 +338,7 @@ final class AppModel: ObservableObject {
         let service = NativeSignIn(configuration: engine)
         var checked = 0, connected = 0
         for agent in EngineAgent.nativeAgents where engine.isReady(agent) {
-            do { if try await service.verify(agent) { connected += 1 }; checked += 1 }
+            do { if try await service.verify(agent) { connected += 1 } else { setup.noteSignedOut(agent) }; checked += 1 }
             catch is CancellationError { return }
             catch { checked += 1 }
         }
@@ -338,6 +388,14 @@ final class AppModel: ObservableObject {
         setup.step = .welcome
         setup.scan()
         showOnboarding = true
+    }
+
+    /// A saved assistant changed: refresh what depends on it.
+    func assistantChanged(_ agent: EngineAgent, billingChanged: Bool) {
+        refreshEngine(); setup.scan()
+        // A model chosen for one way of paying is not offered by the other.
+        if billingChanged { do { try saveWorkerModel(agent, model: nil) } catch { report(error) } }
+        Task { await checkTeamHealth() }
     }
 
     func editTeam() {

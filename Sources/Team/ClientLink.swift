@@ -9,8 +9,45 @@ struct ClientLink: Sendable {
         try await LoginProcess.run(command, timeout: timeout, onURL: callback)
     }
 
+    /// The primary as the user has it, apart from the copy this app keeps for its workers.
+    struct OwnCopy: Sendable {
+        var command: URL?
+        /// A desktop app, or past sessions of a command installed somewhere unusual.
+        var elsewhere = false
+    }
+    var ownCopy: @Sendable (EngineAgent, URL) -> OwnCopy = { agent, home in
+        let files = FileManager.default
+        let command = [home.path + "/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/"].map { URL(fileURLWithPath: $0 + agent.rawValue) }
+            .first { files.isExecutableFile(atPath: $0.path) }
+        let names = agent == .codex ? ["Codex.app", "ChatGPT.app"] : ["Claude.app"]
+        let apps = ["/Applications/", home.path + "/Applications/"].flatMap { folder in names.map { folder + $0 } }
+        let sessions = home.path + (agent == .codex ? "/.codex/sessions" : "/.claude/projects")
+        return OwnCopy(command: command, elsewhere: (apps + [sessions]).contains(where: files.fileExists))
+    }
+
+    enum Access: Equatable, Sendable { case ready, signedOut, missing }
+
+    /// Whether the user can give this primary work. Only a clear answer counts as signed out.
+    func access(_ primary: EngineAgent) async -> Access {
+        let own = ownCopy(primary, home)
+        guard let command = own.command else { return own.elsewhere ? .ready : .missing }
+        let arguments = primary == .codex ? ["login", "status"] : ["auth", "status", "--json"]
+        guard let reply = try? await execute(LoginCommand(executable: command, arguments: arguments, environment: environment, directory: home), 20, { _ in }) else { return .ready }
+        if primary == .codex { return (reply.output + reply.errorOutput).lowercased().contains("not logged in") ? .signedOut : .ready }
+        let answer = try? JSONSerialization.jsonObject(with: Data(reply.output.utf8)) as? [String: Any]
+        return answer?["loggedIn"] as? Bool == false ? .signedOut : .ready
+    }
+
+    /// Signs the user's own command in through the browser, as its login command does in Terminal.
+    func signIn(_ primary: EngineAgent, onURL: @escaping @Sendable (URL) -> Void) async throws {
+        guard let command = ownCopy(primary, home).command else { throw FawalyError.invalid("Prepare your primary agent first.") }
+        let arguments = primary == .codex ? ["login"] : ["auth", "login", "--claudeai"]
+        let reply = try await execute(LoginCommand(executable: command, arguments: arguments, environment: environment, directory: home), 600, onURL)
+        guard reply.exitCode == 0, await access(primary) == .ready else { throw FawalyError.invalid("Sign-in was not completed. You can retry from this screen.") }
+    }
+
     private var environment: [String: String] {
-        ["HOME": home.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+        ["HOME": home.path, "USER": NSUserName(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
          "CODEX_HOME": home.appendingPathComponent(".codex").path, "TERM": "dumb"]
     }
 

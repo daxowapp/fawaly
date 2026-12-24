@@ -12,22 +12,38 @@ struct EngineServicesCard: View {
             APIServicesView(configured: Set(profiles.map(\.agent))) { editing = $0 }
         }
         .onAppear(perform: reload)
-        .sheet(item: $editing) { agent in
-            APIServiceEditor(agent: agent, root: model.dataDirectory, arabic: model.arabic) { saved in
-                let billedByPlan = profiles.first { $0.agent == agent }?.usesPlan
-                reload(); model.refreshEngine(); model.setup.scan()
-                // A model chosen for one way of paying is not offered by the other.
-                if let billedByPlan, profiles.first(where: { $0.agent == agent })?.usesPlan != billedByPlan {
-                    do { try model.saveWorkerModel(agent, model: nil) } catch { model.report(error) }
-                }
-                Task { await model.checkTeamHealth() }
-                feedback = saved
-                    ? model.text("اتحفظ \(agent.label) وظهر في حساباتك. تقدر تعيّنه من إعداد الفريق.", "\(agent.label) is saved in Your accounts. Assign it from Team setup.")
-                    : model.text("اتشال ربط \(agent.label).", "\(agent.label) connection removed.")
-            }
+        .assistantEditor($editing) { agent, saved in
+            reload()
+            feedback = saved
+                ? model.text("اتحفظ \(agent.label) وظهر في حساباتك. تقدر تعيّنه من إعداد الفريق.", "\(agent.label) is saved in Your accounts. Assign it from Team setup.")
+                : model.text("اتشال ربط \(agent.label).", "\(agent.label) connection removed.")
         }
     }
     private func reload() { do { profiles = try APIAssistantStore(root: model.dataDirectory).all() } catch { model.report(error) } }
+}
+
+private struct AssistantEditor: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    @Binding var editing: EngineAgent?
+    let changed: (EngineAgent, Bool) -> Void
+    private func usesPlan(_ agent: EngineAgent) -> Bool? { (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.usesPlan }
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $editing) { agent in
+            let before = usesPlan(agent)
+            APIServiceEditor(agent: agent, root: model.dataDirectory, arabic: model.arabic) { saved in
+                model.assistantChanged(agent, billingChanged: before != nil && usesPlan(agent) != before)
+                changed(agent, saved)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Opens the key and plan settings of one assistant over this view.
+    func assistantEditor(_ editing: Binding<EngineAgent?>, changed: @escaping (EngineAgent, Bool) -> Void = { _, _ in }) -> some View {
+        modifier(AssistantEditor(editing: editing, changed: changed))
+    }
 }
 
 extension EngineAgent: Identifiable { var id: String { rawValue } }

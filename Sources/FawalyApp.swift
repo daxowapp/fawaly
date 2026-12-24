@@ -162,7 +162,8 @@ struct WorkshopWindow: View {
         .tint(Workshop.actionInk)
         .preferredColorScheme(model.state.preferences?.appearance == "light" ? .light : model.state.preferences?.appearance == "dark" ? .dark : nil)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
-        .sheet(isPresented: $model.showOnboarding) { OnboardingView(setup: model.setup) }
+        .sheet(isPresented: $model.showOnboarding, onDismiss: { Task { await model.offerSetupCheck() } }) { OnboardingView(setup: model.setup) }
+        .sheet(isPresented: $model.showSetupCheck, onDismiss: model.postponeAdvice) { SetupCheckView(setup: model.setup) { page = $0 } }
         .sheet(isPresented: $model.showProviderSheet) { ProviderSheet() }
         .alert(model.text("الفواعلي", "Fawaly"), isPresented: Binding(
             get: { model.problem != nil },

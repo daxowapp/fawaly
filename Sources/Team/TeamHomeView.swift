@@ -4,7 +4,6 @@ import SwiftUI
 struct TeamHomeView: View {
     @EnvironmentObject private var model: AppModel
     let team: TeamSettings
-    @State private var selectingProject = false
 
     var body: some View {
         WorkshopCard {
@@ -40,7 +39,7 @@ struct TeamHomeView: View {
                 } else {
                     Text(model.text("اختار فولدر مشروع لما تحب الفواعلي يقرأوا ملفاته ويعدّلوها أثناء مهمة مفوّضة.", "Choose a project folder when you want workers to read and edit its files during a delegated task.")).font(.caption).foregroundStyle(.secondary)
                 }
-                Button(model.text("اختار فولدر المشروع…", "Choose project folder…")) { chooseProject() }.disabled(model.busy)
+                Button(model.text("اختار فولدر المشروع…", "Choose project folder…")) { ProjectPicker.choose(model) }.disabled(model.busy)
             }
         }
     }
@@ -51,22 +50,6 @@ struct TeamHomeView: View {
             Text(name).font(.headline)
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func chooseProject() {
-        guard !selectingProject else { return }
-        selectingProject = true
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = model.text("اسمح للفواعلي", "Allow workers")
-        panel.message = model.text("الفواعلي المربوطين هيقدروا يقرأوا ويعدّلوا ملفات الفولدر ده أثناء المهام اللي الأساسي يفوّضها لهم. راجع التعديلات بعد التنفيذ.", "Connected workers can read and edit this folder during tasks delegated by your primary. Review changes after each run.")
-        panel.presentInWorkshop { response in
-            selectingProject = false
-            guard response == .OK, let url = panel.url else { return }
-            do { try model.allowProject(url) } catch { model.report(error) }
-        }
     }
 
     private func openPrimary() {
@@ -102,4 +85,25 @@ struct TeamHomeView: View {
         }
     }
 
+}
+
+enum ProjectPicker {
+    @MainActor private static var selecting = false
+
+    /// Lets the user approve one project folder for the workers.
+    @MainActor static func choose(_ model: AppModel) {
+        guard !selecting else { return }
+        selecting = true
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = model.text("اسمح للفواعلي", "Allow workers")
+        panel.message = model.text("الفواعلي المربوطين هيقدروا يقرأوا ويعدّلوا ملفات الفولدر ده أثناء المهام اللي الأساسي يفوّضها لهم. راجع التعديلات بعد التنفيذ.", "Connected workers can read and edit this folder during tasks delegated by your primary. Review changes after each run.")
+        panel.presentInWorkshop { response in
+            selecting = false
+            guard response == .OK, let url = panel.url else { return }
+            do { try model.allowProject(url) } catch { model.report(error) }
+        }
+    }
 }

@@ -21,7 +21,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     try WorkshopStore(root: root).save(state)
     try fakeRuntime(.claude, root); try fakeRuntime(.codex, root)
     let installed = Installed()
-    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root.appendingPathComponent("home")
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root.appendingPathComponent("home"); link.ownCopy = { _, _ in .init(elsewhere: true) }
     let health = TeamHealth(link: link, works: { $0 != .codex }, install: { agent in
         await installed.add(agent)
         if agent == .codex { throw FawalyError.invalid("offline") }
@@ -49,7 +49,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
         let settings = ["mcpServers": ["fawaly_team": ["command": command, "args": ["mcp", "--client", "claude"]] as [String: Any]]]
         try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent(".claude.json"))
     }
-    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = home
+    var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = home; link.ownCopy = { _, _ in .init(elsewhere: true) }
     let health = TeamHealth(link: link, works: { _ in true }, install: { _ in })
     try register("/usr/bin/true")
     #expect(try await health.check().contains(TeamIssue(problem: .connectedElsewhere, agent: .claude)))
