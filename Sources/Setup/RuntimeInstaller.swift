@@ -199,16 +199,10 @@ struct RuntimeInstaller: Sendable {
               file.resolvingSymlinksInPath().path == file.path else {
             throw FawalyError.invalid("The service executable must be a regular file.")
         }
-        let team: String
-        switch agent {
-        case .codex: team = "2DC432GLL2" // OpenAI OpCo, LLC
-        case .claude: team = "Q6L2SF6YDW" // Anthropic PBC
-        case .kimi: team = "2J9472RW75" // Beijing Moonshot Technology Co., Ltd
-        case .gemini: team = "EQHXZ8M8AV" // Google LLC
-        default: throw FawalyError.invalid("This service does not install a native CLI.")
+        guard let requirement = VendorList.current(root: root).requirement(agent) else {
+            throw FawalyError.invalid("This service does not install a native CLI.")
         }
-        _ = try await run("/usr/bin/codesign", ["--verify", "--strict",
-            "-R=anchor apple generic and certificate leaf[subject.OU] = \"" + team + "\"", file.path], at: directory)
+        _ = try await run("/usr/bin/codesign", ["--verify", "--strict", "-R=" + requirement, file.path], at: directory)
     }
 
     private func download(_ url: URL, session: URLSession, size: Int?, checksum: String, destination: URL) async throws -> URL {

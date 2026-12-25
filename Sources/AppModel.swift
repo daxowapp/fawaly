@@ -521,7 +521,9 @@ final class AppModel: ObservableObject {
         lastUpkeep = now
         upkeepTask = Task { [weak self] in
             await Task.detached(priority: .utility) { _ = try? WorkHistory(root: updater.root).trim(now: now) }.value
-            for agent in updater.due(now: now) { _ = try? await updater.update(agent) }
+            let due = updater.due(now: now)
+            if !due.isEmpty { await VendorList.refresh(root: updater.root) }
+            for agent in due { _ = try? await updater.update(agent) }
             self?.upkeepTask = nil
         }
     }
