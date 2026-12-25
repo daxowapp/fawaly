@@ -72,9 +72,16 @@ private struct GeminiFixture {
         return LoginReply(exitCode: 0, output: "Signed in", errorOutput: "")
     })
     #expect(try await service.verify(.gemini) && configuration.isReady(.gemini))
-    service.execute = { _, _, _ in LoginReply(exitCode: 1, output: "", errorOutput: "Error: not signed in") }
-    #expect(try await !service.verify(.gemini))
-    #expect(!configuration.isReady(.gemini))
+    // The CLI's own words, when the Mac woke without a network.
+    service.execute = { _, _, _ in LoginReply(exitCode: 1, output: "", errorOutput: #"Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: no such host"#) }
+    await #expect(throws: FawalyError.self) { try await service.verify(.gemini) }
+    #expect(configuration.isReady(.gemini), "being offline does not sign anyone out")
+    for ended in ["Error: not signed in; run 'agy login' to sign in", "Error: saved credentials are expired or revoked"] {
+        try configuration.recordNativeSignIn(.gemini, connected: true)
+        service.execute = { _, _, _ in LoginReply(exitCode: 1, output: "", errorOutput: ended) }
+        #expect(try await !service.verify(.gemini))
+        #expect(!configuration.isReady(.gemini))
+    }
     #expect(LoginProcess.browserURLs(in: "visit:\n  https://accounts.google.com/o/oauth2/auth?a=b").count == 1)
 }
 

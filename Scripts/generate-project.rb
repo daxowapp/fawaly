@@ -73,7 +73,7 @@ app_settings = {
   'PRODUCT_NAME' => 'Fawaly Rebuilt', 'PRODUCT_MODULE_NAME' => 'FawalyApp',
   'ENABLE_DEBUG_DYLIB' => 'NO',
   'PRODUCT_BUNDLE_IDENTIFIER' => 'com.daxow.fawaly.rebuilt', 'MARKETING_VERSION' => '0.9.0',
-  'CURRENT_PROJECT_VERSION' => '37', 'INFOPLIST_KEY_CFBundleDisplayName' => '$(APP_DISPLAY_NAME)', 'APP_DISPLAY_NAME' => 'Sudo Interns',
+  'CURRENT_PROJECT_VERSION' => '38', 'INFOPLIST_KEY_CFBundleDisplayName' => '$(APP_DISPLAY_NAME)', 'APP_DISPLAY_NAME' => 'Sudo Interns',
   'ENABLE_HARDENED_RUNTIME' => 'YES',
   'GENERATE_INFOPLIST_FILE' => 'NO', 'INFOPLIST_FILE' => 'Config/Fawaly-Info.plist',
   'INFOPLIST_KEY_CFBundleIconFile' => 'Fawaly.icns', 'INFOPLIST_KEY_LSApplicationCategoryType' => 'public.app-category.productivity',

@@ -95,7 +95,7 @@ private struct TeamIssueRow: View {
         case .removeCopies: model.removeOldCopies()
         case .buildTeam: model.showSetupCheck = false
             if issue.problem == .noTeam { model.restartOnboarding() } else { model.editTeam() }
-        case .getPrimary: 
+        case .getPrimary:
             let page = switch issue.agent { case .codex: "https://openai.com/codex/"; case .gemini: "https://antigravity.google/product/antigravity-cli"; default: "https://claude.com/download" }
             NSWorkspace.shared.open(URL(string: page)!)
         case .signInPrimary: if let agent = issue.agent { setup.signInPrimary(agent) }
@@ -148,7 +148,7 @@ struct SetupCheckView: View {
                 }.frame(maxWidth: .infinity, alignment: .topLeading)
             }
             HStack {
-                Button(model.text("افحص تاني", "Check again")) { Task { await model.checkTeamHealth() } }.disabled(model.repairingTeam || setup.busy)
+                Button(model.text("افحص تاني", "Check again")) { Task { await model.checkAgain() } }.disabled(model.repairingTeam || setup.busy)
                 Spacer()
                 Button(readiness.complete ? model.text("تمام", "Done") : model.text("بعدين", "Later")) { dismiss() }.disabled(setup.busy || model.movingApp)
                 if model.health?.contains(where: \.automatic) == true {
