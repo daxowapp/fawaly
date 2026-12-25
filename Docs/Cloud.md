@@ -1,5 +1,7 @@
 # Fawaly in Claude cloud sessions
 
+[الشرح بالعربي المصري](Cloud.ar.md)
+
 Claude Code sessions that run in Anthropic's cloud cannot see the Fawaly app on a Mac. The Claude plugin in `Cloud/fawaly` connects them, without a relay server and without opening a port.
 
 ## How it works
@@ -16,11 +18,13 @@ The server never pushes. Git's own files stay outside the folder that the worker
 - The Mac awake, with Fawaly 1.0 or later installed and the Claude desktop app open.
 - The cloud session linked to that computer.
 - Git and Python 3 from Apple's Command Line Tools, and the GitHub CLI signed in for private repositories.
+- A newly added plugin can take up to 20 minutes to start on the Mac, because the Claude desktop app looks for new plugins every 20 minutes.
 
 Without them the session does the work itself and says that Fawaly was not reachable.
 
 ## Limits
 
+- A worker runs through its own provider, so the brief and the project files it reads go to that provider, as with any job in the app. The advisor, when it is on, sees the brief.
 - The server can fetch every repository that the Mac's GitHub login can read.
 - A job ends if the Claude desktop app closes while it runs.
 - The first job of a repository downloads its history, which takes a while for a large one.
