@@ -72,6 +72,7 @@ extension EngineBridge {
 
     func longWork(_ id: UUID?, _ action: LongAction, from number: Int) throws -> LongWorkList {
         guard let client, try WorkshopStore(root: configuration.root).load().team?.primary == client else { throw FawalyError.invalid("Open this team from its configured primary agent.") }
+        defer { LongWorkHost(configuration: configuration).ensureRunning() }
         guard let id else {
             guard action == .status else { throw FawalyError.invalid("Pass the workId this is about.") }
             return LongWorkList(work: try works.recent(limit: 10).map { try report($0.id) })

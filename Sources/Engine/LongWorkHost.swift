@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 
 /// Starts the process that does long work, when there is some and nobody does it. The
-/// primary's connection asks for it when it saves work, and the open app every few
-/// seconds, which also covers a crash and a restarted Mac.
+/// primary's connection asks for it when it opens and when it saves work, and the open app
+/// every few seconds, which also covers a crash and a restarted Mac.
 struct LongWorkHost: Sendable {
     let configuration: EngineConfiguration
     /// A runner that cannot start must not be started again and again.
