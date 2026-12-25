@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fawaly")
@@ -20,6 +21,7 @@ for line in sys.stdin:
     request = json.loads(line)
     if "id" not in request: continue
     result = {{}}
+    if request["method"] == "initialize": note(["opened", request["params"]["clientInfo"]["name"]])
     if request["method"] == "tools/call":
         name, given = request["params"]["name"], request["params"]["arguments"]
         note([name, given])
@@ -70,7 +72,10 @@ class Bridge(unittest.TestCase):
         environment = {key: value for key, value in os.environ.items() if not key.startswith("CLAUDE")}
         environment.update(FAWALY_LAUNCHER=self.app, FAWALY_CLOUD_FOLDER=os.path.join(self.root, "Fawaly Cloud"),
                            FAWALY_CLOUD_REMOTE=os.path.join(self.root, "github", "{}.git"), **changes)
-        server = subprocess.Popen([sys.executable, os.path.join(PLUGIN, "server", "bridge.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment)
+        # Started from the plugin's own declaration, so a plugin that lost it fails here. A clone has it only when it is committed.
+        with open(os.path.join(PLUGIN, ".mcp.json")) as file:
+            declared = json.load(file)["mcpServers"]["team"]["args"]
+        server = subprocess.Popen([sys.executable] + [part.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN) for part in declared], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=environment)
         self.addCleanup(lambda: (server.stdin.close(), server.stdout.close(), server.wait(10)))
         self.server = server
         self.ask("initialize", {"protocolVersion": "2025-06-18"})
@@ -123,6 +128,16 @@ class Bridge(unittest.TestCase):
         self.assertIn("Done.", self.call("result", job=job)["content"][0]["text"])
         self.assertFalse(self.call("review", job=job, decision="accepted", evidence="Read it.")["isError"])
         self.assertEqual(self.log()[-1][1]["jobId"], "J1")
+
+    def test_the_app_hears_from_the_plugin_before_any_work(self):
+        self.open()
+        for _ in range(100):
+            if os.path.exists(os.path.join(self.root, "log")):
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.log(), [["opened", "fawaly-cloud"]])
+        for tool in self.ask("tools/list")["tools"]:
+            self.assertLessEqual({"title", "readOnlyHint", "destructiveHint"}, set(tool["annotations"]), tool["name"])
 
     def test_bad_requests_and_failures_are_told(self):
         self.open()

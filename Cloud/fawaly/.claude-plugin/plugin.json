@@ -1,9 +1,17 @@
 {
   "name": "fawaly",
   "displayName": "Fawaly",
-  "version": "0.1.0",
-  "description": "Lets every Claude Code cloud session hand work to the Fawaly team on your own Mac, so your other subscriptions do the writing and Claude spends fewer tokens.",
-  "author": { "name": "Daxow" },
+  "version": "0.2.0",
+  "description": "Lets Claude Code cloud sessions hand whole tasks to the Fawaly team on your own Mac, where your other AI subscriptions do the writing. Claude plans, reviews and applies the patch. Needs the free Fawaly app for Mac.",
+  "author": { "name": "Daxow", "email": "support@daxow.com", "url": "https://daxow.com" },
   "homepage": "https://daxow.com/fawaly",
-  "repository": "https://github.com/daxowapp/fawaly"
+  "repository": "https://github.com/daxowapp/fawaly",
+  "license": "AGPL-3.0-or-later",
+  "keywords": ["delegation", "subagents", "mac", "cloud-sessions"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/daxowapp/fawaly/blob/main/Docs/Cloud.md",
+  "supportUrl": "https://daxow.com/fawaly/support",
+  "privacyPolicyUrl": "https://daxow.com/fawaly/privacy",
+  "termsOfServiceUrl": "https://github.com/daxowapp/fawaly/blob/main/LICENSE",
+  "network": { "hosts": ["github.com"] }
 }

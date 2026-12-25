@@ -264,3 +264,23 @@ private extension SettingsText {
         #expect(EngineAgent.allCases.contains(agent) != agent.isLeadOnly)
     }
 }
+
+@Test func theCloudPluginIsSeenApartFromTheDesktopClient() throws {
+    let fixture = try EditorFixture(.claude); defer { fixture.remove() }
+    ClientSeen.note(.claude, ["name": ClientSeen.cloud], root: fixture.root)
+    #expect(ClientSeen.loadCloud(root: fixture.root)?.name == ClientSeen.cloud)
+    #expect(ClientSeen.load(.claude, root: fixture.root) == nil, "a cloud session is not the user's own Claude opening the connection")
+    ClientSeen.note(.claude, ["name": "claude-code"], root: fixture.root)
+    #expect(ClientSeen.load(.claude, root: fixture.root)?.name == "claude-code")
+    #expect(ClientSeen.loadCloud(root: fixture.root)?.name == ClientSeen.cloud, "neither overwrites the other")
+}
+
+@Test func cloudLinkReportsMissingToolsThroughItsClosures() throws {
+    let fixture = try EditorFixture(.claude); defer { fixture.remove() }
+    var link = CloudLink(root: fixture.root, home: fixture.home, hasDeveloperTools: { false }, hasClaudeApp: { false })
+    #expect(!link.hasDeveloperTools() && !link.hasClaudeApp() && link.seen == nil)
+    #expect(CloudLink.marketplace == "daxowapp/fawaly" && CloudLink.offer == "cloud")
+    ClientSeen.note(.claude, ["name": ClientSeen.cloud], root: fixture.root)
+    link.hasDeveloperTools = { true }; link.hasClaudeApp = { true }
+    #expect(link.hasDeveloperTools() && link.hasClaudeApp() && link.seen != nil)
+}

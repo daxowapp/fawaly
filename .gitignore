@@ -12,9 +12,12 @@ xcuserdata/
 !.env.example
 .codex/config.toml
 .mcp.json
+# The plugin's own server declaration is part of the product.
+!Cloud/fawaly/.mcp.json
 # Local Apple signing material and private keys
 *.p12
 *.p8
 *.key
 *.pem
 *.mobileprovision
+__pycache__/

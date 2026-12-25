@@ -1,5 +1,6 @@
 {
   "name": "fawaly",
+  "description": "The Fawaly plugin for Claude Code: hand work from cloud sessions to the Fawaly team on your own Mac.",
   "owner": { "name": "Fawaly" },
   "plugins": [
     {

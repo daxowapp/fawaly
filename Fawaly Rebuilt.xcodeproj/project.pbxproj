@@ -719,6 +719,20 @@
 			"path" = "Sources/Team/ToolGuideView.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"C10D4A1F9E2B47C88A6B3001" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "CloudLink.swift";
+			"path" = "Sources/Team/CloudLink.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"C10D4A1F9E2B47C88A6B3003" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "CloudGuideView.swift";
+			"path" = "Sources/Team/CloudGuideView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"5F88F5E3AA636324E5D5FD7E" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1375,6 +1389,8 @@
 				"47A70705CD7B1414F35FE192",
 				"8329CDDD897D17CE19810A2C",
 				"A9658774558342A62CA8F7FE",
+				"C10D4A1F9E2B47C88A6B3001",
+				"C10D4A1F9E2B47C88A6B3003",
 				"5F88F5E3AA636324E5D5FD7E",
 				"7FB6FA658B43A35C0943DC08",
 				"D9A610E81BA0982BDB4D8281",
@@ -1548,8 +1564,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
-				"MARKETING_VERSION" = "1.1.0";
-				"CURRENT_PROJECT_VERSION" = "41";
+				"MARKETING_VERSION" = "1.2.0";
+				"CURRENT_PROJECT_VERSION" = "42";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1575,8 +1591,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
-				"MARKETING_VERSION" = "1.1.0";
-				"CURRENT_PROJECT_VERSION" = "41";
+				"MARKETING_VERSION" = "1.2.0";
+				"CURRENT_PROJECT_VERSION" = "42";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -2076,6 +2092,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A9658774558342A62CA8F7FE";
 		};
+		"C10D4A1F9E2B47C88A6B3002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C10D4A1F9E2B47C88A6B3001";
+		};
+		"C10D4A1F9E2B47C88A6B3004" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C10D4A1F9E2B47C88A6B3003";
+		};
 		"14C4142D61FA24EEBD41656C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "5F88F5E3AA636324E5D5FD7E";
@@ -2222,6 +2246,8 @@
 				"8C8670623852B5F8A307EA98",
 				"66348DB10A036DC999E60FEE",
 				"D4502C057F0896BD09C51BEA",
+				"C10D4A1F9E2B47C88A6B3002",
+				"C10D4A1F9E2B47C88A6B3004",
 				"14C4142D61FA24EEBD41656C",
 				"24E0ACBDA58CD38B76829C5D",
 				"A26ED39BD42D690474A9999A",
