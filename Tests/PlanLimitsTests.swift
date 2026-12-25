@@ -45,6 +45,19 @@ private func minimax(_ status: Int = 1, code: Int = 0) -> Data {
     #expect(limits.line(arabic: true, now: now.addingTimeInterval(700_000)) == nil)
 }
 
+@Test func aConnectionTestedAtAUsedUpPlanSaysWhatEndedAndWhenItStartsOver() throws {
+    #expect(PlanLimit.names(WorkerProcess.stoppedPrefix + "API Error: Request rejected (429) · Token Plan usage limit reached: Upgrade your Token Plan or purchase Credits for more usage. (2056)"))
+    let running = try #require(PlanLimits.minimax(minimax(), now: now)), full = try #require(PlanLimits.minimax(minimax(2), now: now))
+    #expect(running.usedUp(now) == nil && full.usedUp(now)?.minutes == 300)
+    #expect(full.usedUp(now.addingTimeInterval(1_300)) == nil, "it started over since")
+    let both = PlanLimits(windows: [.init(minutes: 300, used: 100, resets: now + 60), .init(minutes: 10_080, used: 100, resets: now + 900)], read: now)
+    #expect(both.usedUp(now)?.minutes == 10_080, "the work waits for the later one")
+    let note = PlanLimits.savedNote(full, arabic: false, now: now)
+    #expect(note.hasPrefix("The key works and your settings are saved. The 5-hour limit is used up and starts over at "))
+    #expect(PlanLimits.savedNote(full, arabic: true, now: now).contains("حد 5 ساعات خلص وبيبدأ من جديد"))
+    for unknown in [nil, running] { #expect(PlanLimits.savedNote(unknown, arabic: false, now: now).contains("did not say when")) }
+}
+
 @Test func onlyAPlanKeyAsksForMinimaxLimits() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-limits-" + UUID().uuidString)
     try Paths.ensurePrivateDirectory(root)
@@ -61,6 +74,8 @@ private func minimax(_ status: Int = 1, code: Int = 0) -> Data {
     #expect(await reader.read(.minimax) == nil, "a pay-per-use key has no plan")
     try store.save(.suggested(.minimax))
     #expect(await reader.read(.minimax)?.windows.count == 2)
+    #expect(await reader.read(.minimax, key: "plan-key")?.windows.count == 2, "a key that is not saved yet")
+    #expect(await reader.read(.zai, key: "plan-key") == nil)
     #expect(await reader.read(.zai) == nil && !PlanLimits.readable.contains(.claude))
 }
 

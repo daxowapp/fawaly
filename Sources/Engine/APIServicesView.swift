@@ -47,9 +47,15 @@ struct APIServiceEditor: View {
     @State private var hasSavedKey = false
     @State private var working = false
     @State private var issue: String?
+    @State private var note: String?
     @State private var operation: Task<Void, Never>?
     @State private var saved: APIAssistant?
     @State private var availableModels: [String] = []
+    /// A plan's models are chosen from a list. Another name is written.
+    @State private var writesModel = false
+    /// Not a valid identifier, so no model can have it.
+    private static let other = "…"
+    private var planModels: [String] { byPlan ? APIAssistant.plan(agent)?.models ?? [] : [] }
     @State private var modelSearch = ""
     @State private var authorizedKey = false
     @State private var signInFeedback: String?
@@ -107,7 +113,17 @@ struct APIServiceEditor: View {
                     Text("Anthropic-compatible").tag(APIAssistant.Format.anthropic)
                 }
             }
-            WorkshopField(text("معرّف الموديل", "Model ID"), text: $model).textFieldStyle(.roundedBorder)
+            if !planModels.isEmpty {
+                Picker(text("الموديل", "Model"), selection: Binding(get: { writesModel ? Self.other : model }, set: { value in
+                    writesModel = value == Self.other
+                    if !writesModel { model = value }
+                })) {
+                    ForEach(planModels + (writesModel || planModels.contains(model) ? [] : [model]), id: \.self) { Text($0).tag($0) }
+                    Divider()
+                    Text(text("اكتب اسم موديل…", "Enter a model name…")).tag(Self.other)
+                }
+            }
+            if planModels.isEmpty || writesModel { WorkshopField(text("معرّف الموديل", "Model ID"), text: $model).textFieldStyle(.roundedBorder) }
             if !availableModels.isEmpty {
                 WorkshopField(text("ابحث باسم الموديل أو الشركة", "Search model or provider"), text: $modelSearch, arabic: arabic).textFieldStyle(.roundedBorder)
                 Picker(text("الموديلات المتاحة", "Available models"), selection: $model) {
@@ -139,13 +155,19 @@ struct APIServiceEditor: View {
             Text(text("زوّده بس لو الموديل بيسمح برد أطول؛ لو أكبر من حد الموديل، الخدمة هترفض الطلب.", "Raise it only if the model allows longer replies; above the model's own limit, the service rejects the request.")).font(.caption).foregroundStyle(.secondary)
             Toggle(text("فعّل المساعد", "Enable assistant"), isOn: $enabled)
             Text(text("الحفظ والاختبار هيبعتوا طلبًا نصيًا قصيرًا للرابط ده ويُحسبوا من حسابك. عند تعيين المساعد لشغل مشروع، السياق والملفات المصرّح بها تتبعت للخدمة. حد الطلبات محلي، مش حد مصاريف بالدولار. السيرفر المحلي ممكن يستخدم موديلات سحابية حسب إعداداته.", "Save & test sends a short text request to this endpoint using your account. Assigned project work sends authorized context and files to the service. The request cap is local, not a dollar spending limit. A local server may use cloud models depending on its configuration.")).font(.caption).foregroundStyle(.secondary)
-            if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.danger).textSelection(.enabled) }
            }
-          }
+          }.disabled(working)
+            // Beside the buttons, because the sheet is longer than the window and hides its end.
+            if let issue { Text(issue).font(.callout).foregroundStyle(Workshop.danger).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if let note { Label(note, systemImage: "checkmark.circle").font(.callout).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button(text("إلغاء", "Cancel")) { operation?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                if hasSavedKey || (try? APIAssistantStore(root: root).load(agent)) != nil {
-                    Button(text("إزالة الربط والمفتاح", "Remove connection & key"), role: .destructive) { remove() }.disabled(working)
+                if working {
+                    Button(text("إلغاء العملية", "Cancel operation")) { operation?.cancel() }.keyboardShortcut(.cancelAction)
+                } else {
+                    Button(note == nil ? text("إلغاء", "Cancel") : text("تمام", "Done")) { dismiss() }.keyboardShortcut(.cancelAction)
+                    if hasSavedKey || (try? APIAssistantStore(root: root).load(agent)) != nil {
+                        Button(text("إزالة الربط والمفتاح", "Remove connection & key"), role: .destructive) { remove() }
+                    }
                 }
                 Spacer()
                 if working { WorkshopSpinner(name: text("لحظات…", "Working…")) }
@@ -153,10 +175,7 @@ struct APIServiceEditor: View {
                 if authorizedKey { Button(text("احفظ الربط", "Save connection")) { saveAuthorizedConnection() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working || model.isEmpty) }
                 if localSettingsOnly { Button(text("احفظ الإعدادات", "Save settings")) { saveLocalSettings() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working) }
             }
-        }.padding(24).frame(width: 650, height: min(720, max(400, (NSScreen.main?.visibleFrame.height ?? 820) - 100))).disabled(working)
-        .overlay(alignment: .bottomLeading) {
-            if working { Button(text("إلغاء العملية", "Cancel operation")) { operation?.cancel() }.padding(24) }
-        }
+        }.padding(24).frame(width: 650, height: min(720, max(400, (NSScreen.main?.visibleFrame.height ?? 820) - 100)))
         .defaultFocus($typingKey, true)
         .onAppear {
             typingKey = true
@@ -175,6 +194,7 @@ struct APIServiceEditor: View {
         .onChange(of: endpoint) { _, _ in availableModels = [] }
         .onChange(of: byPlan) { _, plan in
             // The saved choice comes back as it was; the other way starts from its defaults.
+            writesModel = false
             let base = saved ?? .preset(agent)
             guard let profile = base.usesPlan == plan ? base : base.billed(byPlan: plan) else { return }
             endpoint = profile.endpoint.absoluteString; model = profile.model; format = profile.format
@@ -227,7 +247,7 @@ struct APIServiceEditor: View {
         } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
     }
     private func saveAndTest() {
-        working = true; issue = nil
+        working = true; issue = nil; note = nil
         operation = Task {
             defer { working = false; operation = nil }
             do {
@@ -241,7 +261,7 @@ struct APIServiceEditor: View {
                 }
                 guard !credential.contains(where: \.isNewline), credential.utf8.count <= 16384 else { throw FawalyError.invalid("Enter a valid service key.") }
                 // A plan runs as a worker, which cannot start while its assistant is locked.
-                if profile.usesPlan { try await testPlan(profile, credential) }
+                let limit = profile.usesPlan ? try await testPlan(profile, credential) : nil
                 let locks = try EngineConfiguration(root: root).lockAssistant(agent)
                 defer { locks.forEach { release(lock: $0) } }
                 if !profile.usesPlan {
@@ -253,15 +273,21 @@ struct APIServiceEditor: View {
                 if !credential.isEmpty, !supplied.isEmpty || !APIAssistantKeychain.contains(profile) { try APIAssistantKeychain.save(credential, for: profile) }
                 try APIAssistantStore(root: root).save(profile)
                 if let old, old.keyAccount != profile.keyAccount { try APIAssistantKeychain.remove(old) }
-                key = ""; changed(true); dismiss()
+                key = ""; changed(true)
+                if let limit { saved = profile; hasSavedKey = true; note = limit } else { dismiss() }
             } catch is CancellationError { issue = text("اتوقف الاختبار. الإعدادات الجديدة ما اتحفظتش.", "Test stopped. New settings were not saved.") }
             catch { issue = WorkshopCopy.problem(error, arabic: arabic) }
         }
     }
-    private func testPlan(_ profile: APIAssistant, _ credential: String) async throws {
+    /// What to tell a user whose key works but whose plan has no use left now. Nil after an answer.
+    private func testPlan(_ profile: APIAssistant, _ credential: String) async throws -> String? {
         guard !credential.isEmpty else { throw FawalyError.invalid(text("اكتب مفتاح الاشتراك الأول.", "Enter your subscription key first.")) }
         if EngineAgent.claude.executable(root: root) == nil { _ = try await RuntimeInstaller(root: root).repair(.claude) }
-        _ = try await AgentWorker(configuration: EngineConfiguration(root: root)).run(agent, prompt: AgentWorker.testPrompt, timeout: 90, planTest: (profile, credential))
+        let configuration = EngineConfiguration(root: root)
+        do { try await AgentWorker(configuration: configuration).test(agent, plan: (profile, credential)); return nil }
+        catch where PlanLimit.names(error.localizedDescription) {
+            return PlanLimits.savedNote(await PlanLimitsReader(configuration: configuration).read(agent, key: credential), arabic: arabic)
+        }
     }
     private func remove() {
         do {

@@ -49,3 +49,19 @@ import Testing
     #expect((result?["result"] as? [String: Any])?["isError"] as? Bool == false)
     #expect(try TeamJobLog(root: root).recent().first?.title == "استرجاع دفتر المهام")
 }
+
+@Test func aPlanOffersEveryModelItIncludesAndKeepsTheOneInUse() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-plan-models-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var assistant = APIAssistant.suggested(.minimax)
+    try APIAssistantStore(root: root).save(assistant)
+    #expect(try await NativeModelCatalog.models(.minimax, root: root) == ["DeepSeek-Flash[1m]", "MiniMax-M3.1-Flash[1m]", "MiniMax-M4[1m]"])
+    assistant.model = "MiniMax-M3"
+    try APIAssistantStore(root: root).save(assistant)
+    #expect(try await NativeModelCatalog.models(.minimax, root: root).contains("MiniMax-M3"), "a name the user typed stays in the list")
+    for agent in [EngineAgent.minimax, .zai] {
+        let plan = try #require(APIAssistant.plan(agent))
+        #expect(plan.models.count == 3 && plan.models.first == plan.model && plan.models.contains(plan.smallModel))
+        #expect(plan.models.allSatisfy(OfficialModels.valid))
+    }
+}
