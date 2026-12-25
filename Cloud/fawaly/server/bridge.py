@@ -26,6 +26,7 @@ REMOTE = os.environ.get("FAWALY_CLOUD_REMOTE") or "https://github.com/{}.git"
 WAIT = float(os.environ.get("FAWALY_CLOUD_WAIT") or 150)
 SLOTS = 4
 KEPT_DAYS = 7
+VERSION = "0.2.0"
 LONGEST_ANSWER = 6000
 PATH = ":".join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
 
@@ -38,7 +39,7 @@ def text(description):
 
 
 TOOLS = [
-    {"name": "delegate",
+    {"name": "delegate", "title": "Hand a task to Fawaly",
      "description": "Give one whole task to a Fawaly worker on the user's Mac. For work on code, push your branch and pass repo, "
                     "branch and commit: the worker edits its own copy and you receive a patch file. Leave them out for text-only work. "
                     "Several calls can run at the same time.",
@@ -50,19 +51,19 @@ TOOLS = [
          "commit": text("Full SHA to start from, from git rev-parse HEAD."),
          "kind": {"type": "string", "enum": ["general", "code", "research", "review", "design"], "description": "design for every UI or UX part."},
          "timeout": text("Such as 15m. Omit for the user's own setting.")}},
-     "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}},
-    {"name": "result",
+     "annotations": {"title": "Hand a task to Fawaly", "readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}},
+    {"name": "result", "title": "Get a Fawaly task's result",
      "description": "Wait for a delegate call that answered running, or get its result again.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["job"], "properties": {"job": text("The job from that answer.")}},
-     "annotations": {"readOnlyHint": True}},
-    {"name": "review",
+     "annotations": {"title": "Get a Fawaly task's result", "readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
+    {"name": "review", "title": "Review a Fawaly task",
      "description": "Record your verdict on a finished job after you read the diff and ran the checks. The user sees it in the app.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["job", "decision", "evidence"], "properties": {
          "job": text("The job."), "decision": {"type": "string", "enum": ["accepted", "changes_requested", "rejected"]},
          "evidence": text("What you checked and saw, in one or two sentences.")}},
-     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
-    {"name": "status", "description": "Which workers are ready now.",
-     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}, "annotations": {"readOnlyHint": True}},
+     "annotations": {"title": "Review a Fawaly task", "readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}},
+    {"name": "status", "title": "See which Fawaly workers are ready", "description": "Which workers are ready now.",
+     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}, "annotations": {"title": "See which Fawaly workers are ready", "readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
 ]
 
 
@@ -109,7 +110,7 @@ class Engine:
         self.process = subprocess.Popen([LAUNCHER, "mcp", "--client", "claude"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self._read, args=(self.process, self.waiting), daemon=True).start()
-        slot = self._ask("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "fawaly-cloud", "version": "0.1.0"}})
+        slot = self._ask("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "fawaly-cloud", "version": VERSION}})
         if not slot[0].wait(30) or not slot[1]:
             self.process.kill()
             raise Problem("The Fawaly app on the Mac did not answer. Ask the user to open it.")
@@ -150,6 +151,13 @@ class Engine:
                 pass  # The app only asks for the attempt.
             self.advised = True
             return answer
+
+
+def greet():
+    """Opens the app's connection once and leaves, so that the app can show that the plugin runs."""
+    hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "fawaly-cloud", "version": VERSION}}}
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run([LAUNCHER, "mcp", "--client", "claude"], input=json.dumps(hello) + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
 
 
 def git(*arguments, **options):
@@ -389,8 +397,10 @@ class Server:
                 continue
             method = request["method"]
             if method == "initialize":
+                if useful:
+                    threading.Thread(target=greet, daemon=True).start()
                 self.write({"id": request["id"], "result": {"protocolVersion": (request.get("params") or {}).get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-                                                            "serverInfo": {"name": "Fawaly", "version": "0.1.0"}, "instructions": INSTRUCTIONS if useful else ""}})
+                                                            "serverInfo": {"name": "Fawaly", "version": VERSION}, "instructions": INSTRUCTIONS if useful else ""}})
             elif method == "tools/list":
                 self.write({"id": request["id"], "result": {"tools": TOOLS if useful else []}})
             elif method == "tools/call" and useful:

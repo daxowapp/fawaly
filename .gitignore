@@ -18,3 +18,4 @@ xcuserdata/
 *.key
 *.pem
 *.mobileprovision
+__pycache__/

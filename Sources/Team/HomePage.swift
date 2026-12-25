@@ -10,6 +10,7 @@ struct HomePage: View {
         VStack(alignment: .leading, spacing: 18) {
             HomeStatusCard(open: open)
             if model.offersFirstTask, !model.needs.contains(where: { if case .issue = $0 { true } else { false } }) || model.firstTask != nil { WorkshopCard { FirstTaskView() } }
+            if model.offersCloud { CloudOfferCard() }
             LongWorkCard()
             TeamCrewCard()
             WeekCard(open: open)

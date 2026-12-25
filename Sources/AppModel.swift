@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var pulse = TeamPulse()
     @Published private(set) var week = WeekReport()
     @Published private(set) var firstTask: FirstTask.State?
+    @Published private(set) var cloudSeen: Date?
     private var lastWeek = Date.distantPast
     @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
     @Published private(set) var limits: [EngineAgent: PlanLimits] = [:]
@@ -228,6 +229,20 @@ final class AppModel: ObservableObject {
         return firstTask != nil || !teamJobs.contains { $0.finished != nil && $0.failed != true && ["completed", "needs_handoff", "reviewed", "changes_requested"].contains($0.status) }
     }
 
+    /// Offered once the team works on Claude, until it is connected or declined.
+    var offersCloud: Bool {
+        state.team?.primary == .claude && health != nil && !offersFirstTask && cloudSeen == nil
+            && !needs.contains { if case .issue = $0 { true } else { false } }
+            && !(state.settled ?? []).contains(CloudLink.offer) && CloudLink(root: engine.root).hasClaudeApp()
+    }
+
+    func checkCloud() {
+        #if DEBUG
+        if posing { return }
+        #endif
+        cloudSeen = CloudLink(root: engine.root).seen
+    }
+
     func startFirstTask() {
         if case .running = firstTask { return }
         firstTask = .running(since: Date())
@@ -320,10 +335,10 @@ final class AppModel: ObservableObject {
     #if DEBUG
     /// Shows a made-up team, for pictures of the pages. Nothing is checked or repaired then.
     private var posing = false
-    func pose(agents: [EngineAgent], health: [TeamIssue], jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], limits: [EngineAgent: PlanLimits]) {
+    func pose(agents: [EngineAgent], health: [TeamIssue], jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], limits: [EngineAgent: PlanLimits], cloud: Date? = nil) {
         posing = true
         nativeAgents = agents; self.health = health; teamJobs = jobs; savedJobs = jobs.count
-        self.cooldowns = cooldowns; self.limits = limits; week = WeekReport(jobs)
+        self.cooldowns = cooldowns; self.limits = limits; week = WeekReport(jobs); cloudSeen = cloud
     }
     #endif
 
@@ -344,6 +359,7 @@ final class AppModel: ObservableObject {
         guard !repairingTeam else { return }
         placement = place
         note(latest)
+        checkCloud()
     }
 
     private func note(_ latest: [TeamIssue]?) {

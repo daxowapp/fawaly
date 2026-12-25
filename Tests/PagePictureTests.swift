@@ -12,7 +12,7 @@ import Testing
 struct PagePictures {
     private static let team = TeamSettings(primary: .claude, advisor: .codex, workers: [.zai, .minimax, .kimi, .ollama], designer: .gemini)
 
-    private func model(arabic: Bool, trouble: Bool = false) throws -> AppModel {
+    private func model(arabic: Bool, trouble: Bool = false, cloud: Date? = nil) throws -> AppModel {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-pictures-" + UUID().uuidString)
         var state = WorkshopState()
         state.onboardingVersion = 2
@@ -59,16 +59,20 @@ struct PagePictures {
                           job(.minimax, "handed_over", "مراجعة الأمان", "Security review", ago: 20_000) { $0.handedTo = .zai; $0.failed = true }],
                    cooldowns: [.minimax: Cooldown(reason: .plan, until: Date().addingTimeInterval(5_400))],
                    limits: [.codex: PlanLimits(windows: [.init(minutes: 300, used: 35, resets: Date().addingTimeInterval(7_000)), .init(minutes: 10_080, used: 61, resets: Date().addingTimeInterval(300_000))]),
-                            .minimax: PlanLimits(windows: [.init(minutes: 300, used: 100, resets: Date().addingTimeInterval(5_400))])])
+                            .minimax: PlanLimits(windows: [.init(minutes: 300, used: 100, resets: Date().addingTimeInterval(5_400))])],
+                   cloud: cloud)
         return model
     }
 
     private func draw(_ page: AppPage, _ model: AppModel, dark: Bool = false, height: CGFloat, folds: Bool = false, to name: String) async throws {
-        let size = NSSize(width: 1060, height: height)
+        try await draw(WorkshopLayout(page: .constant(page)).environmentObject(model).environment(\.showsFolds, folds), dark: dark, size: NSSize(width: 1060, height: height), to: name)
+    }
+
+    private func draw(_ content: some View, dark: Bool, size: NSSize, to name: String) async throws {
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let view = NSHostingView(rootView: WorkshopLayout(page: .constant(page)).environmentObject(model).environment(\.showsFolds, folds)
+        let view = NSHostingView(rootView: content
             .frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
         view.frame = NSRect(origin: .zero, size: size)
         window.contentView = view
@@ -92,6 +96,11 @@ struct PagePictures {
             }
             try await draw(.home, try self.model(arabic: arabic, trouble: true), height: 1_100, to: "\(language)-home-trouble")
             try await draw(.connection, try self.model(arabic: arabic, trouble: true), height: 1_100, to: "\(language)-connection-trouble")
+            try await draw(.home, try self.model(arabic: arabic), height: 1_100, to: "\(language)-home-cloud-offer")
+            try await draw(.connection, try self.model(arabic: arabic, cloud: Date()), height: 2_000, folds: true, to: "\(language)-connection-cloud-connected")
+            for cloud in [nil, Date()] {
+                try await draw(CloudGuideView().environmentObject(try self.model(arabic: arabic, cloud: cloud)), dark: !arabic, size: NSSize(width: 620, height: 600), to: "\(language)-cloud-guide" + (cloud == nil ? "" : "-connected"))
+            }
         }
     }
 }

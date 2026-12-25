@@ -291,20 +291,26 @@ struct ClientLink: Sendable {
 /// this app does not know, it is the only sign that the user has added the connection.
 struct ClientSeen: Codable, Equatable {
     static let setup = "fawaly-setup"
+    static let cloud = "fawaly-cloud"
     var name: String
     var at = Date()
 
     private static func file(_ primary: EngineAgent, _ root: URL) -> URL { root.appendingPathComponent("clients/" + primary.rawValue + ".json") }
+    private static func cloudFile(_ root: URL) -> URL { root.appendingPathComponent("clients/cloud.json") }
     static func load(_ primary: EngineAgent, root: URL) -> ClientSeen? {
         (try? Data(contentsOf: file(primary, root))).flatMap { try? JSONDecoder().decode(ClientSeen.self, from: $0) }
+    }
+    static func loadCloud(root: URL) -> ClientSeen? {
+        (try? Data(contentsOf: cloudFile(root))).flatMap { try? JSONDecoder().decode(ClientSeen.self, from: $0) }
     }
     static func forget(_ primary: EngineAgent, root: URL) { try? FileManager.default.removeItem(at: file(primary, root)) }
 
     /// The app's own check opens the same connection and says nothing about the user's program.
+    /// The cloud plugin opens it as Claude, and gets its own file so the two never mix.
     static func note(_ primary: EngineAgent, _ info: Any?, root: URL) {
         let info = info as? [String: Any], name = info?["title"] as? String ?? info?["name"] as? String ?? ""
         guard info?["name"] as? String != setup else { return }
-        let file = file(primary, root)
+        let file = info?["name"] as? String == cloud ? cloudFile(root) : file(primary, root)
         try? Paths.ensurePrivateDirectory(file.deletingLastPathComponent())
         try? JSONEncoder().encode(ClientSeen(name: String(name.prefix(60)))).write(to: file, options: .atomic)
     }

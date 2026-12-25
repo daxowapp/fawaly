@@ -19,6 +19,7 @@ struct TeamHomeView: View {
             workers
             advisors
             project
+            if team.primary == .claude { CloudCard() }
         }
         .assistantEditor($editing)
         .sheet(isPresented: $guide) { ToolGuideView().environmentObject(model) }
