@@ -41,7 +41,8 @@ impl TeamJobLog {
         let connection = open(&self.root)?;
         let mut statement = connection.prepare("SELECT payload FROM team_jobs ORDER BY started DESC LIMIT ?1")?;
         let rows = statement.query_map([limit.max(1)], |row| row.get::<_, Vec<u8>>(0))?;
-        rows.map(|row| Ok(serde_json::from_slice(&row?)?)).collect()
+        // One record that cannot be read must not hide the rest of the history.
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.iter().filter_map(|payload| serde_json::from_slice(payload).ok()).collect())
     }
 
     pub fn get(&self, id: Uuid) -> Result<Option<TeamJob>> {
@@ -162,7 +163,7 @@ impl ConsultLog {
         let connection = open(&self.root)?;
         let mut statement = connection.prepare("SELECT record FROM consults ORDER BY created DESC, id DESC LIMIT ?1")?;
         let rows = statement.query_map([limit.clamp(1, 1000)], |row| row.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.iter().filter_map(|record| serde_json::from_str(record).ok()).collect())
     }
 
     /// Open consultations older than 24 hours become "no decision recorded".
@@ -175,7 +176,7 @@ impl ConsultLog {
         };
         let now = Utc::now();
         for text in records {
-            let mut record: ConsultRecord = serde_json::from_str(&text)?;
+            let Ok(mut record) = serde_json::from_str::<ConsultRecord>(&text) else { continue };
             if now - record.created > Duration::hours(24) {
                 record.status = ConsultStatus::NoDecision;
                 record.updated = now;
@@ -273,6 +274,8 @@ mod tests {
             confinement: None,
             git_changes: vec![],
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         }
     }
 

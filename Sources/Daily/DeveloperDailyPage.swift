@@ -96,7 +96,7 @@ struct DeveloperDailyPage: View {
                     }
                     Text(model.text("مصادر أصلية. تحديث يومي عند فتح الصفحة. القهوة عليك؛ من غير رصيد AI.", "Original sources. Updated daily when opened. Coffee required; AI credits not required.")).font(.caption).foregroundStyle(.secondary)
                     if let checked = daily.snapshot.checkedAt {
-                        Text(model.text("آخر فحص: ", "Last checked: ") + checked.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        Text(model.text("آخر فحص: ", "Last checked: ") + WorkshopCopy.time(checked, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
                     }
                     if !daily.snapshot.failures.isEmpty {
                         DisclosureGroup(model.text("بعض المصادر لم تتحدّث — التفاصيل", "Some sources did not refresh — details")) {
@@ -140,7 +140,7 @@ struct DeveloperDailyPage: View {
                         HStack {
                             Link(source.name, destination: source.feed)
                             if let updated = daily.snapshot.sourceUpdatedAt?[source.id] {
-                                Text(model.text("آخر تحديث ناجح: ", "Last successful update: ") + updated.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                Text(model.text("آخر تحديث ناجح: ", "Last successful update: ") + WorkshopCopy.time(updated, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
                             } else { Text(model.text("لم ينجح التحديث بعد", "Not refreshed successfully yet")).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
@@ -173,7 +173,7 @@ struct DeveloperDailyPage: View {
     }
     @ViewBuilder private func metadata(_ article: DailyArticle) -> some View {
         Text(article.source?.name ?? model.text("الناشر", "Publisher")).font(.caption.weight(.semibold))
-        Text(model.text("نشر المصدر: ", "Published: ") + article.published.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+        Text(model.text("نشر المصدر: ", "Published: ") + WorkshopCopy.time(article.published, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
         if daily.reading.read.contains(article.id) { Label(model.text("مقروء", "Read"), systemImage: "checkmark").font(.caption) }
         Text(article.topic.title(model.arabic)).font(.caption).padding(5).background(Workshop.yellow.opacity(0.15), in: Capsule())
     }

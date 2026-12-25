@@ -95,3 +95,21 @@ import Testing
     let found = TasksLedgerQuery.filtered(work: [], jobs: model.teamJobs, filter: .all, search: "old searchable")
     #expect(found.map(\.title) == ["History 0"])
 }
+
+@Test @MainActor func savedOrdersFollowTheTeam() throws {
+    var policy = DelegationPolicy()
+    policy.orders = ["code": [.zai, .kimi], "review": [.minimax], "general": [.kimi, .zai]]
+    let team = TeamSettings(primary: .claude, advisor: nil, workers: [.kimi, .deepseek])
+    #expect(policy.workers(kind: "code", team: team) == [.kimi, .deepseek], "a worker who joined can be chosen")
+    #expect(policy.workers(kind: "review", team: team) == team.workers)
+    policy.orders["general"] = [.deepseek, .kimi]
+    #expect(policy.workers(kind: "translation", team: team) == [.deepseek, .kimi], "an unknown kind counts as general")
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("delegation-follow-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var state = WorkshopState(); state.team = team; state.delegationPolicy = policy
+    try WorkshopStore(root: root).save(state)
+    let model = AppModel(root: root)
+    #expect(throws: FawalyError.self) { try model.saveDelegationPolicy(policy, advisors: state.advisors) }
+    try model.saveDelegationPolicy(policy.following(team), advisors: state.advisors)
+}

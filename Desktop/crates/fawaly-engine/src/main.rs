@@ -1,16 +1,19 @@
 //! Console engine started by Codex or Claude Code over MCP stdio.
 
 use fawaly_core::bridge::Bridge;
+use fawaly_core::claude_hook;
 use fawaly_core::client_link::{self, ClientLink};
 use fawaly_core::confine;
 use fawaly_core::mcp::Server;
 use fawaly_core::model::Agent;
 use fawaly_core::secrets::{SecretStore, SystemSecrets};
 use fawaly_core::{native, process, Engine, Error, Result};
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// A Write call carries the whole new file.
+const HOOK_INPUT_LIMIT: u64 = 64 * 1024 * 1024;
 const USAGE: &str = "Usage: sudo-interns-engine mcp --client codex|claude, status, version, allow-workspace PATH, deny-workspace PATH, disconnect, confine-probe";
 
 /// Agent apps start MCP servers with a trimmed environment. The stable launcher
@@ -89,6 +92,19 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
             let link = ClientLink::new(engine()?);
             for primary in Agent::PRIMARY {
                 let _ = link.disconnect(primary);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        // Started by Claude Code around its edits. It must never get in the way of
+        // the user's session, so every problem ends quietly.
+        Some("hook") if arguments.len() == 2 => {
+            let mut input = Vec::new();
+            let readable = std::io::stdin().take(HOOK_INPUT_LIMIT).read_to_end(&mut input).is_ok();
+            let worker = std::env::var_os("DELEGATE_WORKER_DEPTH").is_some_and(|value| !value.is_empty());
+            if let (true, false, Ok(engine)) = (readable, worker, engine()) {
+                if let Some(reply) = claude_hook::respond(&Bridge::new(engine, Some(Agent::Claude)), &arguments[1], &input) {
+                    println!("{reply}");
+                }
             }
             Ok(ExitCode::SUCCESS)
         }

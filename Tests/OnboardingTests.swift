@@ -123,7 +123,7 @@ private actor SetupFixture {
         if command.arguments.contains("--json") { return LoginReply(exitCode: 0, output: "{\"loggedIn\":true}", errorOutput: "Diagnostic on stderr") }
         return LoginReply(exitCode: 0, output: "", errorOutput: "Logged in using ChatGPT")
     })
-    for agent in EngineAgent.primaryAgents {
+    for agent in [EngineAgent.codex, .claude] {
         let command = try service.command(agent, login: true)
         #expect(command.directory == config.nativeAuthDirectory(agent))
         #expect(command.environment["ANTHROPIC_API_KEY"] == nil)
@@ -257,6 +257,26 @@ private actor SetupFixture {
     #expect(!FileManager.default.fileExists(atPath: authentication.appendingPathComponent("config.toml").path))
     #expect(!configuration.isReady(.kimi))
     #expect(!KimiWorker.hasCredentials(authentication))
+}
+
+@Test func aCheckThatDidNotFinishKeepsTheSignIn() async throws {
+    let root = try setupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let configuration = EngineConfiguration(root: root)
+    for agent in EngineAgent.nativeAgents { try configuration.recordNativeSignIn(agent, connected: true) }
+    let credentials = configuration.nativeAuthDirectory(.kimi).appendingPathComponent("credentials")
+    try Paths.ensurePrivateDirectory(credentials)
+    try Data("fixture".utf8).write(to: credentials.appendingPathComponent("fixture.json"))
+    func service(_ exitCode: Int32) -> NativeSignIn { NativeSignIn(configuration: configuration, execute: { _, _, _ in LoginReply(exitCode: exitCode, output: "") }) }
+
+    // The app kills its checks when it quits, and it quits to update itself.
+    for agent in EngineAgent.nativeAgents {
+        await #expect(throws: FawalyError.self) { try await service(128 + SIGKILL).verify(agent) }
+        #expect(configuration.hasNativeSignIn(agent), "\(agent.label) was not signed out")
+    }
+    await #expect(throws: FawalyError.self) { try await service(1).verify(.kimi) }
+    #expect(configuration.hasNativeSignIn(.kimi))
+    #expect(try await !service(0).verify(.kimi), "no provider means signed out")
 }
 
 @Test func kimiVerificationURLsStayOnOfficialHosts() {

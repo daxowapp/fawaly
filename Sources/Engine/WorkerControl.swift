@@ -3,6 +3,8 @@ import Foundation
 enum WorkerContext {
     @TaskLocal static var stopFile: URL?
     @TaskLocal static var modelPreference: WorkerModelPreference?
+    /// The caller holds the project's lock for several workers at once.
+    @TaskLocal static var projectHeld = false
 }
 
 struct WorkerStopped: LocalizedError {

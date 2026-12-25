@@ -8,7 +8,7 @@ use fawaly_core::model::*;
 use fawaly_core::signin::NativeSignIn;
 use fawaly_core::skills::{self, InstallPlan, ProjectSkills, Scope};
 use fawaly_core::store::{apply_team, commit_team as commit_team_edit, load_daily, remove_app_data, restore_team_link, shown_reading, ApiAssistant, ApiAssistantStore, TeamLinkMarker, WorkshopStore};
-use fawaly_core::{installer, openrouter, paths, secrets, support, Engine};
+use fawaly_core::{claude_hook, health, installer, native, openrouter, paths, secrets, support, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -73,7 +73,11 @@ fn services(app: &App) -> Reply<Vec<Value>> {
                 "label": agent.label(),
                 "native": agent.is_native(),
                 "primaryCapable": agent.is_primary(),
-                "billing": agent.billing(),
+                "billing": app.engine.billing(*agent),
+                "subscription": app.engine.billing(*agent) == "subscription",
+                "planAvailable": ApiAssistant::plan(*agent).is_some(),
+                "planModel": ApiAssistant::plan(*agent).map(|(_, model)| model),
+                "meteredModel": preset.as_ref().map(|value| value.model.clone()),
                 "installed": app.engine.executable(*agent).is_some(),
                 "ready": app.engine.is_ready(*agent),
                 "working": app.engine.is_working(*agent),
@@ -89,6 +93,12 @@ fn services(app: &App) -> Reply<Vec<Value>> {
         .collect()
 }
 
+/// The agents the user already has, so that a first setup can start with one.
+fn present_primaries(app: &App) -> Vec<Agent> {
+    let link = ClientLink::new(app.engine.clone());
+    Agent::ALL.iter().copied().filter(|agent| agent.is_primary() && link.is_present(*agent)).collect()
+}
+
 #[tauri::command(async)]
 fn bootstrap(app: State<'_, App>) -> Reply<Value> {
     let state = load_state(&app)?;
@@ -98,6 +108,7 @@ fn bootstrap(app: State<'_, App>) -> Reply<Value> {
         "platform": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH},
         "capabilities": support::capabilities(&app.engine),
         "workspaces": app.engine.workspaces().map_err(text)?,
+        "presentPrimaries": present_primaries(&app),
         "version": fawaly_core::VERSION,
         "selftest": std::env::var_os(SELFTEST_FILE).is_some(),
     }))
@@ -140,6 +151,7 @@ struct RulesInput {
     timeout_seconds: u64,
     orders: std::collections::BTreeMap<String, Vec<Agent>>,
     allow_paid_fallback: bool,
+    allow_direct_edits: bool,
     allow_unconfined_windows_kimi: bool,
     allow_unconfined_linux_workers: bool,
 }
@@ -179,6 +191,7 @@ fn save_rules(app: State<'_, App>, rules: RulesInput) -> Reply<()> {
         state.advisors.max_rounds = rules.max_rounds;
         state.advisors.timeout_minutes = rules.timeout_minutes;
         state.allow_paid_fallback = rules.allow_paid_fallback;
+        state.allow_direct_edits = rules.allow_direct_edits;
         state.allow_unconfined_windows_kimi = rules.allow_unconfined_windows_kimi;
         state.allow_unconfined_linux_workers = rules.allow_unconfined_linux_workers;
         Ok(())
@@ -200,15 +213,52 @@ fn cancel_operation(app: State<'_, App>) {
     app.cancel.store(true, Ordering::SeqCst);
 }
 
+/// Installs what an assistant runs on and says whether it is signed in. A plan
+/// runs on Claude Code and signs in with its key, so only the tool is prepared.
 #[tauri::command(async)]
 fn prepare_service(app: State<'_, App>, agent: String) -> Reply<Value> {
     let agent = parse_agent(&agent)?;
     app.cancel.store(false, Ordering::SeqCst);
-    if app.engine.executable(agent).is_none() {
-        installer::install(&app.engine, agent, &app.cancel).map_err(text)?;
+    let Some(tool) = app.engine.runner(agent) else {
+        return Ok(json!({"connected": app.engine.is_ready(agent)}));
+    };
+    if !installer::works(&app.engine, tool) {
+        installer::install(&app.engine, tool, &app.cancel).map_err(text)?;
     }
-    let connected = NativeSignIn::new(app.engine.clone()).verify(agent, &app.cancel).unwrap_or(false);
-    Ok(json!({"connected": connected}))
+    if !agent.is_native() {
+        return Ok(json!({"connected": app.engine.is_ready(agent)}));
+    }
+    // The service being installed is what matters here. A sign-in that could not
+    // be checked is shown as not connected, with the reason.
+    Ok(match NativeSignIn::new(app.engine.clone()).verify(agent, &app.cancel) {
+        Ok(connected) => json!({"connected": connected}),
+        Err(error) => json!({"connected": false, "message": error.to_string()}),
+    })
+}
+
+#[tauri::command(async)]
+fn team_health(app: State<'_, App>) -> Reply<Vec<health::Issue>> {
+    health::check(&ClientLink::new(app.engine.clone())).map_err(text)
+}
+
+/// `tools_only` is the unattended repair at launch. It installs what the team runs
+/// on and never edits the settings of the user's own agent.
+#[tauri::command(async)]
+fn repair_team(window: tauri::Window, app: State<'_, App>, tools_only: bool) -> Reply<health::Repair> {
+    app.cancel.store(false, Ordering::SeqCst);
+    let link = ClientLink::new(app.engine.clone());
+    health::repair(&link, &engine_source()?, tools_only, &app.cancel, &|issue| {
+        let _ = window.emit("repair-step", issue);
+    })
+    .map_err(text)
+}
+
+#[tauri::command(async)]
+fn stop_job(app: State<'_, App>, id: String) -> Reply<()> {
+    let id = uuid::Uuid::parse_str(&id).map_err(|_| "Unknown task.".to_string())?;
+    let job = TeamJobLog::new(&app.engine.root).get(id).map_err(text)?.ok_or("Unknown task.")?;
+    let primary = job.primary.ok_or("This task cannot be stopped from here.")?;
+    app.engine.request_stop(id, primary).map_err(text)
 }
 
 #[tauri::command(async)]
@@ -219,6 +269,18 @@ fn sign_in(window: tauri::Window, app: State<'_, App>, agent: String, region: Op
     NativeSignIn::new(app.engine.clone())
         .sign_in(agent, region.as_deref().unwrap_or("global"), &app.cancel, &move |url| {
             let _ = notify.emit("signin-url", url);
+        })
+        .map_err(text)
+}
+
+/// The user's own command, not the copy this app keeps for its workers.
+#[tauri::command(async)]
+fn sign_in_primary(window: tauri::Window, app: State<'_, App>) -> Reply<()> {
+    let team = load_state(&app)?.team.ok_or("Choose your team first.")?;
+    app.cancel.store(false, Ordering::SeqCst);
+    ClientLink::new(app.engine.clone())
+        .sign_in(team.primary, &app.cancel, &move |url| {
+            let _ = window.emit("signin-url", url);
         })
         .map_err(text)
 }
@@ -301,8 +363,8 @@ fn revoke_project(app: State<'_, App>, path: String) -> Reply<()> {
 }
 
 fn official_link(value: &str) -> bool {
-    const HOSTS: [&str; 22] = [
-        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "console.anthropic.com", "platform.claude.com",
+    const HOSTS: [&str; 23] = [
+        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com",
         "www.kimi.com", "www.kimi.ai", "kimi.com", "kimi.ai", "auth.kimi.com", "auth.kimi.ai", "z.ai", "docs.z.ai", "platform.minimax.io", "platform.deepseek.com",
         "nagdy.me", "openai.com", "github.blog", "huggingface.co",
     ];
@@ -324,6 +386,7 @@ fn activity(app: State<'_, App>) -> Reply<Value> {
     Ok(json!({
         "jobs": TeamJobLog::new(&app.engine.root).recent(500).map_err(text)?,
         "consults": log.recent(200).map_err(text)?,
+        "pulse": claude_hook::pulse(&app.engine).map_err(text)?,
     }))
 }
 
@@ -337,6 +400,7 @@ struct AssistantInput {
     use_pending_openrouter: Option<bool>,
     daily_request_limit: Option<u32>,
     enabled: Option<bool>,
+    subscription: Option<bool>,
 }
 
 #[tauri::command(async)]
@@ -347,6 +411,9 @@ fn save_assistant(app: State<'_, App>, input: AssistantInput) -> Reply<()> {
     }
     let store = ApiAssistantStore::new(&app.engine.root);
     let mut assistant = store.load(agent).map_err(text)?.unwrap_or_else(|| ApiAssistant::preset(agent));
+    if let Some(subscription) = input.subscription {
+        assistant = assistant.billed_by_plan(subscription).map_err(text)?;
+    }
     if let Some(endpoint) = input.endpoint.filter(|value| !value.trim().is_empty()) {
         assistant.endpoint = endpoint.trim().to_string();
     }
@@ -379,11 +446,14 @@ fn remove_assistant(app: State<'_, App>, agent: String) -> Reply<()> {
     ApiAssistantStore::new(&app.engine.root).remove_with_key(app.engine.secrets.as_ref(), agent).map_err(text)
 }
 
-/// A real, billed request. It runs only from the explicit Save & test button.
+/// A real request, billed unless it runs on a plan. It runs only from the explicit Save & test button.
 #[tauri::command(async)]
 fn test_assistant(app: State<'_, App>, agent: String) -> Reply<String> {
     let agent = parse_agent(&agent)?;
     let assistant = ApiAssistantStore::new(&app.engine.root).load(agent).map_err(text)?.ok_or("Save this assistant first.")?;
+    if assistant.subscription {
+        return native::run(&app.engine, agent, "Reply with exactly: ready", None, 120, None, Some(assistant.model)).and_then(|outcome| outcome.answer).map_err(text);
+    }
     ApiWorker { engine: &app.engine, transport: app.engine.transport.clone(), stop_file: None }
         .run(&assistant, "Reply with exactly: ready", None, 60)
         .map_err(text)
@@ -561,7 +631,7 @@ fn main() {
         })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
-            bootstrap, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, finish_onboarding, cancel_operation, prepare_service, sign_in, sign_out, connect_team, connection_status,
+            bootstrap, team_health, repair_team, stop_job, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, finish_onboarding, cancel_operation, prepare_service, sign_in, sign_in_primary, sign_out, connect_team, connection_status,
             disconnect_team, choose_project, pick_folder, revoke_project, open_link, activity, save_assistant, remove_assistant, test_assistant, list_models,
             set_worker_model, openrouter_sign_in, skills_list, skills_preview, skills_install, daily_load, daily_mark, daily_brief, remove_my_data
         ])

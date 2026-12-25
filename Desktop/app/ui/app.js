@@ -10,6 +10,7 @@ const ui = {
   step: 0,
   busy: null,
   phases: {},
+  reasons: {},
   browserUrl: null,
   issue: null,
   draft: null,
@@ -17,6 +18,9 @@ const ui = {
   region: "global",
   activity: null,
   link: null,
+  health: null,
+  failures: [],
+  repairing: null,
   skillsScope: "project",
   skillsDir: null,
   skills: null,
@@ -137,8 +141,102 @@ function toast(message) {
   toastTimer = setTimeout(() => node.classList.remove("show"), 5200);
 }
 
+/** The engine words its errors in English, because agents read them too. */
+const KNOWN = {
+  "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
+  "This assistant or project is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
+  "Sudo Interns is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
+  "The official service download could not be verified.": "ما قدرناش نتأكد إن الملف اللي نزل هو الرسمي. جرّب تاني.",
+  "The download did not pass its integrity check. Please retry.": "الملف اللي نزل مش سليم. جرّب تاني.",
+  "The downloaded service could not be verified or prepared.": "الملف نزل، بس ما قدرناش نتأكد منه أو نجهّزه. جرّب تاني.",
+  "The official download service is unavailable. Please retry.": "موقع التنزيل الرسمي مش بيرد. راجع الإنترنت وجرّب تاني.",
+  "The official service manifest is incomplete.": "بيانات التنزيل الرسمية ناقصة. جرّب تاني بعد شوية.",
+  "The official Claude Code version could not be read.": "ما قدرناش نعرف آخر نسخة رسمية من Claude Code. جرّب تاني.",
+  "The service could not be located after preparation.": "التجهيز خلص بس البرنامج مش موجود. جرّب تاني.",
+  "This service needs to be prepared first.": "الخدمة دي محتاجة تتجهّز الأول.",
+  "Sign-in was not completed. You can retry from this screen.": "تسجيل الدخول ما كملش. تقدر تجرّب تاني من هنا.",
+  "The service has not confirmed your sign-in yet.": "الخدمة لسه ما أكدتش تسجيل دخولك. استنى لحظة وجرّب تاني.",
+  "Sign-in timed out. Please try again.": "وقت تسجيل الدخول خلص. جرّب تاني.",
+  "The sign-in process could not be started or monitored.": "تسجيل الدخول ما بدأش. جرّب تاني.",
+  "Sign-out could not be completed. Please retry.": "تسجيل الخروج ما كملش. جرّب تاني.",
+  "Prepare your primary agent first.": "جهّز الأجنت الأساسي الأول.",
+  "Secure sign-in could not be prepared.": "تسجيل الدخول الآمن ما اتجهّزش. جرّب تاني.",
+  "Invalid sign-in callback. No account was connected.": "رد تسجيل الدخول مش سليم. مفيش حساب اتربط.",
+  "Open your browser to connect OpenRouter.": "افتح المتصفح عشان تربط OpenRouter.",
+  "The local sign-in callback could not start.": "تسجيل الدخول ما قدرش يستقبل رد المتصفح. جرّب تاني.",
+  "OpenRouter sign-in timed out. Try again.": "وقت تسجيل الدخول في OpenRouter خلص. جرّب تاني.",
+  "OpenRouter authorization could not be completed. Try again or use an API key.": "الربط بـOpenRouter ما كملش. جرّب تاني أو استخدم مفتاح API.",
+  "The team connection could not be saved in your primary agent. Please retry.": "ربط الفريق ما اتحفظش عند الأجنت الأساسي. جرّب تاني.",
+  "The primary agent has not confirmed its team settings. Please retry.": "الأجنت الأساسي ما أكدش إعدادات الفريق. جرّب تاني.",
+  "The team connection was saved, but its engine check failed. Please retry.": "الربط اتحفظ، بس فحص تشغيله فشل. جرّب تاني.",
+  "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.": "ملف إعدادات Claude Code ما اتقراش، فسبناه زي ما هو. صلّح ~/.claude/settings.json وجرّب تاني.",
+  "Choose a different agent for each team role.": "اختار أجنت مختلف لكل دور في الفريق.",
+  "Enter a valid service key.": "المفتاح اللي كتبته مش سليم. انسخه تاني كامل.",
+  "Enter this service's key first.": "اكتب مفتاح الخدمة الأول.",
+  "The service key is invalid.": "مفتاح الخدمة مش سليم.",
+  "This service has no subscription plan the app can use.": "الخدمة دي مفيهاش اشتراك التطبيق يقدر يستخدمه.",
+  "This provider must use its official API host. Choose a custom service for another host.": "الخدمة دي لازم تستخدم رابطها الرسمي. لو عندك رابط تاني، اختار خدمة مخصصة.",
+  "A subscription must use the provider's official plan address.": "الاشتراك لازم يستخدم الرابط الرسمي بتاعه.",
+  "OpenRouter must use its official chat endpoint.": "OpenRouter لازم يستخدم الرابط الرسمي بتاعه.",
+  "Invalid assistant configuration file.": "ملف إعدادات المساعدين مش سليم.",
+  "The provider model list is unavailable. Keep the configured model.": "قائمة الموديلات مش متاحة دلوقتي. كمّل بالموديل المكتوب.",
+  "This assistant reached your local daily API-request cap. Change the cap in Sudo Interns or wait until the next UTC day. No fallback was sent.": "المساعد وصل حد الطلبات اليومي اللي إنت حاطه. زوّده من إعداداته أو استنى لبكرة. ما اتبعتش طلب بديل.",
+  "The service returned invalid JSON.": "رد الخدمة مش مفهوم. جرّب تاني.",
+  "No assistant response was returned.": "الخدمة ما رجّعتش أي رد.",
+  "No assistant content was returned.": "الخدمة ما رجّعتش أي رد.",
+  "No usable final response was returned.": "الخدمة ما رجّعتش رد ينفع نستخدمه.",
+  "The API worker reached its time limit. Review any partial edits.": "العامل عدّى الوقت المسموح للمهمة. راجع أي تعديلات ما كملتش.",
+  "The API worker reached its round limit. Review partial edits before continuing.": "العامل خلّص عدد الجولات المسموح. راجع أي تعديلات ما كملتش قبل ما تكمّل.",
+  "The worker conversation reached its size limit.": "المحادثة مع العامل وصلت أقصى حجم. قسّم المهمة لأجزاء أصغر.",
+  "Connect this assistant in Sudo Interns first.": "اربط المساعد ده في الفواعلي الأول.",
+  "Sudo Interns could not start the worker process.": "العامل ما بدأش. جرّب تاني.",
+  "Sudo Interns lost the worker process.": "الاتصال بالعامل اتقطع. راجع المشروع قبل ما تجرّب تاني.",
+  "The worker exceeded its output limit.": "رد العامل أكبر من المسموح. قسّم المهمة لأجزاء أصغر.",
+  "Workspace access is off. Choose and approve this project folder from the Sudo Interns home screen first.": "الوصول للمشاريع مقفول. اختار فولدر المشروع ووافق عليه من الصفحة الرئيسية الأول.",
+  "Choose a specific, existing project folder.": "اختار فولدر مشروع محدد وموجود.",
+  "Invalid worker model identifier.": "اسم الموديل مش سليم.",
+  "Choose a timeout from 1 to 3600 seconds and an order of assigned workers.": "اختار وقت من ثانية لحد ساعة، وترتيب للفواعلي اللي في فريقك.",
+  "A skill download did not match its pinned checksum. Nothing was installed.": "ملف المهارة اللي نزل مش مطابق للأصلي. ما اتسطّبش حاجة.",
+  "This package is already installed. Existing files were preserved.": "المهارة دي متسطّبة بالفعل. ملفاتك زي ما هي.",
+  "This project already has a skill with the same name, possibly in another folder. It was preserved.": "المشروع فيه مهارة بنفس الاسم. سبناها زي ما هي.",
+  "An existing instruction section differs. Review it before installing.": "فيه تعليمات موجودة مختلفة عن اللي هنضيفها. راجعها قبل التثبيت.",
+  "The installation scope changed. Review the destination again.": "مكان التثبيت اتغيّر. راجعه تاني.",
+};
+/** Why a worker stopped. What a service itself said stays in its own words. */
+const STOPPED = {
+  "The worker stopped. It reported: ": "العامل اتوقف. ده اللي قاله: ",
+  "The worker exited before returning a result. Check its isolated sign-in and CLI version.": "العامل اتوقف قبل ما يرجّع نتيجة. راجع تسجيل دخوله من صفحة المساعدين.",
+  "The worker exceeded its time limit.": "العامل عدّى الوقت المسموح للمهمة. تقدر تزوّده من قواعد التفويض.",
+  "The worker rejected its isolated sign-in. Reconnect it in Services.": "تسجيل دخول العامل اترفض. اربطه تاني من صفحة المساعدين.",
+  "Stopped by the user. Review any partial changes before continuing.": "إنت وقّفت المهمة. راجع أي تعديلات ما كملتش.",
+};
+/** What an API assistant reports when its service answers with an error. */
+const REFUSED = [
+  ["The service rejected the key. Check it in Assistants & plans.", "الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات."],
+  ["The account has no balance left.", "رصيد الحساب خلص."],
+  ["The service does not know this address or model.", "الخدمة مش عارفة الرابط أو الموديل ده."],
+  ["The account reached a limit at the service, or its balance ran out.", "الحساب وصل حد عند الخدمة، أو رصيده خلص."],
+  ["The service has a problem on its side. Try again later.", "فيه مشكلة عند الخدمة نفسها. جرّب بعد شوية."],
+  ["Check the key, model or provider limits.", "راجع المفتاح أو الموديل أو حدود الخدمة."],
+  [" No automatic retry or paid fallback was sent.", " ما اتبعتش محاولة تانية ولا طلب مدفوع بديل."],
+  [" It said: ", " وده ردها: "],
+];
+function refused(message) {
+  const status = / returned HTTP (\d{3})\./;
+  if (!/^[^\n]{1,40} returned HTTP \d{3}\. /.test(message)) return null;
+  return REFUSED.reduce((text, [english, arabic]) => text.replace(english, () => arabic), message.replace(status, " رفضت الطلب (HTTP $1)."));
+}
+function problem(error) {
+  const message = String(error);
+  if (!ui.arabic) return message;
+  const known = KNOWN[message] ?? refused(message);
+  if (known) return known;
+  const reason = Object.keys(STOPPED).find((english) => message.startsWith(english));
+  return reason ? STOPPED[reason] + message.slice(reason.length).replace(" Review the workspace for partial edits.", " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.") : message;
+}
+
 function report(error) {
-  toast(String(error));
+  toast(problem(error));
 }
 
 /* ---------- Data ---------- */
@@ -242,6 +340,12 @@ const BILLING = () => ({
 
 /* ---------- Team editor ---------- */
 
+// A first setup starts with the primary the user already has.
+function suggestedTeam() {
+  const present = ui.data.presentPrimaries;
+  return present.length === 1 ? { primary: present[0], advisor: null, workers: [] } : { primary: "codex", advisor: "claude", workers: [] };
+}
+
 function selectableAgents() {
   return ui.data.services.filter((item) => item.native || item.configured || ["openrouter", "deepseek", "minimax", "zai", "ollama", "lmstudio"].includes(item.agent)).map((item) => item.agent);
 }
@@ -298,6 +402,7 @@ function teamEditor() {
         )
       ),
     h("h3", {}, t("الفواعلي", "Workers")),
+    !team.workers.length && h("div", { class: "notice", "data-testid": "no-workers" }, t("اختار واحد على الأقل. من غير فواعلي مفيش شغل هيتوزّع.", "Choose at least one. Without workers, no work is handed over.")),
     workers.map((agent) =>
       h(
         "label",
@@ -340,22 +445,25 @@ function statusLine(agent) {
     "div",
     { class: "status-line" },
     h("div", { class: "row" }, active && h("span", { class: "spin", "aria-hidden": "true" }), h("strong", {}, label(agent))),
-    h("span", { class: `badge ${service(agent).ready ? "good" : phase === "failed" ? "bad" : ""}` }, phaseText(agent))
+    h("span", { class: `badge ${service(agent).ready ? "good" : phase === "failed" ? "bad" : ""}` }, phaseText(agent)),
+    ui.reasons[agent] && !service(agent).ready && h("p", { class: "muted small", dir: "auto", style: "flex-basis:100%" }, ui.reasons[agent])
   );
 }
 
+// One service that cannot be prepared must not keep the others, or the team, waiting.
 async function prepareServices(agents) {
   for (const agent of agents) {
     if (!service(agent).native) continue;
     ui.phases[agent] = service(agent).installed ? "verifying" : "preparing";
+    delete ui.reasons[agent];
     render();
     try {
-      await invoke("prepare_service", { agent });
+      const reply = await invoke("prepare_service", { agent });
       delete ui.phases[agent];
+      if (reply.message) ui.reasons[agent] = reply.message;
     } catch (error) {
       ui.phases[agent] = "failed";
-      await refresh();
-      throw error;
+      ui.reasons[agent] = problem(error);
     }
     await refresh();
     render();
@@ -367,9 +475,11 @@ async function connectNative(agent) {
   try {
     await invoke("sign_in", { agent, region: ui.region });
     delete ui.phases[agent];
+    delete ui.reasons[agent];
     toast(t(`${label(agent)} اتربط.`, `${label(agent)} connected.`));
   } catch (error) {
     ui.phases[agent] = "failed";
+    ui.reasons[agent] = problem(error);
     report(error);
   }
   await refresh();
@@ -401,20 +511,40 @@ const KEY_LINKS = {
   openrouter: "https://openrouter.ai/settings/keys",
 };
 
+const PLAN_NOTES = () => ({
+  zai: t("الشغل بيتحسب على اشتراك GLM Coding Plan، وبيتنفّذ من خلال Claude Code لأن الاشتراك بيدعمه رسميًا. لو Claude Code مش موجود هننزّله.", "Work counts against your GLM Coding Plan. It runs through Claude Code, which the plan officially supports, and the app installs it if it is missing."),
+  minimax: t("الشغل بيتحسب على اشتراك MiniMax. استخدم مفتاح الاشتراك (M Plan)، مش مفتاح الدفع بالاستهلاك. بيتنفّذ من خلال Claude Code، ولو مش موجود هننزّله.", "Work counts against your MiniMax plan. Use the plan's own key (M Plan), not a pay-per-use key. It runs through Claude Code, and the app installs it if it is missing."),
+});
+
 function apiForm(agent) {
   const item = service(agent);
-  const form = (ui.apiForm[agent] ||= { model: item.model || "", key: "", endpoint: item.endpoint || "", query: "", oauth: false });
+  const form = (ui.apiForm[agent] ||= { model: item.model || "", key: "", endpoint: item.endpoint || "", limit: item.dailyRequestLimit, query: "", oauth: false });
   const models = ui.models[agent] || [];
   const custom = ["anthropicAPI", "openAIAPI"].includes(agent);
   const query = form.query.toLowerCase();
   const shown = models.filter((model) => model.toLowerCase().includes(query)).slice(0, 80);
-  const save = (extra) =>
-    invoke("save_assistant", { input: { agent, model: form.model, endpoint: custom ? form.endpoint : null, key: form.key || null, usePendingOpenrouter: form.oauth, ...extra } });
+  // A new GLM or MiniMax connection starts on the user's plan. A saved one keeps its choice.
+  if (item.planAvailable && form.plan === undefined) {
+    form.plan = item.configured ? item.subscription : true;
+    if (!item.configured) form.model = item.planModel;
+  }
+  const save = async () => {
+    await invoke("save_assistant", { input: { agent, model: form.model, endpoint: custom ? form.endpoint : null, key: form.key || null, usePendingOpenrouter: form.oauth, dailyRequestLimit: form.limit, subscription: item.planAvailable ? form.plan : null } });
+    // A plan runs on Claude Code, so the app fetches it when this computer has none.
+    if (form.plan) await invoke("prepare_service", { agent });
+  };
   return h(
     "div",
     { class: "stack" },
     statusLine(agent),
-    h("p", { class: "muted small" }, BILLING()[item.billing]),
+    item.planAvailable &&
+      segmented([["plan", t("اشتراكي", "My subscription")], ["metered", t("بالاستهلاك (مدفوع)", "Pay per use")]], form.plan ? "plan" : "metered", (value) => {
+        form.plan = value === "plan";
+        form.model = form.plan === item.subscription && item.configured ? item.model : form.plan ? item.planModel : item.meteredModel;
+        delete ui.models[agent];
+        render();
+      }, ui.busy),
+    h("p", { class: "muted small" }, form.plan ? PLAN_NOTES()[agent] : BILLING()[item.billing === "subscription" ? "provider_account" : item.billing]),
     agent === "openrouter" &&
       h(
         "div",
@@ -427,12 +557,13 @@ function apiForm(agent) {
     KEY_LINKS[agent] && !form.oauth && h("button", { class: "btn", style: "align-self:flex-start", onclick: () => openLink(KEY_LINKS[agent]) }, t("هات مفتاح من الموقع الرسمي", "Get a key from the official site")),
     custom && h("label", { class: "field" }, t("عنوان الخدمة", "Endpoint"), h("input", { type: "text", dir: "ltr", value: form.endpoint, oninput: (event) => { form.endpoint = event.target.value; } })),
     h("label", { class: "field" }, t("الموديل", "Model"), h("input", { type: "text", dir: "ltr", value: form.model, "data-testid": `model-${agent}`, oninput: (event) => { form.model = event.target.value; } })),
+    !form.plan && !item.local && h("label", { class: "field" }, t("حد طلبات الموديل في اليوم (1–10000)", "Daily model request limit (1–10000)"), h("input", { type: "number", min: 1, max: 10000, value: form.limit, "data-testid": `limit-${agent}`, oninput: (event) => { form.limit = Number(event.target.value); } })),
     h(
       "div",
       { class: "row" },
-      h("button", { class: "btn", disabled: ui.busy, onclick: () => run(`models-${agent}`, async () => { ui.models[agent] = await invoke("list_models", { agent, key: form.key || null, endpoint: custom ? form.endpoint : null }); if (!ui.models[agent].length) toast(t("مفيش موديلات متاحة.", "No models were listed.")); }) }, t("هات قائمة الموديلات", "Load models")),
-      h("button", { class: "btn primary", disabled: ui.busy, "data-testid": `save-${agent}`, onclick: () => run(`save-${agent}`, async () => { await save(); form.key = ""; form.oauth = false; await refresh(); toast(t("اتحفظ.", "Saved.")); }) }, t("احفظ", "Save")),
-      h("button", { class: "btn", disabled: ui.busy, title: t("بيبعت طلب حقيقي ممكن يتحسب عليك.", "Sends one real request, which may be billed."), onclick: () => run(`test-${agent}`, async () => { await save(); await refresh(); const reply = await invoke("test_assistant", { agent }); toast(t(`الرد: ${reply}`, `Reply: ${reply}`)); }) }, t("احفظ وجرّب (طلب مدفوع)", "Save & test (paid request)"))
+      !form.plan && h("button", { class: "btn", disabled: ui.busy, onclick: () => run(`models-${agent}`, async () => { ui.models[agent] = await invoke("list_models", { agent, key: form.key || null, endpoint: custom ? form.endpoint : null }); if (!ui.models[agent].length) toast(t("مفيش موديلات متاحة.", "No models were listed.")); }) }, t("هات قائمة الموديلات", "Load models")),
+      h("button", { class: "btn primary", disabled: ui.busy, "data-testid": `save-${agent}`, onclick: () => run(`save-${agent}`, async () => { await save(); delete ui.reasons[agent]; form.key = ""; form.oauth = false; await refresh(); toast(t("اتحفظ.", "Saved.")); }) }, t("احفظ", "Save")),
+      h("button", { class: "btn", disabled: ui.busy, title: form.plan ? t("بيبعت طلب حقيقي من اشتراكك.", "Sends one real request on your plan.") : t("بيبعت طلب حقيقي ممكن يتحسب عليك.", "Sends one real request, which may be billed."), onclick: () => run(`test-${agent}`, async () => { await save(); await refresh(); const reply = await invoke("test_assistant", { agent }); toast(t(`الرد: ${reply}`, `Reply: ${reply}`)); }) }, form.plan ? t("احفظ وجرّب", "Save & test") : t("احفظ وجرّب (طلب مدفوع)", "Save & test (paid request)"))
     ),
     models.length > 0 &&
       h(
@@ -451,11 +582,14 @@ function connectionList(agents) {
 
 /* ---------- Onboarding ---------- */
 
+// The primary can join as soon as its own tool is there. Anyone still missing is
+// listed on Home, where they can be fixed later.
 function teamReady() {
-  const team = ui.draft;
-  if (!team) return false;
-  const supporters = [team.advisor, ...team.workers].filter(Boolean);
-  return supporters.every((agent) => service(agent).ready) && service(team.primary).installed;
+  return Boolean(ui.draft && service(ui.draft.primary).installed);
+}
+
+function missingSupporters(team) {
+  return [team.advisor, ...team.workers].filter((agent) => agent && !service(agent).ready);
 }
 
 function onboarding() {
@@ -484,13 +618,14 @@ function onboarding() {
       h("h2", {}, t("فريقك جاهز للربط", "Your team is ready to connect")),
       h("div", {}, h("strong", {}, `${t("الأساسي", "Primary")} · ${label(team.primary)}`)),
       supporters.map((agent) => statusLine(agent)),
+      team && missingSupporters(team).length > 0 && h("div", { class: "notice" }, t("اللي مش جاهز هيستنى. هنوصّل الفريق دلوقتي، وتقدر تكمّل الباقي من الصفحة الرئيسية.", "Anyone not ready can wait. The team connects now, and you can finish the rest from Home.")),
       h("p", { class: "muted" }, t(`هنوصّل الفريق بإعدادات ${label(team.primary)}. بعد الربط افتح محادثة جديدة في تطبيق أجنتك، ولو الفريق ما ظهرش أعد فتح التطبيق. الأجنت ممكن يطلب موافقتك على استخدام الفريق.`, `We'll connect the team in ${label(team.primary)}'s settings. Start a new chat afterward. If the team does not appear, reopen your agent app. Your agent may ask you to approve team tools.`)),
       ui.issue && h("div", { class: "notice" }, ui.issue),
     ],
   ];
 
   const next = {
-    0: [t("ابدأ الإعداد", "Start setup"), () => { ui.draft = ui.draft || { primary: "codex", advisor: "claude", workers: [] }; ui.step = 1; render(); }],
+    0: [t("ابدأ الإعداد", "Start setup"), () => { ui.draft = ui.draft || suggestedTeam(); ui.step = 1; render(); }],
     1: [
       t("جهّز الفريق", "Prepare team"),
       () =>
@@ -505,8 +640,8 @@ function onboarding() {
           ui.step = 2;
         }),
     ],
-    2: [t("جهّز الخدمات", "Prepare services"), () => run("prepare", async () => { await prepareServices(natives); ui.step = 3; })],
-    3: [t("التالي", "Continue"), () => { ui.step = 4; render(); }, !teamReady()],
+    2: [t("جهّز الخدمات", "Prepare services"), () => run("prepare", async () => { await prepareServices(natives); if (service(team.primary).installed) ui.step = 3; else throw t(`${label(team.primary)} ما اتجهزش: ${ui.reasons[team.primary] ?? ""}`, `${label(team.primary)} could not be prepared: ${ui.reasons[team.primary] ?? ""}`); })],
+    3: [t("التالي", "Continue"), () => { ui.step = 4; render(); }],
     4: [
       `${t("وصّل الفريق بـ", "Connect team to ")}${team ? label(team.primary) : ""}`,
       () =>
@@ -516,7 +651,7 @@ function onboarding() {
           try {
             stillConnected = await invoke("commit_team", { team: ui.draft, mode: ui.draft.advisor ? ui.mode : "off" });
           } catch (error) {
-            ui.issue = String(error);
+            ui.issue = problem(error);
             return;
           }
           await invoke("finish_onboarding");
@@ -594,6 +729,7 @@ function goto(page) {
   ui.page = page;
   if (["home", "tasks", "advisor", "usage"].includes(page)) loadActivity();
   if (page === "connection" || page === "home") loadLink();
+  if (page === "home") loadHealth();
   if (page === "skills") loadSkills();
   if (page === "daily") loadDaily(false);
   render();
@@ -605,6 +741,18 @@ async function loadActivity() {
     render();
   } catch (error) {
     report(error);
+  }
+}
+
+// Redraws only when something changed, so reading and typing are left in peace.
+async function refreshActivity() {
+  try {
+    const latest = await invoke("activity");
+    if (JSON.stringify(latest) === JSON.stringify(ui.activity)) return;
+    ui.activity = latest;
+    render();
+  } catch {
+    // The next look may work, and a page the user is reading should not report it.
   }
 }
 
@@ -636,6 +784,15 @@ function confinementLabel(value) {
   );
 }
 
+/** What changed on disk, because a worker can say it finished without changing anything. */
+function changedFiles(job) {
+  const total = job.changedFileCount;
+  if (total == null) return null;
+  if (!total) return h("div", { class: "notice" }, t("المساعد ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."));
+  const hidden = total - job.changedFiles.length;
+  return h("div", { class: "stack" }, h("strong", {}, `${t("الملفات اللي اتغيّرت", "Changed files")}: ${total}`), h("div", { class: "pre ltr", dir: "ltr" }, job.changedFiles.join("\n") + (hidden > 0 ? `\n… +${hidden}` : "")));
+}
+
 function jobCard(job) {
   const review = job.reviews?.[job.reviews.length - 1];
   return disclosure(
@@ -644,11 +801,114 @@ function jobCard(job) {
     false,
     h("summary", {}, job.title),
     h("div", { class: "row" }, h("span", { class: "muted small" }, label(job.worker)), h("span", { class: `badge ${job.status === "reviewed" ? "good" : ""}` }, statusLabel(job.status)), job.confinement && h("span", { class: "badge" }, confinementLabel(job.confinement))),
+    job.status === "running" && h("button", { class: "btn danger", style: "align-self:flex-start", "data-testid": `stop-${job.id}`, onclick: () => run("stop", async () => { await invoke("stop_job", { id: job.id }); toast(t("طلبنا منه يقف. راجع أي تعديل ناقص.", "Asked it to stop. Check for partial edits.")); await loadActivity(); }) }, t("وقّف المهمة", "Stop this task")),
+    changedFiles(job),
     job.gitChanges?.length > 0 && h("div", { class: "notice" }, t("اتغيّرت ملفات جوّه .git أثناء المهمة. راجعها.", "Files inside .git changed during this job. Please review them."), h("div", { class: "pre ltr", dir: "ltr" }, job.gitChanges.join("\n"))),
     job.gitScanIncomplete && h("div", { class: "notice" }, t("المشروع كبير قوي ومقدرناش نفحص كل ملفات .git. راجع .git/config و.git/hooks بنفسك.", "This project is too large to check every .git file. Please inspect .git/config and .git/hooks yourself.")),
-    job.result && h("div", { class: "pre" }, job.result),
+    job.result && h("div", { class: "pre", dir: "auto" }, job.reviews?.length ? job.result : problem(job.result)),
     review && h("div", { class: "stack" }, h("strong", {}, `${t("مراجعة الأساسي", "Primary review")} · ${label(review.primary)}${review.score ? ` · ${review.score}/5` : ""}`), h("p", {}, review.summary), h("p", { class: "muted small" }, review.verification))
   );
+}
+
+function issueText(issue) {
+  const name = issue.agent ? label(issue.agent) : "";
+  return {
+    tool_missing: t(`${name} مش متسطّب أو مش بيفتح. هنسطّبه.`, `${name} is missing or does not start. The app will install it.`),
+    launcher_missing: t("ملف تشغيل الفريق ناقص. هنرجّعه.", "The team's launcher is missing. The app will restore it."),
+    not_connected: t(`الفريق مش متوصل بـ${name}.`, `The team is not connected to ${name}.`),
+    connected_elsewhere: t(`${name} عنده ربط باسم fawaly_team من مكان تاني. راجعه في إعدادات MCP.`, `${name} has a fawaly_team connection that belongs to something else. Review it in its MCP settings.`),
+    settings_unreadable: t(`إعدادات ${name} ما اتقرتش. افتح ${name} وراجع ملف إعداداته.`, `${name}'s settings could not be read. Open ${name} and check its settings file.`),
+    delegation_not_enforced: t("Claude Code متوصل، بس لسه يقدر يتخطّى الفريق.", "Claude Code is connected but can still skip the team."),
+    sign_in_needed: t(`${name} محتاج تسجيل دخول.`, `${name} needs you to sign in.`),
+    key_needed: t(`${name} محتاج مفتاحك.`, `${name} needs your key.`),
+    key_unreadable: t(`مفتاح ${name} محفوظ بس النظام مش سامح نقراه. احفظه تاني.`, `${name}'s key is saved, but the system will not let the app read it. Save it again.`),
+    assistant_paused: t(`${name} متوقف.`, `${name} is paused.`),
+    no_project: t("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files."),
+    no_workers: t("فريقك مفيهوش فواعلي، فمفيش شغل هيتوزّع. ضيف واحد على الأقل.", "Your team has no workers, so no work will be handed over. Add at least one."),
+    primary_missing: t(`ما لقيناش ${name} على الجهاز. ده البرنامج اللي هتكتب فيه شغلك. نزّله وسجّل دخولك، وارجع هنا.`, `${name} was not found on this computer. It is where you write your requests. Install it, sign in, and come back.`),
+    primary_signed_out: t(`أمر ${name} في الـTerminal محتاج تسجيل دخول. لو بتستخدم تطبيق سطح المكتب بس، دخوله منفصل وتقدر تتخطّى دي.`, `The ${name} command in the terminal needs you to sign in. If you only use the desktop app, it has its own sign-in and you can skip this.`),
+  }[issue.problem];
+}
+
+const issueKey = (issue) => `${issue.problem}:${issue.agent ?? ""}`;
+
+function healthCard() {
+  if (!ui.health) return null;
+  if (ui.repairing) return h("div", { class: "notice" }, busyRow(ui.repairing), h("button", { class: "btn", onclick: () => invoke("cancel_operation") }, t("إلغاء", "Cancel")));
+  const again = h("button", { class: "btn", disabled: ui.busy, "data-testid": "check-system", onclick: () => run("health", loadHealth) }, t("فحص جاهزية النظام", "Check the system"));
+  if (!ui.health.length) return h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "badge good grow", "data-testid": "team-healthy" }, t("الفريق جاهز ومتوصل", "The team is ready and connected")), again));
+  const automatic = ui.health.some((issue) => issue.automatic);
+  const page = (issue) => (issue.problem === "no_project" ? "connection" : ["sign_in_needed", "key_needed", "key_unreadable", "assistant_paused"].includes(issue.problem) ? "assistants" : null);
+  const action = (issue) => {
+    if (issue.problem === "no_workers") return [t("عدّل الفريق", "Edit team"), startEdit];
+    if (issue.problem === "primary_missing") return [t("نزّله", "Get it"), () => openLink(issue.agent === "codex" ? "https://openai.com/codex/" : "https://claude.com/download")];
+    if (issue.problem === "primary_signed_out") return [t("سجّل دخول", "Sign in"), () => run("primary-in", async () => { await invoke("sign_in_primary"); await loadHealth(); })];
+    return page(issue) && [t("كمّلها", "Finish"), () => goto(page(issue))];
+  };
+  return h(
+    "div",
+    { class: "notice", "data-testid": "team-health" },
+    h("strong", {}, t("فيه حاجات ناقصة عشان الفريق يشتغل", "The team needs a few things before it can work")),
+    ui.health.map((issue) => h("div", { class: "status-line" }, h("span", {}, issueText(issue)), action(issue) && h("button", { class: "btn", disabled: ui.busy, "data-testid": `fix-${issue.problem}`, onclick: action(issue)[1] }, action(issue)[0]))),
+    ui.busy === "primary-in" && h("div", { class: "row" }, busyRow(t("كمّل تسجيل الدخول في المتصفح", "Complete sign-in in your browser")), ui.browserUrl && h("button", { class: "btn", onclick: () => openLink(ui.browserUrl) }, t("افتح صفحة تسجيل الدخول", "Open sign-in page")), h("button", { class: "btn", onclick: () => invoke("cancel_operation") }, t("إلغاء", "Cancel"))),
+    ui.failures.map((failure) => h("p", { class: "small" }, failure.agent && `${label(failure.agent)}: `, h("bdi", {}, problem(failure.message)))),
+    h("div", { class: "row" }, automatic && h("button", { class: "btn primary", disabled: ui.busy, "data-testid": "fix-everything", onclick: () => repairTeam(false) }, t("صلّح كل حاجة", "Fix everything")), again)
+  );
+}
+
+// Answers the question a user cannot see from a chat: is work being handed over?
+function pulseCard() {
+  const pulse = ui.activity?.pulse;
+  if (!pulse || ui.data.state.team?.primary !== "claude" || !ui.link?.linked) return null;
+  const seen = pulse.lastSeen && new Date(pulse.lastSeen);
+  const [tone, badge] = !seen
+    ? ["warn", t("Claude Code لسه ما استلمش الأوامر", "Claude Code has not picked up the team yet")]
+    : pulse.delegated
+      ? ["good", t("الشغل بيتوزّع", "Work is being handed over")]
+      : pulse.directEdits
+        ? ["bad", t("الشغل مش بيتوزّع", "Work is not being handed over")]
+        : ["", t("Claude Code متوصل ومستني أول شغل", "Claude Code is connected, waiting for its first work")];
+  return h(
+    "div",
+    { class: "card", "data-testid": "team-pulse" },
+    h("div", { class: "row" }, h("h2", { class: "grow" }, t("الشغل بيتوزّع؟", "Is work being handed over?")), h("span", { class: `badge ${tone}` }, badge)),
+    seen
+      ? [
+          h("div", { class: "status-line" }, h("span", {}, t("مهام راحت للعمال آخر ٧ أيام", "Tasks given to workers in the past 7 days")), h("strong", {}, String(pulse.delegated))),
+          h("div", { class: "status-line" }, h("span", {}, t("تعديلات عملها Claude بنفسه", "Edits Claude made itself")), h("strong", {}, String(pulse.directEdits))),
+          h("p", { class: "muted small" }, `${t("آخر مرة Claude Code اشتغل مع الفريق", "Claude Code last worked with the team")}: ${seen.toLocaleString(ui.arabic ? "ar-EG" : "en-US", { dateStyle: "medium", timeStyle: "short" })}`),
+        ]
+      : h("p", {}, t("اقفل المحادثة المفتوحة وافتح محادثة جديدة في Claude Code. لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "Close the open chat and start a new one in Claude Code. It should begin with “Sudo Interns is on”."))
+  );
+}
+
+async function loadHealth() {
+  if (!ui.data.state.team || ui.repairing) return;
+  try {
+    ui.health = await invoke("team_health");
+  } catch {
+    ui.health = null;
+  }
+  render();
+}
+
+async function repairTeam(toolsOnly) {
+  if (ui.repairing) return;
+  ui.repairing = t("بنجهّز اللي ناقص…", "Repairing what is missing…");
+  render();
+  try {
+    const reply = await invoke("repair_team", { toolsOnly });
+    ui.health = reply.issues;
+    ui.failures = reply.failures;
+    if (!toolsOnly && !reply.failures.length) toast(t("اتصلّح. افتح محادثة جديدة في أجنتك.", "Fixed. Start a new chat in your agent."));
+  } catch (error) {
+    report(error);
+  } finally {
+    ui.repairing = null;
+    await refresh();
+    loadLink();
+    render();
+  }
 }
 
 function home() {
@@ -660,7 +920,8 @@ function home() {
   return [
     header(t("Your agent plans. Fawaly executes.", "Your agent plans. Fawaly executes."), t("Set up your team, follow its work, and keep chatting with your primary agent.", "Set up your team, follow its work, and keep chatting with your primary agent."), "crew-home-v2"),
     !team && h("div", { class: "notice" }, t("لسه ما اخترتش فريق.", "You have not chosen a team yet."), " ", h("button", { class: "btn", onclick: startEdit }, t("جهّز فريقك", "Set up your team"))),
-    team && ui.link && !ui.link.linked && !ui.link.unreadable && h("div", { class: "notice" }, t("الفريق لسه مش متوصل بالأساسي.", "The team is not connected to your primary yet."), " ", h("button", { class: "btn", onclick: () => goto("connection") }, t("وصّله", "Connect it"))),
+    team && healthCard(),
+    team && pulseCard(),
     h("div", { class: "grid" }, links.map((id) => h("button", { class: "card link-card", onclick: () => goto(id) }, icon(names[id][0]), h("div", { class: "grow" }, h("strong", {}, names[id][1]), h("div", { class: "muted small" }, description[id]))))),
     h("div", { class: "card" }, h("h2", {}, t("النشاط والمراجعة", "Activity & review")), jobs.length ? jobs.slice(0, 3).map(jobCard) : h("p", { class: "muted" }, t("The ledger is empty", "The ledger is empty"))),
   ];
@@ -668,7 +929,7 @@ function home() {
 
 function startEdit() {
   const team = ui.data.state.team;
-  ui.draft = team ? structuredClone(team) : { primary: "codex", advisor: "claude", workers: [] };
+  ui.draft = team ? structuredClone(team) : suggestedTeam();
   ui.mode = ui.data.state.advisors.mode === "on_request" && !team ? "important" : ui.data.state.advisors.mode;
   ui.step = 1;
   ui.page = "edit";
@@ -716,6 +977,7 @@ function rules() {
     timeoutSeconds: policy.timeoutSeconds,
     orders: structuredClone(policy.orders),
     allowPaidFallback: state.allowPaidFallback,
+    allowDirectEdits: state.allowDirectEdits,
     allowUnconfinedWindowsKimi: state.allowUnconfinedWindowsKimi,
     allowUnconfinedLinuxWorkers: state.allowUnconfinedLinuxWorkers,
   });
@@ -758,7 +1020,9 @@ function rules() {
       "div",
       { class: "card" },
       h("h2", {}, t("الأذونات", "Permissions")),
-      h("label", { class: "check" }, h("input", { type: "checkbox", checked: form.allowPaidFallback, "data-testid": "paid-fallback", onchange: (event) => { form.allowPaidFallback = event.target.checked; } }), t("اسمح باستخدام عامل مدفوع بديل لو العامل الأول مشغول", "Allow a paid worker to stand in when the first is unavailable")),
+      team?.primary === "claude" && h("label", { class: "check" }, h("input", { type: "checkbox", checked: !form.allowDirectEdits, "data-testid": "enforce-delegation", onchange: (event) => { form.allowDirectEdits = !event.target.checked; } }), t("خلّي Claude Code يوزّع الشغل قبل ما يعدّل بنفسه", "Make Claude Code delegate before it edits files itself")),
+      team?.primary === "claude" && h("p", { class: "muted small" }, t("شغّال افتراضيًا في المشاريع اللي وافقت عليها. أول تعديل مباشر بيقف لحد ما يفوّض. ولو أصرّ يعدّل بنفسه، بيسألك الأول. الأوامر اللي بيشغّلها في الـTerminal مش داخلة في ده.", "On by default in projects you approved. Its first direct edit waits until it has delegated. If it tries again, you are asked first. Commands it runs in the terminal are not covered.")),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: form.allowPaidFallback, "data-testid": "paid-fallback", onchange: (event) => { form.allowPaidFallback = event.target.checked; } }), t("اسمح بعامل بالدفع حسب الاستخدام لو الاشتراكات مش متاحة", "Allow workers billed per use when your subscriptions are unavailable")),
       h("p", { class: "muted small" }, t("مقفول افتراضيًا. لما يكون مقفول، الطلب بيقف ويسألك بدل ما يتحسب عليك. الوكيل مش يقدر يفتحه بنفسه.", "Off by default. While it is off, the request stops and asks you instead of billing you. An agent cannot turn this on.")),
       ui.data.platform.os === "windows" && h("label", { class: "check" }, h("input", { type: "checkbox", checked: form.allowUnconfinedWindowsKimi, onchange: (event) => { form.allowUnconfinedWindowsKimi = event.target.checked; } }), t("اسمح لـKimi يعدّل المشروع على ويندوز من غير حدود مؤكدة", "Let Kimi edit projects on Windows without a verified boundary")),
       ui.data.platform.os === "linux" && h("label", { class: "check" }, h("input", { type: "checkbox", checked: form.allowUnconfinedLinuxWorkers, onchange: (event) => { form.allowUnconfinedLinuxWorkers = event.target.checked; } }), t("اسمح للعمال بالتعديل لو الكيرنل مفيهوش Landlock", "Let native workers edit projects when this kernel has no Landlock"))
@@ -929,7 +1193,8 @@ function tasks() {
 function usage() {
   const jobs = ui.activity?.jobs ?? [];
   const consults = ui.activity?.consults ?? [];
-  const metered = ui.data.services.filter((item) => item.configured);
+  // Work on a plan is counted by the provider, not by the app.
+  const metered = ui.data.services.filter((item) => item.configured && !item.subscription);
   return [
     header(t("الاستخدام والحدود", "Usage & limits"), t("Local activity", "Local activity"), "crew-usage"),
     h("div", { class: "grid" }, h("div", { class: "card" }, h("h2", {}, String(jobs.length)), h("p", { class: "muted" }, t("مهام اتفوضت", "Delegated tasks"))), h("div", { class: "card" }, h("h2", {}, String(consults.length)), h("p", { class: "muted" }, t("استشارات", "Consultations")))),
@@ -1046,11 +1311,30 @@ async function start() {
     ui.browserUrl = event.payload;
     render();
   });
-  await listen("team-reconnected", () => loadLink());
+  await listen("team-reconnected", () => { loadLink(); loadHealth(); });
+  await listen("repair-step", (event) => {
+    if (!ui.repairing) return;
+    ui.repairing = issueText(event.payload);
+    render();
+  });
+  // Work runs in another app, so the pages that show it look again on their own.
+  // A sign-in or a connection can break while the user works in another app.
+  setInterval(async () => {
+    if (ui.busy || ui.modal || ui.repairing || !ui.health || ui.data.state.onboardingVersion == null) return;
+    const known = new Set(ui.health.map(issueKey));
+    await loadHealth();
+    const fresh = ui.health?.find((issue) => !known.has(issueKey(issue)));
+    if (fresh) toast(issueText(fresh));
+  }, 300000);
+  setInterval(() => {
+    if (!document.hidden && !ui.busy && !ui.modal && ["home", "tasks", "advisor", "usage"].includes(ui.page) && ui.data.state.onboardingVersion != null) refreshActivity();
+  }, 5000);
   ui.mode = "important";
   if (ui.data.state.team) ui.draft = structuredClone(ui.data.state.team);
-  if (ui.data.state.onboardingVersion != null) goto("home");
-  else render();
+  if (ui.data.state.onboardingVersion != null) {
+    goto("home");
+    if (ui.data.state.team) repairTeam(true);
+  } else render();
   if (ui.data.selftest) {
     const report = () => invoke("selftest_report", { text: document.body.innerText, dir: document.documentElement.dir });
     await report();

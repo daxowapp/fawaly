@@ -1,5 +1,7 @@
+use crate::changes::Inventory;
 use crate::confine::{self, Confinement};
 use crate::engine::Engine;
+use crate::health::{assistant_problem, Problem};
 use crate::log::{ApiUsage, ConsultLog, TeamJobLog};
 use crate::model::*;
 use crate::native::{self, WorkerOutcome};
@@ -55,7 +57,9 @@ pub struct DelegateResult {
     pub model: String,
     pub final_message: String,
     pub review_required: bool,
+    /// What changed on disk while the worker ran. None when it is not known.
     pub changed_files: Option<Vec<String>>,
+    pub changed_file_count: Option<usize>,
     pub schema: &'static str,
     pub job_id: Uuid,
     pub billing: &'static str,
@@ -97,7 +101,7 @@ impl Bridge {
             worker: Arc::new(move |agent, prompt, workspace, timeout, stop, model| native::run(&for_worker, agent, prompt, workspace, timeout, stop, model)),
             ready: Arc::new(move |agent| for_ready.is_ready(agent)),
             takes_project: Arc::new(move |agent| {
-                let landlock = agent.is_native() && confine::landlock_available(for_projects.helper.as_deref());
+                let landlock = for_projects.runner(agent).is_some() && confine::landlock_available(for_projects.helper.as_deref());
                 native::choose_confinement(&for_projects, agent, true, landlock).is_ok()
             }),
             consulted: Arc::new(AtomicBool::new(false)),
@@ -136,7 +140,8 @@ impl Bridge {
     }
 
     fn has_capacity(&self, agent: Agent) -> Result<bool> {
-        if agent.is_native() {
+        // The local cap counts requests the app sends itself.
+        if self.engine.runner(agent).is_some() {
             return Ok(true);
         }
         match ApiAssistantStore::new(&self.engine.root).load(agent)? {
@@ -174,7 +179,7 @@ impl Bridge {
                 "authentication_required"
             };
             let worker_model = state.worker_models.get(agent.raw()).cloned().or(configured.map(|profile| profile.model));
-            providers.insert(agent.provider_id(), Availability { provider: agent.provider_id(), status: status.to_string(), worker_model, billing: agent.billing() });
+            providers.insert(agent.provider_id(), Availability { provider: agent.provider_id(), status: status.to_string(), worker_model, billing: self.engine.billing(agent) });
         }
         let mut advisor = state.advisors.clone();
         if let Some(team) = &state.team {
@@ -205,6 +210,22 @@ impl Bridge {
         })
     }
 
+    pub fn is_ready(&self, agent: Agent) -> bool {
+        (self.ready)(agent)
+    }
+
+    /// Assigned workers that are connected and may edit a project, busy or not.
+    pub fn project_workers(&self) -> Result<Vec<Agent>> {
+        let workers = self.state()?.team.map(|team| team.workers).unwrap_or_default();
+        let mut fit = Vec::new();
+        for agent in workers {
+            if (self.ready)(agent) && (self.takes_project)(agent) && self.has_capacity(agent)? {
+                fit.push(agent);
+            }
+        }
+        Ok(fit)
+    }
+
     fn available(&self, agent: Agent) -> Result<bool> {
         Ok((self.ready)(agent) && !self.engine.is_working(agent) && self.has_capacity(agent)?)
     }
@@ -215,7 +236,7 @@ impl Bridge {
     /// A pinned worker had no selection loop, and a failed probe refuses.
     fn refuse_paid_fallback(&self, state: &WorkshopState, allowed: &[Agent], candidate: Agent, pinned: bool, skipped: Option<Agent>) -> Result<()> {
         let position = allowed.iter().position(|agent| *agent == candidate).unwrap_or(0);
-        if position == 0 || candidate.billing() != "provider_account" || state.allow_paid_fallback {
+        if position == 0 || self.engine.billing(candidate) != "provider_account" || state.allow_paid_fallback {
             return Ok(());
         }
         let mut passed_over = skipped;
@@ -248,7 +269,11 @@ impl Bridge {
                 return Err(Error::invalid("Open this team from its configured primary agent."));
             }
             let policy = state.delegation_policy.clone().unwrap_or_default();
-            let allowed: Vec<Agent> = if consultation { team.advisor.into_iter().collect() } else { policy.workers(kind, team) };
+            let mut allowed: Vec<Agent> = if consultation { team.advisor.into_iter().collect() } else { policy.workers(kind, team) };
+            if !consultation && !state.allow_paid_fallback {
+                // Whatever the saved order, work goes first to workers that cost nothing extra.
+                allowed.sort_by_key(|agent| self.engine.billing(*agent) == "provider_account");
+            }
             let mut skipped = None;
             let candidate = match pinned {
                 Some(value) => Agent::from_provider(value),
@@ -278,11 +303,14 @@ impl Bridge {
                 }
                 return Err(Error::invalid(if consultation { "Your advisor is busy. Retry when its current task finishes." } else { "Your assigned workers are busy. Retry after a current task finishes." }));
             }
+            if pinned.is_none() && candidate.is_none() && !allowed.is_empty() {
+                return Err(self.unavailable(&allowed));
+            }
             let candidate = candidate.filter(|agent| allowed.contains(agent)).ok_or_else(|| {
                 Error::invalid(if consultation { "Choose a connected advisor in team setup." } else { "Choose a worker in team setup before delegating." })
             })?;
             if !(self.ready)(candidate) {
-                return Err(Error::invalid(format!("{} is not connected to Sudo Interns.", candidate.label())));
+                return Err(self.unavailable(&[candidate]));
             }
             if !self.has_capacity(candidate)? {
                 return Err(Error::invalid("This assistant reached its local daily request cap. No provider request was sent."));
@@ -293,6 +321,24 @@ impl Bridge {
             return Ok(candidate);
         }
         Err(Error::invalid("Set up your team in Sudo Interns before delegating."))
+    }
+
+    /// Tells the primary what is wrong, so that it can tell the user instead of giving up.
+    fn unavailable(&self, agents: &[Agent]) -> Error {
+        let reasons: Vec<String> = agents
+            .iter()
+            .map(|agent| {
+                let reason = match assistant_problem(&self.engine, *agent) {
+                    Some(Problem::SignInNeeded) if self.engine.executable(*agent).is_some() => "needs the user to sign in again.",
+                    Some(Problem::KeyNeeded) => "has no saved key.",
+                    Some(Problem::KeyUnreadable) => "has a saved key, but this computer does not let the app read it.",
+                    Some(Problem::AssistantPaused) => "is paused by the user.",
+                    _ => "is not ready, or its tool is not installed.",
+                };
+                format!("{} {reason}", agent.label())
+            })
+            .collect();
+        Error::invalid(format!("{} No request was sent. Tell the user to open Sudo Interns and choose Check the system, which has a button to fix this.", reasons.join(" ")))
     }
 
     /// Closes jobs left running by an engine that died. A job whose worker lock
@@ -350,12 +396,15 @@ impl Bridge {
             confinement: None,
             git_changes: Vec::new(),
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         };
         log.save(&job)?;
         started(job.id);
         let model = self.selected_model(&state, agent)?;
         let model_label = model.clone().unwrap_or_else(|| "default".to_string());
         let stop = self.engine.stop_file(job.id);
+        let before = workspace.as_deref().and_then(Inventory::read);
         let outcome = (self.worker)(agent, request.brief, workspace.as_deref(), timeout, Some(stop.clone()), model);
         let _ = std::fs::remove_file(&stop);
         let has_workspace = workspace.is_some();
@@ -375,6 +424,10 @@ impl Bridge {
         job.git_changes = outcome.git_changes;
         job.git_scan_incomplete = outcome.git_scan_incomplete;
         job.review_required = has_workspace;
+        let after = before.as_ref().and(workspace.as_deref()).and_then(Inventory::read);
+        let changes = after.zip(before).map(|(after, before)| after.changes_since(&before));
+        job.changed_file_count = changes.as_ref().map(|changes| changes.total);
+        job.changed_files = changes.map(|changes| changes.files);
         let result = match outcome.answer {
             Ok(answer) => {
                 job.status = if has_workspace { "needs_handoff" } else { "completed" }.to_string();
@@ -386,10 +439,11 @@ impl Bridge {
                     model: model_label,
                     final_message: answer,
                     review_required: has_workspace,
-                    changed_files: (!has_workspace).then(Vec::new),
+                    changed_files: if has_workspace { job.changed_files } else { Some(Vec::new()) },
+                    changed_file_count: job.changed_file_count,
                     schema: "delegate-relay.result.v1",
                     job_id: job.id,
-                    billing: agent.billing(),
+                    billing: self.engine.billing(agent),
                     confinement: Some(confinement.name()),
                     git_changes: job.git_changes,
                     git_scan_incomplete: job.git_scan_incomplete,
@@ -415,10 +469,11 @@ impl Bridge {
             model,
             final_message: message,
             review_required: job.review_required,
-            changed_files: None,
+            changed_files: job.changed_files.clone(),
+            changed_file_count: job.changed_file_count,
             schema: "delegate-relay.result.v1",
             job_id: job.id,
-            billing: agent.billing(),
+            billing: self.engine.billing(agent),
             confinement: Some(confinement.name()),
             git_changes: job.git_changes.clone(),
             git_scan_incomplete: job.git_scan_incomplete,
@@ -620,6 +675,26 @@ mod tests {
     }
 
     #[test]
+    fn a_result_shows_what_the_worker_really_changed() {
+        let harness = Harness::new(team());
+        let idle = harness.bridge(Agent::Claude, &[]);
+        idle.consult("Is the plan sound?", "", ConsultReason::Plan, None, None).unwrap();
+        let result = idle.delegate(harness.delegate("x")).unwrap();
+        assert_eq!(result.changed_files, Some(vec![]), "it says finished but changed nothing");
+        let worker: WorkerFn = Arc::new(|_, _, workspace, _, _, _| {
+            if let Some(project) = workspace {
+                std::fs::write(project.join("made.txt"), "x").unwrap();
+            }
+            Ok(WorkerOutcome { answer: Err(Error::invalid("cut off")), confinement: Confinement::AppEnforced, git_changes: vec![], git_scan_incomplete: false })
+        });
+        let busy = Bridge::with_doubles(harness.engine.clone(), Some(Agent::Claude), worker, Arc::new(|_| true));
+        busy.consult("Is the plan sound?", "", ConsultReason::Plan, None, None).unwrap_err();
+        let result = busy.delegate(harness.delegate("x")).unwrap();
+        assert_eq!(result.changed_files, Some(vec!["made.txt".to_string()]), "a failed worker's edits are listed too");
+        assert_eq!(harness.last_job().changed_file_count, Some(1));
+    }
+
+    #[test]
     fn every_failed_ending_keeps_the_git_report_and_the_limit() {
         let harness = Harness::new(team());
         let endings: [fn() -> Error; 3] = [|| Error::invalid("The worker exceeded its time limit."), || Error::Stopped, || Error::Cancelled];
@@ -785,6 +860,8 @@ mod tests {
             confinement: None,
             git_changes: Vec::new(),
             git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
         };
         TeamJobLog::new(&harness.engine.root).save(&job).unwrap();
         job.id
@@ -842,6 +919,13 @@ mod tests {
         WorkshopStore::new(&harness.engine.root).save(&state).unwrap();
         let bridge = harness.bridge(Agent::Claude, &[Agent::Kimi]);
         assert_eq!(bridge.delegate(harness.delegate("Do it")).unwrap().provider, "deepseek-official");
+    }
+
+    #[test]
+    fn a_subscription_goes_before_a_paid_worker_whatever_the_order() {
+        let harness = Harness::new(TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Deepseek, Agent::Kimi] });
+        assert_eq!(harness.bridge(Agent::Claude, &[]).delegate(harness.delegate("x")).unwrap().provider, "kimi-official");
+        assert!(harness.bridge(Agent::Claude, &[Agent::Kimi]).delegate(harness.delegate("x")).is_err(), "it never stands in unasked");
     }
 
     #[test]

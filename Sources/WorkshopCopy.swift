@@ -7,9 +7,45 @@ enum WorkshopCopy {
     static func integrationName(arabic: Bool) -> String { arabic ? "الفواعلي (Fawaly)" : "Sudo Interns (Fawaly)" }
     static func brand(_ text: String) -> String { text.replacingOccurrences(of: "Fawaly", with: englishName) }
     static func text(_ arabicText: String, _ englishText: String, arabic: Bool) -> String {
-        if let copy = voice[englishText] { return arabic ? copy.ar : brand(copy.en) }
-        return arabic ? arabicText : brand(englishText)
+        if let copy = voice[englishText] { return arabic ? ordered(copy.ar) : brand(copy.en) }
+        return arabic ? ordered(arabicText) : brand(englishText)
     }
+    /// Dates follow the workshop's language, not the Mac's. Mixed, they come out scrambled.
+    static func time(_ date: Date, arabic: Bool, year: Bool = true) -> String {
+        let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
+        let style = Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).day().month().hour().minute()
+        return date.formatted(year ? style.year() : style)
+    }
+    static func clock(_ date: Date, arabic: Bool) -> String {
+        let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
+        return date.formatted(Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).hour().minute())
+    }
+    /// The engine words its errors in English, because agents read them too. The ones a
+    /// user meets while a task runs are shown in the workshop's language.
+    static func problem(_ error: Error, arabic: Bool) -> String { report(error.localizedDescription, arabic: arabic) }
+
+    /// The same for an error saved as a task's result. What a service itself said stays
+    /// in its own words.
+    static func report(_ message: String, arabic: Bool) -> String {
+        guard arabic else { return message }
+        if let known = errors[message] ?? refused(message) { return ordered(known) }
+        if message.hasSuffix(partialEdits.en), let known = errors[String(message.dropLast(partialEdits.en.count))] { return ordered(known) + partialEdits.ar }
+        if PlanLimit.names(message), message.hasPrefix(WorkerProcess.stoppedPrefix) {
+            return ordered("حد الاشتراك خلص عند العامل ده لحد ما يتجدّد. دخوله سليم. ده اللي قاله: ") + message.dropFirst(WorkerProcess.stoppedPrefix.count).replacingOccurrences(of: partialEdits.en, with: "")
+        }
+        for (english, translated) in stopped where message.hasPrefix(english) {
+            return ordered(translated) + message.dropFirst(english.count).replacingOccurrences(of: partialEdits.en, with: partialEdits.ar)
+        }
+        return message
+    }
+    private static let partialEdits = (ar: " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.", en: " Review the workspace for partial edits.")
+    private static let stopped = [
+        (WorkerProcess.stoppedPrefix, "العامل اتوقف. ده اللي قاله: "),
+        ("The worker exited before returning a result. Check its isolated sign-in and CLI version.", "العامل اتوقف قبل ما يرجّع نتيجة. راجع تسجيل دخوله من صفحة المساعدين."),
+        ("The worker exceeded its time limit.", "العامل عدّى الوقت المسموح للمهمة. تقدر تزوّده من قواعد التفويض."),
+        ("The worker rejected its isolated sign-in. Reconnect it in Services.", "تسجيل دخول العامل اترفض. اربطه تاني من صفحة المساعدين."),
+        ("Stopped by the user. Review any partial changes before continuing.", "إنت وقّفت المهمة. راجع أي تعديلات ما كملتش.")
+    ]
     private static let voice: [String: (ar: String, en: String)] = [
         "Welcome to Fawaly": ("أهلًا بيك في الفواعلي. الخوذ جاهزة!", "Welcome to Sudo Interns. Hard hats on."),
         "Edit your team": ("ظبّط طاقم الوردية", "Rearrange the crew"),
@@ -31,12 +67,6 @@ enum WorkshopCopy {
         "Fawaly executes": ("والفواعلي يشيلوا", "The interns do the lifting"),
         "Coffee’s on us. Work’s on them.": ("القهوة علينا. الشغل عليهم.", "Overprompted. Underpaid."),
         "Keys on your Mac. Tasks go to your chosen services.": ("المفاتيح عندك. الشغل للخدمات اللي تختارها.", "Keys on your Mac. Tasks go to your chosen services."),
-        "Your team": ("طاقم الوردية", "The crew on this shift"),
-        "Leads the work and makes decisions": ("الكبير اللي يقول آخر كلام", "Calls the shots. Owns the result."),
-        "Reviews and gives an independent opinion": ("عين تانية. مش مجرد حاضر يا ريس.", "A second opinion. Not a yes-bot."),
-        "Handle delegated tasks": ("يشيلوا المهمات، ويرجعوا للمراجعة", "Do the lifting. Bring back the evidence."),
-        "No workers assigned": ("مفيش حد في الوردية لسه", "No interns on the shift yet"),
-        "Start work with your team": ("هات الشغل. الطاقم جاهز.", "Bring a task. The crew is ready."),
         "Worker order and advisor policy": ("مين يشيل؟ وإمتى نسأل الكبير؟", "Who lifts first? When do we ask for backup?"),
         "Independent advice, primary decision": ("المستشار يقول رأيه. القرار عند الكبير.", "Second opinion. First-class accountability."),
         "Decide when to consult and who takes each type of task.": ("وزّع الشغل قبل ما كل واحد يمسك نفس الشاكوش.", "Set the rules before everyone grabs the same hammer."),

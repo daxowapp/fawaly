@@ -58,6 +58,7 @@ struct ConsultationComposer: View {
         }
         .confirmationDialog(model.text("إرسال الاستشارة للخدمة؟", "Send this consultation?"), isPresented: $confirm, titleVisibility: .visible) {
             Button(model.text("إرسال", "Send")) { submit() }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("السؤال والسياق اللي كتبته هيروحوا إلى", "Your question and context will be sent to") + " " +
                  model.providerDestination(provider, url: destination) + ".")
@@ -107,6 +108,7 @@ struct ConsultationActions: View {
         }
         .confirmationDialog(model.text("إرسال المتابعة؟", "Send follow-up?"), isPresented: $confirm, titleVisibility: .visible) {
             Button(model.text("إرسال", "Send")) { sendFollowUp() }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("السؤال الجديد والجولات السابقة هيروحوا إلى", "The follow-up and prior rounds will be sent to") +
                 " " + model.providerDestination(record.provider, url: destination) + ".")

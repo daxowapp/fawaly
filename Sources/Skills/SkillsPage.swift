@@ -247,7 +247,7 @@ private struct SkillScopeSheet: View {
         }.padding(24).frame(width: 610).environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
                 do { directory = try result.get().resolvingSymlinksInPath(); issue = nil }
-                catch { if (error as NSError).code != NSUserCancelledError { issue = error.localizedDescription } }
+                catch { if (error as NSError).code != NSUserCancelledError { issue = WorkshopCopy.problem(error, arabic: arabic) } }
             }
     }
 }

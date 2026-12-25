@@ -30,6 +30,36 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
+## What’s new in 0.9.0
+
+- **No surprise charges.** A worker billed per use gets no task until you allow it in **Delegation rules**, even when the whole team bills per use. The app says so and offers to switch to your subscription.
+- **Gemini on the team.** It can be the primary, the advisor, the design advisor or a worker. It runs on your Google AI plan through Google’s official Antigravity CLI (`agy`). The app installs it, checks its signature and signs you in from the browser. You can add a Gemini API key instead, which is pay-per-use.
+- **A design advisor.** A separate role for screens and user experience. The primary has to hand it every UI/UX part, and its edit to an interface file is held if it has not asked. When the design advisor is not ready, the app and the primary tell you, so nobody quietly designs without it.
+- **A new team page.** Each role has its own card, and workers are numbered in the order they get work. You see who is ready or resting, who runs on a subscription and who bills per use. Fill a role, change its model or reorder workers in place, and settle whatever an assistant needs from its own card.
+- **Use my subscription really switches.** The button opens the assistant on its plan and asks for the plan key. A pay-per-use key is never reused, because MiniMax and Z.AI bill by the kind of key.
+- **Workers write straight into your project.** The primary knows whether the folder you are in is approved. If it is not, the first line of the chat says so and where to allow it.
+
+## What’s new in 0.8.1
+
+- **Work does not stop with one worker.** When a worker reaches a limit, fails or runs out of time, it rests for a while and the next one in your order takes the task over at once, with whatever was half done. It comes back by itself. Your billing rule still decides who may be asked, and design work still waits for your design advisor.
+- **Several workers at the same time.** Your primary agent can split a task into parts and run them on two or more workers together. Each part owns its files, a part whose worker drops out goes to the others, and the results come back as one. Turn it off in **Delegation rules** to run one at a time.
+- **See who is doing what.** Home lists your workers in order: who is working and on which part, who is resting and until when, and who took over.
+- **The app checks itself.** On first launch, and any time from **Check the system**, it goes through your copies of the app, the official tools, the connection to your primary agent, sign-ins, each assistant and your project folders. Every step says what is ready and what is missing, with a button to settle it.
+- **It tells you when something breaks.** While it runs, it watches for an ended sign-in, a key it cannot read, an assistant that went back to pay per use, a broken connection, a stuck task, an assistant that keeps failing or a new version, and offers **Fix now**.
+- **Subscriptions only, if you want.** A worker billed per use gets no task while your team also has a subscription or local worker. **Use subscriptions only** in **Delegation rules** refuses pay-per-use work altogether, and allowing it asks you first.
+- **One copy, updated safely.** Opening a newer copy can replace the installed one. The old one goes to the Trash; your settings and keys stay. A second copy no longer takes the team or its keys.
+- **GLM and MiniMax in the first setup.** Give your plan key there and test it on the spot.
+- **Reasons you can act on.** A stopped worker or a refused key now says why, in Arabic too. When nobody can take a task, Claude Code is told what is missing and tells you.
+- **Settings no longer wait.** You can save one assistant, or remove a project’s access, while another assistant works.
+- **Limits that do not get in the way.** MiniMax starts at 5,000 requests a day, local models at 10,000 and other pay-per-use services at 500. A MiniMax or local assistant still on the old default of 100 is raised once. A limit you chose stays.
+
+## What’s new in 0.8.0
+
+- **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
+- **You can see it.** Claude Code says who is ready when a session starts, and who did the work when it stops. Home shows whether Claude Code is connected and what was delegated. Each task lists the files that really changed.
+- **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
+- **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
+
 ## What’s new in 0.7.1
 
 - **Your team comes first.** The primary agent is told to use the team before changing files. When your advisor policy is **Important**, the engine refuses the first project delegation of a session until the advisor has been consulted. A failed or busy advisor does not block the work.
@@ -46,7 +76,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ```mermaid
 flowchart LR
-    You[You, in Codex or Claude Code] --> Primary[Primary agent: plan and verify]
+    You[You, in Codex, Claude Code or Gemini] --> Primary[Primary agent: plan and verify]
     Primary <-->|Independent advice| Advisor[Advisor]
     Primary -->|Bounded assignment| Worker[Worker]
     Worker -->|Files and report| Primary
@@ -55,11 +85,12 @@ flowchart LR
 
 | Role | Available assistants |
 | --- | --- |
-| Primary | Codex, Claude Code |
+| Primary | Codex, Claude Code, Gemini |
 | Advisor | Native accounts plus configured API/local assistants |
+| Design advisor (UI/UX, optional) | Native accounts plus configured API/local assistants |
 | Worker | Native accounts plus configured API/local assistants |
 
-An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy.
+An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The Claude Code and Gemini hooks cover their file editing tools, not files it changes through a shell command.
 
 ## Get started
 
@@ -96,10 +127,10 @@ Daily news is a reading list, not an instruction to install everything that move
 
 Services include official account/key or local setup links. OpenRouter supports browser PKCE sign-in or a manual key, plus a searchable live catalog of text/tool-capable models. OAuth-derived keys can be saved without a paid generation probe; Save & test is a separate explicit action. Requests use the user's OpenRouter credits, a selected model, and `provider.allow_fallbacks=false`; unrelated website subscriptions are not imported. See [OpenRouter OAuth](https://openrouter.ai/docs/guides/overview/auth/oauth) and [model catalog](https://openrouter.ai/docs/api/api-reference/models/get-models).
 
-Subscription keys are provider-specific: MiniMax's M Plan/Coding Plan key is separate from its pay-as-you-go key ([official guide](https://platform.minimax.io/docs/m-plan/quickstart)). Z.ai's GLM Coding Plan provides a key under Personal Coding Plan → Plan Overview, but [restricts subscription use to supported tools](https://docs.z.ai/devpack/tool/others), including Claude Code and ZCode. Fawaly is not currently listed. Its direct Z.AI preset uses the standard, separately billed OpenAI-compatible API endpoint; it does not claim GLM subscription support or modify the user's Claude Code provider settings. Existing saved endpoints are preserved.
+Subscription keys are provider-specific: MiniMax's M Plan/Coding Plan key is separate from its pay-as-you-go key ([official guide](https://platform.minimax.io/docs/m-plan/quickstart)). Z.ai's GLM Coding Plan provides a key under Personal Coding Plan → Plan Overview, but [restricts subscription use to supported tools](https://docs.z.ai/devpack/tool/others), including Claude Code and ZCode. Fawaly itself is not listed, so it runs a plan key only through the official Claude Code CLI, in a separate configuration that never touches your own Claude Code provider settings. The pay-per-use preset still uses the standard, separately billed API endpoint. The plan route has fixture coverage and has not yet been verified with a live plan. Existing saved endpoints are preserved.
 - Signed-update infrastructure and a universal Developer ID/notarization packaging script. Ad-hoc previews cannot self-update; see [distribution](Docs/Distribution.md).
 
-Official subscription balances and dollar spending caps are unavailable. There is no automatic paid retry/fallback. Compatible APIs can list their models; Anthropic-compatible services keep the explicitly configured ID. New API adapters have fixture coverage; live cloud-provider verification requires the user’s keys and is not claimed. Complete old app/widget parity is not claimed. Account availability and local job counts are not quota measurements.
+Official subscription balances and dollar spending caps are unavailable. A task moves to another worker by itself only within the user’s billing rule, so never to a pay-per-use worker while subscriptions only is on. Compatible APIs can list their models; Anthropic-compatible services keep the explicitly configured ID. New API adapters have fixture coverage; live cloud-provider verification requires the user’s keys and is not claimed. Complete old app/widget parity is not claimed. Account availability and local job counts are not quota measurements.
 
 ## Build and test
 
@@ -146,6 +177,36 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### إيه الجديد في 0.9.0؟
+
+- **مفيش خصم من غير موافقتك.** المساعد اللي بالدفع حسب الاستخدام مش بياخد أي مهمة لحد ما تسمح بده من **قواعد التفويض**، حتى لو الفريق كله كده. والتطبيق بيقولك، ويعرض عليك تحوّل لاشتراكك.
+- **Gemini في الفريق.** ينفع يبقى أساسي أو مستشار أو مستشار تصميم أو عامل. بيشتغل على اشتراك Google AI بتاعك من خلال أداة جوجل الرسمية Antigravity (الأمر `agy`)، والتطبيق بيسطّبها ويراجع توقيعها ويسجّل دخولك من المتصفح. ولو معاك مفتاح Gemini API تقدر تضيفه، وده بالدفع حسب الاستخدام.
+- **مستشار التصميم.** دور مستقل للشاشات وتجربة المستخدم. الأساسي لازم يسلّمه أي جزء UI/UX، ولو حاول يعدّل ملف واجهة قبل ما يسأله بيقف. ولو المستشار مش جاهز، التطبيق والأساسي بيقولولك بدل ما يتعمل التصميم من غيره في صمت.
+- **صفحة فريق جديدة.** كل دور في كارت لوحده، والفواعليه مترقّمين بترتيب استلام الشغل. شايف مين جاهز ومين في راحة، ومين على اشتراك ومين بالدفع. تقدر تختار مين في كل دور وتغيّر الموديل والترتيب من مكانك، ولو مساعد ناقصه حاجة زرارها في كارته.
+- **«حوّل للاشتراك» بيحوّل فعلًا.** الزرار بيفتح المساعد على اشتراكه ويطلب مفتاح الاشتراك. مفتاح الدفع بالاستخدام مش بيتنقل للاشتراك، لأن MiniMax وZ.AI بيحاسبوا على حسب نوع المفتاح.
+- **الفواعليه بيكتبوا في مشروعك على طول.** الأساسي عارف الفولدر اللي شغّال فيه مسموح ولا لأ. ولو مش مسموح، أول سطر في المحادثة بيقولك وبيقولك تسمح بيه منين.
+
+### إيه الجديد في 0.8.1؟
+
+- **الشغل ما بيقفش عند واحد.** لو فواعلي وصل حده أو فشل أو وقته خلص، بياخد راحة مؤقتة واللي بعده في ترتيبك بيستلم المهمة على طول ومعاها اللي اتعمل منها. وبيرجع لوحده. وقاعدة الدفع بتاعتك هي اللي بتحدد مين ينفع ياخد شغل، وشغل التصميم بيفضل مستني مستشار التصميم.
+- **أكتر من فواعلي في نفس الوقت.** الوكيل الأساسي يقدر يقسّم المهمة ويشغّل اتنين أو أكتر مع بعض. كل جزء له ملفاته، ولو واحد وقف جزءه بيروح للباقيين، والنتيجة بترجع مجمّعة. تقدر تخليهم واحد في المرة من **قواعد التفويض**.
+- **شايف مين بيعمل إيه.** الرئيسية فيها الفواعليه بالترتيب: مين شغّال وعلى أنهي جزء، ومين في راحة ولحد إمتى، ومين استلم مكانه.
+- **التطبيق بيفحص نفسه.** أول ما تفتحه، وأي وقت من **فحص جاهزية النظام**، بيراجع نسخ التطبيق والأدوات الرسمية والربط مع الوكيل الأساسي وتسجيل الدخول وكل مساعد وفولدرات مشاريعك. كل خطوة بتقول إيه الجاهز وإيه الناقص، وجنبها زرار يحلّها.
+- **وبينبّهك لو حاجة وقعت.** وهو شغّال بيراقب لو تسجيل دخول انتهى، أو مفتاح ما اتقراش، أو مساعد رجع للدفع بالاستخدام، أو الربط اتقطع، أو مهمة علّقت، أو مساعد بيفشل كذا مرة ورا بعض، أو فيه نسخة جديدة، ومعاه زرار **أصلح الآن**.
+- **الاشتراكات بس، لو عايز.** المساعد اللي بالدفع حسب الاستخدام مش بياخد شغل طول ما في الفريق اشتراك أو موديل محلي. واختيار **استخدام الاشتراكات فقط بدون تكلفة إضافية** في **قواعد التفويض** بيمنعه خالص، ولو سمحت بيه بيسألك الأول.
+- **نسخة واحدة وتحديث آمن.** لما تفتح نسخة أحدث، تقدر تحطها مكان المتسطّبة. القديمة بتروح الـTrash، وإعداداتك ومفاتيحك زي ما هي. والنسخة التانية ما بقتش تاخد الفريق أو المفاتيح.
+- **GLM وMiniMax من أول إعداد.** اكتب مفتاح اشتراكك هناك وجرّبه في ساعتها.
+- **أسباب مفهومة.** لو عامل وقف أو مفتاح اترفض، التطبيق بيقولك ليه بالعربي. ولو مفيش حد يقدر ياخد المهمة، Claude Code بيعرف إيه الناقص ويقولك.
+- **الإعدادات ما بتستناش.** تقدر تحفظ مساعد أو تشيل إذن مشروع ومساعد تاني شغّال.
+- **حدود ما بتعطلش الشغل.** MiniMax بيبدأ بـ5000 طلب في اليوم، والموديلات المحلية بـ10000، وباقي خدمات الدفع بالاستخدام بـ500. ولو MiniMax أو مساعد محلي لسه على الـ100 القديمة، بنرفعها مرة واحدة. والحد اللي إنت اخترته بيفضل زي ما هو.
+
+### إيه الجديد في 0.8.0؟
+
+- **Claude Code بيوزّع الشغل بجد.** التطبيق بيضيف hooks في `~/.claude/settings.json`. كل طلب بيوصل ومعاه أمر التوزيع، وأي تعديل مباشر في مشروع موافق عليه بيقف لحد ما Claude يوزّع أو إنت تسمح. التعديلات الصغيرة بتعدّي. تقدر تقفلها من **قواعد التفويض**. Codex مفيهوش الـhooks دي، فبياخد تعليمات بس.
+- **وبتشوف ده بعينك.** Claude Code بيقولك مين جاهز أول الجلسة، ومين اللي عمل الشغل في الآخر. والرئيسية بتقول متوصل ولا لأ واتوزّع إيه. وكل مهمة فيها الملفات اللي اتغيّرت فعلًا.
+- **بيصلّح نفسه.** لما يفتح بيسطّب أي أداة رسمية ناقصة أو تالفة، ويرجّع ملف التشغيل والـhooks. وزرار **صلّح كل حاجة** بيرجّع ربط الوكيل الأساسي كمان. تسجيل الدخول والمفاتيح عليك إنت.
+- **اشتراك GLM وMiniMax.** مفتاح الاشتراك بيشتغل من خلال Claude Code، وده من الأدوات اللي الاشتراكات دي بتدعمها، بدل الـAPI المدفوع بالاستخدام.
 
 ### إيه الجديد في 0.7.1؟
 

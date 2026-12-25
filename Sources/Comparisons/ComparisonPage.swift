@@ -35,7 +35,7 @@ struct ComparisonPage: View {
                     }
                     TextField(model.text("الشغل المطلوب، الملفات المسموحة، والاختبارات", "Task, allowed files, and acceptance checks"), text: $brief, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(4...8)
-                    Text(model.text("كل محاولة بتستخدم اشتراك المساعد المختار. التنفيذ بالتتابع؛ الملفات والنتائج محفوظة للمراجعة.", "Each attempt uses the selected assistant’s subscription. Attempts run in sequence; files and results are kept for review.")).font(.caption).foregroundStyle(.secondary)
+                    Text(model.text("كل محاولة بتتحسب على حساب المساعد المختار: اشتراكه، أو رصيده لو بالدفع حسب الاستخدام. التنفيذ بالتتابع؛ الملفات والنتائج محفوظة للمراجعة.", "Each attempt counts against the selected assistant’s account: its subscription, or its balance if it bills per use. Attempts run in sequence; files and results are kept for review.")).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button(model.text("ابدأ المقارنة", "Start comparison")) { start() }.buttonStyle(WorkshopPrimaryButtonStyle())
                             .disabled(operation != nil || sessions.contains(where: { $0.runs.contains(where: { ["running", "waiting"].contains($0.status) }) }) || preparing || project == nil || first == second || !model.nativeAgents.contains(first) || !model.nativeAgents.contains(second) || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -102,7 +102,7 @@ private struct ComparisonResultCard: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 12) {
                 Text(session.brief).font(.headline).lineLimit(3)
-                Text(String(session.commit.prefix(12)) + " · " + session.created.formatted(date: .abbreviated, time: .shortened)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("\u{2066}" + String(session.commit.prefix(12)) + "\u{2069} · " + WorkshopCopy.time(session.created, arabic: model.arabic)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 if running {
                     HStack {
                         ProgressView().controlSize(.small)

@@ -33,3 +33,23 @@ import Darwin
     #expect(try store.recent().first?.runs.first?.status == "cancelled")
     withExtendedLifetime(update) {}
 }
+
+@Test func oneAssistantsSettingsDoNotWaitForAnotherAssistantsTask() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let project = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-approval-test-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+    defer { [root, project].forEach { try? FileManager.default.removeItem(at: $0) } }
+    let engine = EngineConfiguration(root: root)
+    let task = try [engine.lockWorkerAccess()] + engine.lockWorker(.zai, workspace: nil)
+    try engine.lockAssistant(.deepseek).forEach { close($0) }
+    #expect(try engine.allowWorkspace(project.path).path == project.resolvingSymlinksInPath().path)
+    do { _ = try engine.lockAssistant(.zai); Issue.record("Its own task must finish first") }
+    catch { #expect(WorkshopCopy.problem(error, arabic: true).contains("المساعد ده شغّال")) }
+    try engine.denyWorkspace(project.path)
+    #expect(throws: FawalyError.self) { try engine.approvedWorkspace(project.path) }
+    task.forEach { close($0) }
+    let update = try engine.lockJob()
+    #expect(throws: FawalyError.self) { try engine.lockAssistant(.zai) }
+    close(update)
+    try engine.lockAssistant(.zai).forEach { close($0) }
+}

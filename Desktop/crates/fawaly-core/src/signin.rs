@@ -100,7 +100,7 @@ impl NativeSignIn {
     }
 
     pub fn sign_out(&self, agent: Agent, cancel: &AtomicBool) -> Result<()> {
-        let _lock = self.engine.lock_job()?;
+        let _locks = self.engine.lock_assistant(agent)?;
         if agent == Agent::Kimi {
             crate::native::sweep_stale_worker_folders();
             // Removes this app's whole Kimi profile, not just one credential folder.

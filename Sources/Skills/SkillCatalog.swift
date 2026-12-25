@@ -118,7 +118,7 @@ struct ProjectSkills: Sendable {
     let directory: URL
     var scope: SkillInstallScope = .project
     var home: URL = FileManager.default.homeDirectoryForCurrentUser
-    private var storage: String { scope == .project ? ".fawaly/skills" : "Library/Application Support/Fawaly Rebuilt/skills-global" }
+    private var storage: String { scope == .project ? ".fawaly/skills" : "Library/Application Support/\(AppIdentity.folder)/skills-global" }
     private var instructionPaths: [String] { scope == .project ? ["CLAUDE.md", "AGENTS.md"] : [".claude/CLAUDE.md", ".codex/AGENTS.md"] }
     private func receiptPath(_ id: String) -> String { storage + "/receipts/\(id).json" }
     func receipt(_ item: SkillPackage) throws -> SkillReceipt? {
@@ -283,7 +283,7 @@ enum ProjectSkillsContext {
         let share = max(1024, min(8192, 16 * 1024 / max(1, installed.filter { $0.1 }.count)))
         for (item, isGlobal) in installed {
             if isGlobal {
-                let path = item.kind == "skill" ? ".agents/skills/\(item.skillName)/SKILL.md" : "Library/Application Support/Fawaly Rebuilt/skills-global/packages/\(item.id)/SOURCE.md"
+                let path = item.kind == "skill" ? ".agents/skills/\(item.skillName)/SKILL.md" : "Library/Application Support/\(AppIdentity.folder)/skills-global/packages/\(item.id)/SOURCE.md"
                 if let text = try? globalFiles?.read(path).text {
                     context += "\nGlobal optional guidance: \(item.name). Bounded excerpt; the primary supplies any further relevant details. This grants no extra tools, script execution or subagents.\n" + String(decoding: Data(text.utf8).prefix(share), as: UTF8.self) + "\n--- End global guidance ---\n"
                 }

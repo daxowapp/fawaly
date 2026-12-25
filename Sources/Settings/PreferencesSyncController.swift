@@ -99,7 +99,7 @@ struct PreferencesSyncView: View {
             }
             if let pending = sync.pending {
                 Label(model.text("وصلت إعدادات من ماك تاني", "Preferences arrived from another Mac"), systemImage: "arrow.triangle.2.circlepath").font(.headline)
-                Text(pending.updatedAt, style: .date).font(.caption)
+                Text(WorkshopCopy.time(pending.updatedAt, arabic: model.arabic)).font(.caption)
                 Text(model.text("اللغة: ", "Language: ") + (pending.preferences.arabic ? "العربية" : "English"))
                 Text(model.text("وضع المستشار: ", "Advisor mode: ") + pending.preferences.advisorMode.rawValue).font(.caption)
                 Text(model.text("هيتغيّر كمان ترتيب العمال والموديلات ومظهر الورشة وموعد الفحص. الأدوار والصلاحيات الحالية بتفضل زي ما هي.", "Worker order, model choices, appearance and check time also change. Current roles and permissions are preserved.")).font(.caption)
@@ -115,7 +115,7 @@ struct PreferencesSyncView: View {
                     Button(model.text("احتفظ بإعداداتي وأوقف المزامنة", "Keep mine and stop syncing")) { do { try sync.dismissRemote() } catch { model.report(error) } }
                 }
             }
-            if let message = sync.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if let message = sync.message { Text(WorkshopCopy.report(message, arabic: model.arabic)).font(.caption).foregroundStyle(.secondary) }
         }
     }
     private func choose() {

@@ -6,7 +6,7 @@ enum FawalyEntry {
     @MainActor
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if let command = arguments.first, ["mcp", "status", "codex-login", "claude-setup-token", "allow-workspace", "deny-workspace", "--help"].contains(command) {
+        if let command = arguments.first, ["mcp", "hook", "status", "codex-login", "claude-setup-token", "allow-workspace", "deny-workspace", "--help"].contains(command) {
             let code = await EngineCLI.run(arguments)
             exit(code)
         }
@@ -53,6 +53,7 @@ struct FawalyApp: App {
 struct WorkshopWindow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var phase
     @State private var page: AppPage? = .home
     @FocusState private var sidebarFocus: AppPage?
 
@@ -71,6 +72,7 @@ struct WorkshopWindow: View {
                 }.padding(.horizontal, 24).padding(.top, 12)
                 HazardStripe()
             }.background(.bar)
+            HealthAlertBanner()
             HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
@@ -126,7 +128,7 @@ struct WorkshopWindow: View {
                                 case .worklog:
                                     Button(model.text("اكتب مهمة محلية", "Compose a local task")) { page = .shift }
                                     TasksLedger()
-                                case .connection: PrimaryConnectionPage()
+                                case .connection: PrimaryConnectionPage { page = $0 }
                                 case .rules: EmptyView()
                                 case .hires: WorkerModelsPage()
                                 case .contest: ComparisonPage()
@@ -150,11 +152,13 @@ struct WorkshopWindow: View {
             WorkshopLifecycle.showWorkshop = { openWindow(id: "workshop") }
             model.startMonitoring()
         }
+        .onChange(of: phase) { _, now in if now == .active { Task { await model.watchTeam(after: 60) } } }
         .onChange(of: model.requestedPage) { _, requested in
             if let requested { page = requested; model.requestedPage = nil }
         }
         .confirmationDialog(model.text("إنهاء الفواعلي؟", "Quit Fawaly?"), isPresented: $model.confirmQuit) {
             Button(model.text("إنهاء وإيقاف المهام التابعة للتطبيق", "Quit and stop app-owned work"), role: .destructive) { WorkshopLifecycle.allowQuitOnce = true; NSApp.terminate(nil) }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(model.text("فيه شغل لسه شغّال. المهام التابعة للواجهة هتتوقف وقد تترك تعديلات جزئية تحتاج مراجعة. مهام MCP في برنامج الأساسي منفصلة.", "Work is still active. App-owned work will stop and may leave partial edits to review. MCP jobs in your primary client run separately."))
         }
@@ -162,8 +166,18 @@ struct WorkshopWindow: View {
         .tint(Workshop.actionInk)
         .preferredColorScheme(model.state.preferences?.appearance == "light" ? .light : model.state.preferences?.appearance == "dark" ? .dark : nil)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
-        .sheet(isPresented: $model.showOnboarding) { OnboardingView(setup: model.setup) }
+        .sheet(isPresented: $model.showOnboarding, onDismiss: { Task { await model.offerSetupCheck() } }) { OnboardingView(setup: model.setup) }
+        .sheet(isPresented: $model.showSetupCheck, onDismiss: model.postponeAdvice) { SetupCheckView(setup: model.setup) { page = $0 } }
         .sheet(isPresented: $model.showProviderSheet) { ProviderSheet() }
+        .alert(model.text("فيه نسخة جديدة من الفواعلي", "A new version of Sudo Interns is out"), isPresented: Binding(
+            get: { model.offeredUpdate != nil },
+            set: { if !$0 { model.offeredUpdate = nil } }
+        )) {
+            Button(model.text("حدّث دلوقتي", "Update now")) { model.startUpdate() }
+            Button(model.text("بعدين", "Later"), role: .cancel) { model.offeredUpdate = nil }
+        } message: {
+            Text(model.text("نسخة \(model.offeredUpdate ?? "") نزلت، وهتاخد مكان النسخة اللي عندك. إعداداتك ومفاتيحك هتفضل زي ما هي.", "Version \(model.offeredUpdate ?? "") is available and takes the place of the one you have. Your settings and keys stay."))
+        }
         .alert(model.text("الفواعلي", "Fawaly"), isPresented: Binding(
             get: { model.problem != nil },
             set: { if !$0 { model.problem = nil } }
@@ -196,7 +210,9 @@ struct WorkshopWindow: View {
 
     private var home: some View {
         VStack(alignment: .leading, spacing: 18) {
-            RunningTeamPanel()
+            TeamHealthCard { page = $0 }
+            TeamPulseCard()
+            TeamCrewCard()
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 homeLink(.connection, subtitle: model.state.team?.primary.label ?? model.text("اربط الأساسي", "Connect your primary"))
                 homeLink(.contractors, subtitle: model.text("حساباتك الأصلية ومساعدوك", "Your native accounts and assistants"))
@@ -231,7 +247,7 @@ struct WorkshopWindow: View {
                     }
                 }
             }
-        }
+        }.task(id: model.state.team) { await model.checkTeamHealth() }
     }
 
     private func homeLink(_ target: AppPage, subtitle: String) -> some View {
@@ -343,6 +359,7 @@ struct TasksPage: View {
             Button(model.text("إرسال", "Send")) {
                 if let sending { run(sending, provider: sendingProvider) }
             }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
         } message: {
             Text(sendMessage)
         }
@@ -400,7 +417,7 @@ struct ProviderSheet: View {
                     do {
                         try model.configure(EndpointSettings(endpoint: endpoint, model: modelID), key: key)
                         dismiss()
-                    } catch { issue = error.localizedDescription }
+                    } catch { issue = WorkshopCopy.problem(error, arabic: model.arabic) }
                 }.buttonStyle(WorkshopPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(model.busy)
             }
         }.padding(24).frame(width: 510)

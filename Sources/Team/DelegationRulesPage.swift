@@ -6,11 +6,21 @@ struct DelegationRulesPage<Header: View>: View {
     @State private var policy = DelegationPolicy()
     @State private var advisors = AdvisorSettings()
     @State private var selectedKind = DelegationPolicy.Kind.general
+    @State private var enforced = true
+    @State private var subscriptionsOnly = true
+    @State private var confirmingPaidUse = false
     @State private var saved = false
     @State private var showLimits = false
 
+    private var savedPolicy: DelegationPolicy {
+        let policy = model.state.delegationPolicy ?? DelegationPolicy()
+        return model.state.team.map(policy.following) ?? policy
+    }
+
     private var hasChanges: Bool {
-        policy != (model.state.delegationPolicy ?? DelegationPolicy()) ||
+        policy != savedPolicy ||
+        enforced == (model.state.allowDirectEdits == true) ||
+        subscriptionsOnly == model.paidWorkersAllowed ||
         advisors.mode != model.state.advisors.mode ||
         advisors.maxRounds != model.state.advisors.maxRounds ||
         advisors.timeoutMinutes != model.state.advisors.timeoutMinutes
@@ -32,6 +42,7 @@ struct DelegationRulesPage<Header: View>: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     teamOverview
+                    if let primary = model.state.team?.primary, primary.takesDelegationRules { enforcementCard(primary) }
                     if geometry.size.width >= 760 {
                         HStack(alignment: .top, spacing: 16) {
                             advisorCard.frame(width: 280)
@@ -50,6 +61,8 @@ struct DelegationRulesPage<Header: View>: View {
         .onChange(of: model.state.team) { _, _ in loadSavedRules() }
         .onChange(of: policy) { _, _ in saved = false }
         .onChange(of: advisors) { _, _ in saved = false }
+        .onChange(of: enforced) { _, _ in saved = false }
+        .onChange(of: subscriptionsOnly) { _, _ in saved = false }
     }
 
     private var teamOverview: some View {
@@ -62,7 +75,7 @@ struct DelegationRulesPage<Header: View>: View {
                     Button(model.text("تعديل الفريق", "Edit team")) { model.editTeam() }
                         .disabled(!model.loaded || model.busy)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 3), alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 4), alignment: .leading, spacing: 12) {
                     roleSummary(model.text("الوكيل الرئيسي", "Primary agent"),
                                 value: model.state.team?.primary.label ?? model.text("غير محدد", "Not assigned"),
                                 detail: model.text("يخطّط ويراجع النتيجة", "Plans and reviews the result"), icon: "person.crop.circle.badge.checkmark")
@@ -72,6 +85,9 @@ struct DelegationRulesPage<Header: View>: View {
                     roleSummary(model.text("الفواعلي", "Workers"),
                                 value: workerNames,
                                 detail: model.text("ينفّذوا المهام المفوّضة", "Carry out delegated tasks"), icon: "hammer")
+                    roleSummary(model.text("مستشار التصميم", "Design advisor"),
+                                value: model.state.team?.designer?.label ?? model.text("غير محدد", "Not assigned"),
+                                detail: model.text("يستلم كل شغل الـUI/UX", "Takes all UI/UX work"), icon: "paintbrush")
                 }
             }
         }
@@ -84,6 +100,18 @@ struct DelegationRulesPage<Header: View>: View {
             Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(12).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func enforcementCard(_ primary: EngineAgent) -> some View {
+        WorkshopCard {
+            Toggle(isOn: $enforced) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.text("خلّي \(primary.label) يفوّض الأول", "Make \(primary.label) delegate first")).font(.headline)
+                    Text(model.text("في المشاريع المسموحة، بنوقف تعديلات \(primary.label) المباشرة لحد ما يوزّع الشغل أو توافق إنت. التعديلات الصغيرة بتعدّي.", "In approved projects, \(primary.label)'s own edits wait until it has handed work over or you agree. Small edits go through."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
+        }
     }
 
     private var advisorCard: some View {
@@ -143,7 +171,7 @@ struct DelegationRulesPage<Header: View>: View {
                 Text(model.text("اختار لكل نوع شغل مساعد أول يشيل أغلب التنفيذ المفوّض، ورتّب باقي المساعدين بعده.", "Choose a lead for each task type to handle most delegated work, then order the other assistants."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker(model.text("نوع المهمة", "Task type"), selection: $selectedKind) {
-                    ForEach(DelegationPolicy.Kind.allCases, id: \.self) { kind in
+                    ForEach(DelegationPolicy.Kind.ordered, id: \.self) { kind in
                         Text(kindTitle(kind)).tag(kind)
                     }
                 }.pickerStyle(.segmented)
@@ -178,9 +206,25 @@ struct DelegationRulesPage<Header: View>: View {
                     }
                 }
                 .accessibilityLabel(model.text("مهلة تنفيذ العامل بالدقائق", "Worker timeout in minutes"))
-                Label(model.text("الأساسي يتبع أول مساعد متاح في الترتيب، ويراجع النتيجة بنفسه.", "Your primary follows the order to the first available worker and reviews the result itself."), systemImage: "checkmark.shield")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Text(model.text("بعد فشل التنفيذ، مفيش إعادة محاولة أو تحويل مدفوع تلقائي.", "Execution failures do not trigger an automatic retry or paid fallback."))
+                Toggle(isOn: Binding(get: { policy.oneAtATime != true }, set: { policy.oneAtATime = $0 ? nil : true })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.text("شغّل أكتر من فواعلي في نفس الوقت", "Run several workers at the same time")).font(.callout.weight(.medium))
+                        Text(policy.oneAtATime == true
+                             ? model.text("واحد بس بيشتغل في المرة، بالترتيب اللي فوق.", "One works at a time, in the order above.")
+                             : model.text("المهمة اللي تتقسم بتتوزّع على كل المتاحين مع بعض، والنتيجة بترجع مجمّعة.", "A task that divides well is spread over everyone available, and the results come back together."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
+                Toggle(isOn: $subscriptionsOnly) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(model.text("استخدام الاشتراكات فقط بدون تكلفة إضافية", "Use subscriptions only, at no extra cost")).font(.callout.weight(.medium))
+                        Text(subscriptionsOnly
+                             ? model.text("الشغل بيروح للاشتراكات والموديلات اللي على الماك بس. أي مساعد بيتحاسب بالاستخدام مش هياخد مهام.", "Work goes only to subscriptions and models on this Mac. A worker billed per use gets no tasks.")
+                             : model.text("المساعدين اللي بيتحاسبوا بالاستخدام ممكن ياخدوا مهام، وكل مهمة هتتخصم من رصيدك.", "Workers billed per use can take tasks, and each one is charged to your balance."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
+                Text(model.text("لو واحد وصل حده أو فشل أو طوّل، بياخد راحة مؤقتة واللي بعده بيستلم الشغل على طول. وهو بيرجع لوحده لما الراحة تخلص.", "When a worker reaches a limit, fails or takes too long, it rests for a while and the next one takes the task over at once. It comes back by itself after the rest."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -262,10 +306,20 @@ struct DelegationRulesPage<Header: View>: View {
                     .disabled(model.busy)
             }
             Button(model.text("حفظ القواعد", "Save rules")) {
-                do { try model.saveDelegationPolicy(policy, advisors: advisors); saved = true }
-                catch { model.report(error) }
+                if !subscriptionsOnly, model.state.allowPaidWorkers != true { confirmingPaidUse = true } else { saveRules() }
             }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!model.loaded || model.busy || !hasChanges)
         }
+        .confirmationDialog(model.text("تسمح بمهام بفلوس؟", "Allow tasks that cost money?"), isPresented: $confirmingPaidUse) {
+            Button(model.text("اسمح بالدفع حسب الاستخدام", "Allow pay per use")) { saveRules() }
+            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(model.text("المهام اللي هتروح لمساعد بيتحاسب بالاستخدام هتتخصم من رصيدك، ومش هنسألك قبل كل مهمة.", "Tasks given to a worker billed per use are charged to your balance, and you are not asked before each one."))
+        }
+    }
+
+    private func saveRules() {
+        do { try model.saveDelegationPolicy(policy, advisors: advisors, allowDirectEdits: !enforced, allowPaidWorkers: !subscriptionsOnly); saved = true }
+        catch { model.report(error) }
     }
 
     private func sectionTitle(_ text: String, icon: String) -> some View {
@@ -273,8 +327,10 @@ struct DelegationRulesPage<Header: View>: View {
     }
 
     private func loadSavedRules() {
-        policy = model.state.delegationPolicy ?? DelegationPolicy()
+        policy = savedPolicy
         advisors = model.state.advisors
+        enforced = model.state.allowDirectEdits != true
+        subscriptionsOnly = !model.paidWorkersAllowed
         saved = false
     }
 
@@ -300,6 +356,7 @@ struct DelegationRulesPage<Header: View>: View {
         case .code: model.text("برمجة", "Code")
         case .research: model.text("بحث", "Research")
         case .review: model.text("مراجعة", "Review")
+        case .design: model.text("تصميم", "Design")
         }
     }
 

@@ -27,6 +27,9 @@ struct NativeSignIn: Sendable {
             environment["KIMI_CODE_HOME"] = directory.path
             environment["KIMI_DISABLE_TELEMETRY"] = "1"
             arguments = login ? ["login", "--region", region.rawValue] : ["provider", "list", "--json"]
+        } else if agent == .gemini {
+            environment.merge(GeminiWorker.environment) { _, new in new }
+            arguments = login ? ["login"] : ["login", "--status"]
         } else {
             environment["CLAUDE_CONFIG_DIR"] = directory.path
             arguments = login ? ["auth", "login", "--claudeai"] : ["auth", "status", "--json"]
@@ -54,6 +57,11 @@ struct NativeSignIn: Sendable {
             return false
         }
         let result = try await execute(command(agent, login: false), 20, { _ in })
+        // A check that was killed, as when the app quits to update itself, says nothing
+        // about the account. Neither does Kimi's when it fails: signed out, it lists nothing.
+        let killed = (129...159).contains(result.exitCode)
+        let failed = agent == .kimi && result.exitCode != 0 && KimiWorker.hasCredentials(configuration.nativeAuthDirectory(.kimi))
+        guard !killed, !failed else { throw FawalyError.invalid("The sign-in check did not finish. Check again.") }
         let connected: Bool
         switch agent {
         case .codex:
@@ -70,6 +78,7 @@ struct NativeSignIn: Sendable {
             let data = Data(result.output.utf8)
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             connected = result.exitCode == 0 && object?["loggedIn"] as? Bool == true
+        case .gemini: connected = result.exitCode == 0
         default: throw FawalyError.invalid("Configure API assistants from the app’s API services section.")
         }
         try configuration.recordNativeSignIn(agent, connected: connected)
@@ -77,8 +86,8 @@ struct NativeSignIn: Sendable {
     }
 
     func signOut(_ agent: EngineAgent) async throws {
-        let access = try configuration.lockJob()
-        defer { close(access) }
+        let locks = try configuration.lockAssistant(agent)
+        defer { locks.forEach { close($0) } }
         if agent == .kimi {
             try configuration.prepareAuthDirectory(.kimi)
             // Remove this app's complete native profile, including any provider keys
@@ -88,7 +97,7 @@ struct NativeSignIn: Sendable {
             return
         }
         let base = try command(agent, login: false)
-        let args = agent == .codex ? ["logout", "-c", "cli_auth_credentials_store=\"file\""] : ["auth", "logout"]
+        let args = agent == .codex ? ["logout", "-c", "cli_auth_credentials_store=\"file\""] : agent == .gemini ? ["logout"] : ["auth", "logout"]
         let command = LoginCommand(executable: base.executable, arguments: args, environment: base.environment, directory: base.directory)
         let reply = try await execute(command, 20, { _ in })
         guard reply.exitCode == 0 else { throw FawalyError.invalid("Sign-out could not be completed. Please retry.") }
@@ -110,7 +119,26 @@ extension EngineConfiguration {
         guard agent.isNative else { return }
         try prepareAuthDirectory(agent)
         try JSONEncoder().encode(required).write(to: nativeAuthDirectory(agent).appendingPathComponent("fawaly-reauth-required.json"), options: .atomic)
+        noteAcceptedSignIn(agent)
     }
+
+    private func rejectionFile(_ agent: EngineAgent) -> URL { nativeAuthDirectory(agent).appendingPathComponent("fawaly-rejections.json") }
+
+    /// One rejected request can be a service hiccup or a token refreshed at the same
+    /// moment, so only a second one in a row asks the user to sign in again. A Kimi
+    /// sign-in its own CLI has already given up on cannot recover and asks at once.
+    func noteRejectedSignIn(_ agent: EngineAgent) throws {
+        guard agent.isNative else { return }
+        let revoked = agent == .kimi && !KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
+        if revoked || FileManager.default.fileExists(atPath: rejectionFile(agent).path) {
+            try requireNativeSignIn(agent, required: true)
+        } else {
+            try prepareAuthDirectory(agent)
+            try Data("1".utf8).write(to: rejectionFile(agent), options: .atomic)
+        }
+    }
+
+    func noteAcceptedSignIn(_ agent: EngineAgent) { try? FileManager.default.removeItem(at: rejectionFile(agent)) }
 
     func nativeAuthDirectory(_ agent: EngineAgent) -> URL {
         root.appendingPathComponent("official", isDirectory: true).appendingPathComponent(agent.rawValue, isDirectory: true)

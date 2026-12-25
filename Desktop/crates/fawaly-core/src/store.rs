@@ -1,3 +1,4 @@
+use crate::claude_hook;
 use crate::client_link::{launcher_path, ClientLink};
 use crate::daily::{self, DailyReadingState, DailySnapshot, DailyStore};
 use crate::engine::{same_path, CLAUDE_TOKEN_ACCOUNT};
@@ -81,9 +82,13 @@ pub fn restore_team_link(link: &ClientLink, engine_source: &Path) -> Result<bool
     let Some(executable) = engine.executable(team.primary) else {
         return Ok(false);
     };
-    let missing = link.entry(team.primary, &executable)?.is_none();
+    let entry = link.entry(team.primary, &executable)?;
+    let missing = entry.is_none();
     if missing {
         link.connect(team.primary, engine_source)?;
+    } else if team.primary == Agent::Claude && entry.is_some_and(|entry| same_path(Path::new(&entry.command), &launcher_path(engine))) {
+        // A team connected by an earlier version has no hooks yet.
+        let _ = claude_hook::install(engine);
     }
     // Recorded only now, so an upgrade whose reconnect failed is retried next launch.
     let _ = marker.set();
@@ -109,6 +114,9 @@ pub fn apply_team(state: &mut WorkshopState, team: TeamSettings, mode: AdvisorMo
 
 /// A registration that points somewhere else is not ours to remove or to fail on.
 fn disconnect_own(link: &ClientLink, primary: Agent) -> Result<bool> {
+    if primary == Agent::Claude {
+        claude_hook::remove(&link.engine)?;
+    }
     let Some(executable) = link.engine.executable(primary) else {
         return Ok(false);
     };
@@ -243,9 +251,41 @@ pub struct ApiAssistant {
     pub enabled: bool,
     pub daily_request_limit: u32,
     pub max_rounds: u32,
+    /// Work runs on the user's plan through Claude Code, a tool the plan supports,
+    /// instead of on the provider's pay-per-use API.
+    #[serde(default)]
+    pub subscription: bool,
 }
 
 impl ApiAssistant {
+    /// The base address a plan key works with, and the plan's default model.
+    pub fn plan(agent: Agent) -> Option<(&'static str, &'static str)> {
+        match agent {
+            Agent::Zai => Some(("https://api.z.ai/api/anthropic", "glm-5.4[1m]")),
+            Agent::Minimax => Some(("https://api.minimax.io/anthropic", "MiniMax-M4[1m]")),
+            _ => None,
+        }
+    }
+
+    pub fn subscription_preset(agent: Agent) -> Option<Self> {
+        let (base, model) = Self::plan(agent)?;
+        Some(Self { endpoint: format!("{base}/v1/messages"), model: model.to_string(), format: ApiFormat::Anthropic, subscription: true, ..Self::preset(agent) })
+    }
+
+    /// The same assistant billed the other way. A model name from one is not
+    /// carried over, because the two do not offer the same list.
+    pub fn billed_by_plan(self, subscription: bool) -> Result<Self> {
+        if self.subscription == subscription {
+            return Ok(self);
+        }
+        let target = if subscription {
+            Self::subscription_preset(self.agent).ok_or_else(|| Error::invalid("This service has no subscription plan the app can use."))?
+        } else {
+            Self::preset(self.agent)
+        };
+        Ok(Self { enabled: self.enabled, daily_request_limit: self.daily_request_limit, max_rounds: self.max_rounds, ..target })
+    }
+
     pub fn preset(agent: Agent) -> Self {
         let (endpoint, model, format) = match agent {
             Agent::Zai => ("https://api.z.ai/api/paas/v4/chat/completions", "glm-5.3", ApiFormat::OpenAi),
@@ -257,7 +297,13 @@ impl ApiAssistant {
             Agent::AnthropicApi => ("https://api.anthropic.com/v1/messages", "", ApiFormat::Anthropic),
             _ => ("https://api.openai.com/v1/chat/completions", "", ApiFormat::OpenAi),
         };
-        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit: 100, max_rounds: 12 }
+        // Guards the balance of a service billed per use. Models on this computer cost nothing.
+        let daily_request_limit = match agent {
+            Agent::Minimax => 5000,
+            Agent::Ollama | Agent::Lmstudio => 10_000,
+            _ => 500,
+        };
+        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit, max_rounds: 12, subscription: false }
     }
 
     pub fn is_local(&self) -> bool {
@@ -309,6 +355,9 @@ impl ApiAssistant {
         if fixed.is_some_and(|host| url.host_str() != Some(host)) {
             return Err(Error::invalid("This provider must use its official API host. Choose a custom service for another host."));
         }
+        if self.subscription && Self::plan(self.agent).is_none_or(|(base, _)| self.format != ApiFormat::Anthropic || self.endpoint != format!("{base}/v1/messages")) {
+            return Err(Error::invalid("A subscription must use the provider's official plan address."));
+        }
         if self.agent == Agent::Openrouter && (self.format != ApiFormat::OpenAi || self.endpoint != "https://openrouter.ai/api/v1/chat/completions") {
             return Err(Error::invalid("OpenRouter must use its official chat endpoint."));
         }
@@ -316,8 +365,38 @@ impl ApiAssistant {
     }
 }
 
+/// Only for providers with a fixed official host. A custom service's key stays
+/// with the exact address it was typed for.
+fn same_host(left: &str, right: &str) -> bool {
+    let fixed = ["api.z.ai", "api.minimax.io"];
+    let host = |value: &str| Url::parse(value).ok().and_then(|url| url.host_str().map(str::to_string));
+    host(left).is_some_and(|name| fixed.contains(&name.as_str()) && host(right) == Some(name))
+}
+
 fn valid_model_or_empty(value: &str) -> bool {
     value.is_empty() || valid_model(value)
+}
+
+/// One saved assistant. A record without the mark was written when every assistant
+/// started at 100 requests a day, so that number was not the user's choice.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    #[serde(flatten)]
+    assistant: ApiAssistant,
+    #[serde(default)]
+    limit_reviewed: bool,
+}
+
+impl Record {
+    fn reviewed(self) -> ApiAssistant {
+        let mut assistant = self.assistant;
+        // A higher limit on any other service could cost the user money.
+        if !self.limit_reviewed && assistant.daily_request_limit == 100 && (assistant.agent == Agent::Minimax || assistant.is_local()) {
+            assistant.daily_request_limit = ApiAssistant::preset(assistant.agent).daily_request_limit;
+        }
+        assistant
+    }
 }
 
 pub struct ApiAssistantStore {
@@ -341,11 +420,16 @@ impl ApiAssistantStore {
         if data.len() > 65_536 {
             return Err(Error::invalid("Invalid assistant configuration file."));
         }
-        let values: Vec<ApiAssistant> = serde_json::from_slice(&data)?;
+        let values: Vec<ApiAssistant> = serde_json::from_slice::<Vec<Record>>(&data)?.into_iter().map(Record::reviewed).collect();
         for value in &values {
             value.validate()?;
         }
         Ok(values)
+    }
+
+    fn write(&self, values: Vec<ApiAssistant>) -> Result<()> {
+        let records: Vec<Record> = values.into_iter().map(|assistant| Record { assistant, limit_reviewed: true }).collect();
+        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&records)?)
     }
 
     pub fn load(&self, agent: Agent) -> Result<Option<ApiAssistant>> {
@@ -357,12 +441,11 @@ impl ApiAssistantStore {
         let mut values = self.all()?;
         values.retain(|existing| existing.agent != value.agent);
         values.push(value);
-        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&values)?)
+        self.write(values)
     }
 
     pub fn remove(&self, agent: Agent) -> Result<()> {
-        let values: Vec<_> = self.all()?.into_iter().filter(|value| value.agent != agent).collect();
-        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&values)?)
+        self.write(self.all()?.into_iter().filter(|value| value.agent != agent).collect())
     }
 
     fn known_accounts(&self) -> BTreeSet<String> {
@@ -373,12 +456,23 @@ impl ApiAssistantStore {
         paths::write_atomic(&self.accounts, &serde_json::to_vec_pretty(accounts)?)
     }
 
+    fn missing(secrets: &dyn SecretStore, account: &str) -> bool {
+        matches!(secrets.get(account), Ok(None))
+    }
+
     /// Stores the key and the profile. A key left under a previous endpoint is
     /// deleted once the new profile is safely saved.
     pub fn save_with_key(&self, secrets: &dyn SecretStore, value: ApiAssistant, key: Option<&str>) -> Result<()> {
         value.validate()?;
         let account = value.key_account();
-        let previous = self.load(value.agent)?.map(|old| old.key_account()).filter(|old| *old != account);
+        let saved = self.load(value.agent)?.filter(|old| old.key_account() != account);
+        // Switching how one provider is billed keeps its host, so its key may move along.
+        let carried = match &saved {
+            Some(old) if key.is_none() && same_host(&old.endpoint, &value.endpoint) && Self::missing(secrets, &account) => secrets.get(&old.key_account())?,
+            _ => None,
+        };
+        let key = key.or(carried.as_deref());
+        let previous = saved.map(|old| old.key_account());
         if let Some(key) = key {
             secrets::validate_key(key)?;
             // Listed first so a stored key is never unlisted. A key that was not stored
@@ -462,6 +556,24 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn an_old_default_limit_is_raised_once_and_a_chosen_one_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ApiAssistantStore::new(root.path());
+        let write = |limits: &[(Agent, u32)]| {
+            // As the versions before this one saved them, without a mark.
+            let values: Vec<_> = limits.iter().map(|(agent, limit)| ApiAssistant { daily_request_limit: *limit, ..ApiAssistant::preset(*agent) }).collect();
+            std::fs::write(root.path().join("api-assistants.json"), serde_json::to_vec(&values).unwrap()).unwrap();
+        };
+        let limit = |agent| store.load(agent).unwrap().unwrap().daily_request_limit;
+        write(&[(Agent::Minimax, 100), (Agent::Deepseek, 100), (Agent::Ollama, 100)]);
+        assert_eq!((limit(Agent::Minimax), limit(Agent::Deepseek), limit(Agent::Ollama)), (5000, 100, 10_000));
+        write(&[(Agent::Minimax, 250)]);
+        assert_eq!(limit(Agent::Minimax), 250);
+        store.save(ApiAssistant { daily_request_limit: 100, ..ApiAssistant::preset(Agent::Minimax) }).unwrap();
+        assert_eq!(limit(Agent::Minimax), 100, "100 chosen from now on is a choice");
+    }
 
     #[test]
     fn missing_state_is_a_fresh_profile() {
@@ -566,6 +678,39 @@ mod tests {
         assert!(ApiAssistant::preset(Agent::Deepseek).with_form_endpoint(Some(ENDPOINT_A)).is_err());
         let unchanged = ApiAssistant::preset(Agent::Deepseek).with_form_endpoint(None).unwrap();
         assert_eq!(unchanged.endpoint, ApiAssistant::preset(Agent::Deepseek).endpoint);
+    }
+
+    #[test]
+    fn a_plan_uses_only_its_official_address() {
+        let glm = ApiAssistant::subscription_preset(Agent::Zai).unwrap();
+        assert!(glm.validate().is_ok());
+        assert!(ApiAssistant { endpoint: ApiAssistant::preset(Agent::Zai).endpoint, ..glm.clone() }.validate().is_err());
+        assert!(ApiAssistant::subscription_preset(Agent::Deepseek).is_none());
+        assert!(ApiAssistant { subscription: true, ..ApiAssistant::preset(Agent::Deepseek) }.validate().is_err());
+    }
+
+    #[test]
+    fn a_profile_saved_before_plans_existed_still_loads() {
+        let mut old = serde_json::to_value(ApiAssistant::preset(Agent::Zai)).unwrap();
+        old.as_object_mut().unwrap().remove("subscription");
+        assert!(!serde_json::from_value::<ApiAssistant>(old).unwrap().subscription);
+    }
+
+    #[test]
+    fn switching_a_provider_to_its_plan_keeps_the_saved_key() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ApiAssistantStore::new(root.path());
+        let keys = Keyring::default();
+        let metered = ApiAssistant::preset(Agent::Zai);
+        store.save_with_key(&keys, metered.clone(), Some("glm-key")).unwrap();
+        let plan = metered.clone().billed_by_plan(true).unwrap();
+        assert_eq!(plan.model, "glm-5.4[1m]");
+        store.save_with_key(&keys, plan.clone(), None).unwrap();
+        assert_eq!(keys.get(&plan.key_account()).unwrap().as_deref(), Some("glm-key"));
+        assert_eq!(keys.get(&metered.key_account()).unwrap(), None);
+        // A custom service never hands its key to another address.
+        store.save_with_key(&keys, custom(ENDPOINT_A), Some("key-a")).unwrap();
+        assert!(store.save_with_key(&keys, custom(ENDPOINT_B), None).is_err());
     }
 
     #[test]

@@ -193,12 +193,13 @@ impl DelegationPolicy {
     }
 
     pub fn workers(&self, kind: Option<&str>, team: &TeamSettings) -> Vec<Agent> {
-        let order = self.orders.get(kind.unwrap_or("general")).cloned().unwrap_or_default();
-        if order.is_empty() {
-            team.workers.clone()
-        } else {
-            order.into_iter().filter(|agent| team.workers.contains(agent)).collect()
-        }
+        // Any other kind counts as general.
+        let kind = kind.filter(|kind| TASK_KINDS.contains(kind)).unwrap_or("general");
+        let order = self.orders.get(kind).cloned().unwrap_or_default();
+        let mut order: Vec<Agent> = order.into_iter().filter(|agent| team.workers.contains(agent)).collect();
+        // A worker who joined after the order was saved goes last.
+        order.extend(team.workers.iter().filter(|agent| !order.contains(agent)).copied().collect::<Vec<_>>());
+        order
     }
 }
 
@@ -225,6 +226,8 @@ pub struct WorkshopState {
     pub appearance: Appearance,
     /// Off by default: a busy assigned worker never rolls over to a paid one.
     pub allow_paid_fallback: bool,
+    /// Off by default: Claude Code hands work to the team before editing a project itself.
+    pub allow_direct_edits: bool,
     /// Off by default: Kimi on Windows has no enforceable file boundary.
     pub allow_unconfined_windows_kimi: bool,
     /// Off by default: without Landlock, native workers cannot edit a project.
@@ -281,6 +284,12 @@ pub struct TeamJob {
     /// The project was too large to check every .git file.
     #[serde(default)]
     pub git_scan_incomplete: bool,
+    /// Project files that changed while the worker ran. None when it is not known.
+    #[serde(default)]
+    pub changed_files: Option<Vec<String>>,
+    /// How many changed in all, because the list is cut.
+    #[serde(default)]
+    pub changed_file_count: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

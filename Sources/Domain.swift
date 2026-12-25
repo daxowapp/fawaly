@@ -2,8 +2,8 @@ import Foundation
 import SQLite3
 
 public enum Rater: String, Codable, Sendable, CaseIterable {
-    case claude, codex, kimi, human
-    case zai, minimax, deepseek, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    case claude, codex, kimi, gemini, human
+    case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
 }
 
 public enum AdvisorMode: String, Codable, Sendable, CaseIterable {
@@ -41,12 +41,28 @@ enum OfficialClient: String {
 
 enum FawalyError: LocalizedError {
     case invalid(String)
+    /// Someone else is using what this needs. The same request can work a moment later.
+    case busy(String)
 
+    var isBusy: Bool { if case .busy = self { true } else { false } }
     var errorDescription: String? {
         switch self {
-        case .invalid(let message): message
+        case .invalid(let message), .busy(let message): message
         }
     }
+}
+
+/// What macOS and the Keychain know this app by. A development build is an app of its
+/// own, so it never reaches the settings, keys or connections of the installed one.
+enum AppIdentity {
+    static let released = "com.daxow.fawaly.rebuilt"
+    #if DEBUG
+    static let bundle = "com.daxow.fawaly.dev"
+    static let folder = "Fawaly Dev"
+    #else
+    static let bundle = released
+    static let folder = "Fawaly Rebuilt"
+    #endif
 }
 
 enum Paths {
@@ -63,7 +79,7 @@ enum Paths {
 
     static func rebuiltRoot() -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Fawaly Rebuilt", isDirectory: true)
+            .appendingPathComponent(AppIdentity.folder, isDirectory: true)
     }
 }
 
@@ -129,6 +145,17 @@ struct WorkshopState: Codable, Equatable {
     var preferences: WorkshopPreferences?
     var workerModels: [String: String]?
     var delegationPolicy: DelegationPolicy?
+    /// Lets Claude Code edit approved projects without delegating first. Nil means no.
+    var allowDirectEdits: Bool?
+    /// Whether workers billed per use may take tasks. Nil until the user decides,
+    /// and until then they take none.
+    var allowPaidWorkers: Bool?
+    /// Advice from the setup check the user chose to leave for later.
+    var postponedAdvice: [String]?
+    /// The user works in the primary's desktop app, which has a sign-in of its own.
+    var usesDesktopPrimary: Bool?
+    /// When each assistant last answered a connection test.
+    var testedAssistants: [String: Date]?
 }
 
 struct WorkshopStore {

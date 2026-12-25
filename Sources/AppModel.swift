@@ -20,6 +20,32 @@ final class AppModel: ObservableObject {
     @Published var requestedPage: AppPage?
     @Published var confirmQuit = false
     @Published private(set) var activeComparisons = 0
+    /// Nil until the first check, or when it could not run.
+    @Published private(set) var health: [TeamIssue]?
+    @Published private(set) var repairFailures: [TeamRepair.Failure] = []
+    @Published private(set) var repairingTeam = false
+    @Published private(set) var repairStep: TeamIssue?
+    @Published private(set) var pulse = TeamPulse()
+    @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
+    @Published private(set) var placement = AppPlacement()
+    /// The setup check, shown when something needs the user.
+    @Published var showSetupCheck = false
+    @Published private(set) var movingApp = false
+    /// Something the app did by itself that the user should know about.
+    @Published var notice: String?
+    /// A newer version the user has not answered about.
+    @Published var offeredUpdate: String?
+    private var lastOffer: (version: String, date: Date)?
+    private var lastCopyCheck = Date.distantPast
+    private var unsettledCopies: (place: AppPlacement, whileOpen: Bool)?
+    /// A problem that appeared while the app was running, until it is settled or dismissed.
+    @Published var alert: TeamIssue?
+    enum AssistantTest: Equatable { case running, failed(String) }
+    @Published private(set) var assistantTests: [EngineAgent: AssistantTest] = [:]
+    private var knownIssues: Set<String>?
+    private var lastWatch = Date.distantPast
+    private var lastAccountCheck = Date.distantPast
+    private var repair: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private let monitoringStarted = Date()
     private var notified = Set<UUID>()
@@ -58,6 +84,7 @@ final class AppModel: ObservableObject {
         consultLog = ConsultLog(root: root)
         engine = EngineConfiguration(root: root)
         load()
+        updates.found = { [weak self] in self?.offerUpdate($0) }
         updates.canBegin = { [weak self] in
             guard let self else { return false }
             return self.loaded && !self.busy && !self.setup.busy && !self.showOnboarding && self.activeWorkCount == 0
@@ -65,6 +92,8 @@ final class AppModel: ObservableObject {
     }
 
     var arabic: Bool { state.arabic }
+    var paidWorkersAllowed: Bool { engine.paidWorkersAllowed(state) }
+    func billing(_ agent: EngineAgent) -> String { engine.billingLabel(agent) }
     var dataDirectory: URL { store.root }
     var roster: RosterView {
         var providers = [Self.preview: Provider(name: text("معاينة محلية", "Local preview"), models: ["checklist"], billing: .local)]
@@ -72,7 +101,7 @@ final class AppModel: ObservableObject {
             providers[Self.connected] = Provider(name: endpoint.url.host ?? "HTTPS", models: [endpoint.model], billing: .metered)
         }
         for agent in nativeAgents {
-            providers[agent.providerID] = Provider(name: agent.label, models: [agent.modelLabel], billing: agent.isNative ? .subscription : .metered)
+            providers[agent.providerID] = Provider(name: agent.label, models: [agent.modelLabel], billing: engine.billingLabel(agent) == "subscription" ? .subscription : .metered)
         }
         return RosterView(advisors: state.advisors, providers: providers)
     }
@@ -87,7 +116,7 @@ final class AppModel: ObservableObject {
             state = try store.load()
             loaded = true
             showOnboarding = state.onboardingVersion != 2
-            setup.team = state.team ?? TeamSettings()
+            setup.team = state.team ?? setup.suggestedTeam()
             setup.advisorMode = state.team == nil ? .important : state.advisors.mode
             setup.kimiRegion = state.kimiRegion ?? .global
             problem = nil
@@ -123,10 +152,12 @@ final class AppModel: ObservableObject {
         // a successful read lets it be shown again if it comes back.
         if snapshot.failure != lastActivityFailure {
             lastActivityFailure = snapshot.failure
-            if let failure = snapshot.failure { problem = failure }
+            if let failure = snapshot.failure { problem = WorkshopCopy.report(failure, arabic: arabic) }
         }
+        await refreshCooldowns()
+        await refreshPulse()
         guard let logs = snapshot.logs else { return }
-        for job in logs.jobs where job.finished != nil {
+        for job in logs.jobs where job.finished != nil && job.handedTo == nil {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
             let language = arabic
@@ -143,6 +174,263 @@ final class AppModel: ObservableObject {
         noteUnreadable(logs.unreadable)
     }
 
+    /// Everyone on the team and what each is doing now.
+    var crew: [CrewMember] {
+        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })) } ?? []
+    }
+
+    func member(_ agent: EngineAgent) -> CrewMember {
+        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [])
+    }
+
+    /// Who rests now, read at every check because a rest starts and ends by itself.
+    private func refreshCooldowns() async {
+        let configuration = engine
+        let latest = await Task.detached(priority: .utility) {
+            Dictionary(uniqueKeysWithValues: EngineAgent.allCases.compactMap { agent in configuration.cooldown(agent).map { (agent, $0) } })
+        }.value
+        guard latest != cooldowns else { return }
+        let resting = { (rests: [EngineAgent: Cooldown]) in Set(rests.filter { $0.value.refused }.keys) }
+        // The team's notes say who is resting, so they are read again with it.
+        if resting(latest) != resting(cooldowns) { lastWatch = .distantPast }
+        cooldowns = latest
+    }
+
+    private func refreshPulse() async {
+        guard state.team?.primary.takesDelegationRules == true else { return }
+        let root = engine.root, jobs = teamJobs
+        let latest = await Task.detached(priority: .utility) { TeamPulse.read(root: root, jobs: jobs) }.value
+        if latest != pulse { pulse = latest }
+    }
+
+    private var teamHealth: TeamHealth? {
+        Bundle.main.executableURL.map {
+            var health = TeamHealth(link: ClientLink(root: engine.root, application: $0))
+            health.placement = { AppInstaller.placement() }
+            return health
+        }
+    }
+
+    func checkTeamHealth() async {
+        guard loaded, !repairingTeam, let checker = teamHealth else { return }
+        let (latest, place) = await Task.detached(priority: .utility) { (try? await checker.check(), checker.placement()) }.value
+        guard !repairingTeam else { return }
+        placement = place
+        note(latest)
+    }
+
+    private func note(_ latest: [TeamIssue]?) {
+        guard let latest else { health = nil; return }
+        let found = latest + (updates.available == nil ? [] : [TeamIssue(problem: .updateAvailable)])
+        let known = knownIssues
+        health = found
+        knownIssues = Set(found.map(\.key))
+        if let alert, !found.contains(alert) { self.alert = nil }
+        // The setup check already shows everything it finds.
+        guard let known, !showSetupCheck, !showOnboarding, let fresh = TeamIssue.fresh(in: found, known: known) else { return }
+        alert = fresh
+        guard state.preferences?.notifications == true else { return }
+        let message = describe(fresh), language = arabic
+        Task { await WorkshopNotifications.warn(message, arabic: language) }
+    }
+
+    /// Checks the team again while the app runs, repairs what it may repair alone, and
+    /// warns about the rest. `after` is the least time since the last check.
+    func watchTeam(after seconds: TimeInterval = 300) async {
+        let now = Date()
+        guard now.timeIntervalSince(lastWatch) >= seconds, loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, !movingApp,
+              state.team != nil, let checker = teamHealth else { return }
+        lastWatch = now
+        let idle = !teamJobs.contains { $0.status == "running" }
+        if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
+        guard let latest = await Task.detached(priority: .utility, operation: { try? await checker.check() }).value, !repairingTeam, !busy else { return }
+        // One that is already known was tried before.
+        if idle, latest.contains(where: { $0.unattended && knownIssues?.contains($0.key) != true }) { repairTeam(unattended: true) } else { note(latest) }
+    }
+
+    /// The problem, and what it stops when it is the design advisor's.
+    func describe(_ issue: TeamIssue) -> String {
+        let said = issue.text(arabic: arabic)
+        guard let agent = issue.agent, agent == state.team?.designer, issue.stopsItsAgent || [.planLimit, .failing].contains(issue.problem) else { return said }
+        return said + text(" ده مستشار التصميم بتاعك، فشغل الواجهة (UI/UX) مستنيه.", " It is your design advisor, so interface work (UI/UX) waits for it.")
+    }
+
+    /// Settles an alert: at once when the app can, and in the setup check otherwise.
+    func settleAlert() {
+        guard let issue = alert else { return }
+        alert = nil
+        if issue.automatic { repairTeam() } else { showSetupCheck = true }
+    }
+
+    /// When this assistant last answered a connection test or finished a task or a consultation.
+    func lastAnswer(_ agent: EngineAgent) -> Date? {
+        let task = teamJobs.first { $0.worker == agent && ["completed", "reviewed"].contains($0.status) }?.finished
+        return [state.testedAssistants?[agent.rawValue], task, ConsultLog.lastAnswer(agent, consults)].compactMap { $0 }.max()
+    }
+
+    /// Sends one short request, which is the only proof that an assistant answers.
+    func testAssistant(_ agent: EngineAgent) {
+        guard loaded, assistantTests[agent] != .running else { return }
+        assistantTests[agent] = .running
+        Task { [engine] in
+            var answered: Date?
+            do {
+                _ = try await engine.notingCooldown(agent) { try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90) }
+                answered = Date()
+                assistantTests[agent] = nil
+            } catch {
+                assistantTests[agent] = .failed(WorkshopCopy.problem(error, arabic: arabic))
+                // A task that holds this assistant says nothing against it.
+                if engine.isWorking(agent) { return }
+            }
+            noteAnswer(agent, answered)
+            if answered == nil || health?.contains(where: { $0.agent == agent && [.failing, .planLimit].contains($0.problem) }) == true { refreshEngine(); await checkTeamHealth() }
+        }
+    }
+
+    private func noteAnswer(_ agent: EngineAgent, _ date: Date?) {
+        guard loaded, state.testedAssistants?[agent.rawValue] != date else { return }
+        do {
+            try change {
+                var tested = $0.testedAssistants ?? [:]
+                tested[agent.rawValue] = date
+                $0.testedAssistants = tested.isEmpty ? nil : tested
+            }
+        } catch { report(error) }
+    }
+
+    func useDesktopPrimary() {
+        do { try change { $0.usesDesktopPrimary = true } } catch { report(error) }
+        Task { await checkTeamHealth() }
+    }
+
+    func stopStuckTasks(_ agent: EngineAgent) {
+        do { for job in teamJobs where job.worker == agent && job.isStuck() { try stopJob(job.id) } } catch { report(error) }
+    }
+
+    /// Opens the setup check when it has something to say. Advice the user postponed
+    /// does not open it again.
+    func offerSetupCheck() async {
+        await checkTeamHealth()
+        guard !showOnboarding, let health else { return }
+        let postponed = Set(state.postponedAdvice ?? [])
+        if health.contains(where: { !$0.advisory || !postponed.contains($0.key) }) { showSetupCheck = true }
+    }
+
+    /// Opens the check whenever the user asks for it.
+    func openSetupCheck() {
+        guard !showOnboarding else { return }
+        guard state.team != nil else { restartOnboarding(); return }
+        showSetupCheck = true
+        Task { await checkTeamHealth() }
+    }
+
+    func postponeAdvice() {
+        let advice = (health ?? []).filter(\.advisory).map(\.key).sorted()
+        if loaded, advice != state.postponedAdvice ?? [] { do { try change { $0.postponedAdvice = advice.isEmpty ? nil : advice } } catch { report(error) } }
+    }
+
+    /// Installs this copy in Applications in place of any older one, and opens it.
+    func installThisCopy() {
+        guard case .movable(let older) = placement.state else { return }
+        moveApp { [root = engine.root] in try await AppInstaller.open(AppInstaller.installRunningCopy(replacing: older, root: root)) }
+    }
+    func openInstalledCopy() {
+        // A build being tested can be newer than the installed copy its team runs on.
+        let installed: URL? = if case .superseded(let copy) = placement.state { copy.url } else { ClientLauncher(root: engine.root).installedApp }
+        guard let installed else { return }
+        moveApp { try await AppInstaller.open(installed) }
+    }
+    func removeOldCopies() {
+        let copies = placement.leftovers
+        moveApp { try await AppInstaller.remove(copies) }
+    }
+    private func moveApp(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !movingApp, !busy, !setup.busy else { return }
+        movingApp = true
+        Task {
+            do { try await action() } catch { report(error) }
+            movingApp = false
+            await checkTeamHealth()
+        }
+    }
+
+    /// Nobody should have two copies of the app. A newer one closes and replaces the
+    /// installed one, an older one gives way to it, and what is left over goes to the
+    /// Trash. It waits while any task runs. It tries the same thing once, and again when a
+    /// copy that would not quit has been closed.
+    func keepOneCopy() async {
+        #if !DEBUG
+        let now = Date()
+        guard now.timeIntervalSince(lastCopyCheck) >= 60, !movingApp, !busy, !setup.busy, !repairingTeam else { return }
+        lastCopyCheck = now
+        let place = await Task.detached(priority: .utility) { AppInstaller.placement() }.value
+        guard let step = place.step, !movingApp, !busy, !setup.busy,
+              (try? WorkActivityLease(root: engine.root)) != nil else { return }
+        if let unsettledCopies, unsettledCopies.place == place, !unsettledCopies.whileOpen || AppInstaller.othersOpen { return }
+        placement = place
+        movingApp = true
+        defer { movingApp = false }
+        do {
+            switch step {
+            case .replace(let older): try await AppInstaller.open(AppInstaller.installRunningCopy(replacing: older, root: engine.root))
+            case .open(let copy): try await AppInstaller.open(copy.url)
+            case .remove(let copies):
+                try await AppInstaller.remove(copies)
+                notice = text("نقلنا النسخ القديمة من التطبيق للـTrash (\(copies.count))، وفضلت النسخة دي بس. إعداداتك ومفاتيحك زي ما هي.",
+                              "Old copies of the app went to the Trash (\(copies.count)). Only this one is left, and your settings and keys are unchanged.")
+            }
+        } catch {
+            unsettledCopies = (place, AppInstaller.othersOpen)
+            report(error)
+        }
+        #endif
+    }
+
+    /// Asks about a newer version once a day, in the window and as a notification.
+    func offerUpdate(_ version: String) {
+        guard loaded, !showOnboarding, !showSetupCheck, !movingApp, offeredUpdate == nil,
+              lastOffer.map({ $0.version != version || Date().timeIntervalSince($0.date) >= 86_400 }) ?? true else { return }
+        lastOffer = (version, Date())
+        offeredUpdate = version
+        guard state.preferences?.notifications == true else { return }
+        let message = TeamIssue(problem: .updateAvailable).text(arabic: arabic), language = arabic
+        Task { await WorkshopNotifications.warn(message, arabic: language) }
+    }
+
+    func startUpdate() {
+        offeredUpdate = nil
+        requestedPage = .settings
+        updates.check(arabic: arabic)
+    }
+
+    /// `unattended` is the repair at launch. It installs what the team runs on and
+    /// keeps an existing connection working, and never shows a prompt.
+    func repairTeam(unattended: Bool = false) {
+        guard loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, state.team != nil, let checker = teamHealth else { return }
+        busy = !unattended
+        repairingTeam = true
+        repairFailures = []
+        repair = Task { [weak self] in
+            var result: TeamRepair?
+            do {
+                result = try await checker.repair(unattended: unattended) { [weak self] issue in await self?.noteRepair(issue) }
+            } catch is CancellationError {} catch { self?.report(error) }
+            guard let self else { return }
+            repairFailures = result?.failures ?? []
+            repairStep = nil
+            repairingTeam = false
+            repair = nil
+            if !unattended { busy = false }
+            refreshEngine()
+            setup.scan()
+            if let result { note(result.issues) } else { await checkTeamHealth() }
+        }
+    }
+
+    func cancelRepair() { repair?.cancel() }
+    private func noteRepair(_ issue: TeamIssue) { repairStep = issue }
+
     private func noteUnreadable(_ count: Int) {
         guard count > 0, !reportedUnreadable else { return }
         reportedUnreadable = true
@@ -153,12 +441,29 @@ final class AppModel: ObservableObject {
     func startMonitoring() {
         guard monitor == nil else { return }
         monitor = Task { [weak self] in
+            // Which copy runs comes before anything it would check or repair.
+            await self?.keepOneCopy()
+            // A sign-in that ended since the last time is found now, not in the middle of work.
+            await self?.checkAccountsNow()
+            await self?.checkTeamHealth()
+            if self?.health?.contains(where: \.unattended) == true { self?.repairTeam(unattended: true) }
+            await self?.repair?.value
+            await self?.offerSetupCheck()
+            self?.lastWatch = Date()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 guard let self else { return }
+                if self.teamJobs.contains(where: { $0.status == "running" }) {
+                    let configuration = self.engine
+                    await Task.detached(priority: .utility) { TeamJobLog(root: configuration.root).recoverInterrupted(configuration) }.value
+                }
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
                 await self.checkAccountsIfDue()
+                await self.keepOneCopy()
+                await self.watchTeam()
+                self.updates.look()
+                if let version = self.updates.available { self.offerUpdate(version) }
                 await self.preferencesSync.poll(state: self.state, idle: !self.busy && !self.setup.busy && !self.showOnboarding && !self.checkingAccounts && self.activeWorkCount == 0)
             }
         }
@@ -169,7 +474,7 @@ final class AppModel: ObservableObject {
         let launcher = ClientLauncher(root: dataDirectory)
         guard FileManager.default.fileExists(atPath: launcher.url.path), let lease = try? WorkActivityLease(root: dataDirectory) else { return }
         defer { withExtendedLifetime(lease) {} }
-        do { try launcher.prepare(application: application); launcherChecked = true }
+        do { try launcher.follow(application); launcherChecked = true }
         catch { launcherChecked = true; report(error) }
     }
 
@@ -194,9 +499,7 @@ final class AppModel: ObservableObject {
         guard backup.appearance.map({ ["light", "dark"].contains($0) }) ?? true else { throw FawalyError.invalid("Invalid appearance in preferences backup.") }
         guard backup.workerModels?.allSatisfy({ EngineAgent(rawValue: $0.key) != nil && OfficialModels.valid($0.value) }) ?? true else { throw FawalyError.invalid("Invalid assistant model preferences.") }
         guard backup.schema == "fawaly.preferences.v1", AdvisorSettings.rounds.contains(backup.advisorRounds), AdvisorSettings.minutes.contains(backup.advisorMinutes), (0...23).contains(backup.morningHour) else { throw FawalyError.invalid("Invalid preferences backup.") }
-        var policy = backup.policy
-        let workers = state.team?.workers ?? []
-        policy.orders = policy.orders.mapValues { order in order.filter { workers.contains($0) } }
+        let policy = backup.policy.following(state.team ?? TeamSettings())
         try policy.validate(team: state.team)
         try change {
             $0.arabic = backup.arabic
@@ -225,11 +528,12 @@ final class AppModel: ObservableObject {
     func checkAccountsNow() async {
         guard !checkingAccounts, !showOnboarding, !teamJobs.contains(where: { $0.status == "running" }) else { return }
         checkingAccounts = true
+        lastAccountCheck = Date()
         defer { checkingAccounts = false }
         let service = NativeSignIn(configuration: engine)
         var checked = 0, connected = 0
         for agent in EngineAgent.nativeAgents where engine.isReady(agent) {
-            do { if try await service.verify(agent) { connected += 1 }; checked += 1 }
+            do { if try await service.verify(agent) { connected += 1 } else { setup.noteSignedOut(agent) }; checked += 1 }
             catch is CancellationError { return }
             catch { checked += 1 }
         }
@@ -250,23 +554,27 @@ final class AppModel: ObservableObject {
                 $0.kimiRegion = setup.kimiRegion
                 if !previewOnly {
                     $0.team = setup.team
+                    $0.delegationPolicy = $0.delegationPolicy?.following(setup.team)
                     $0.advisors.mode = setup.team.advisor == nil ? .off : setup.advisorMode
                 }
             }
             refreshEngine()
             showOnboarding = false
+            Task { await checkTeamHealth() }
         } catch { report(error) }
     }
 
     func allowProject(_ directory: URL) throws {
         let approved = try engine.allowWorkspace(directory.path)
         try change { $0.projectDirectory = approved }
+        Task { await checkTeamHealth() }
     }
 
     func removeProject() throws {
         guard let directory = state.projectDirectory else { return }
         try engine.denyWorkspace(directory.path)
         try change { $0.projectDirectory = nil }
+        Task { await checkTeamHealth() }
     }
 
     func restartOnboarding() {
@@ -278,9 +586,19 @@ final class AppModel: ObservableObject {
         showOnboarding = true
     }
 
+    /// A saved assistant changed: refresh what depends on it.
+    func assistantChanged(_ agent: EngineAgent, billingChanged: Bool) {
+        refreshEngine(); setup.scan()
+        assistantTests[agent] = nil
+        noteAnswer(agent, nil)
+        // A model chosen for one way of paying is not offered by the other.
+        if billingChanged { do { try saveWorkerModel(agent, model: nil) } catch { report(error) } }
+        Task { await checkTeamHealth() }
+    }
+
     func editTeam() {
         guard !busy, !setup.busy else { return }
-        setup.team = state.team ?? TeamSettings()
+        setup.team = state.team ?? setup.suggestedTeam()
         setup.advisorMode = state.advisors.mode
         setup.resetIntegration()
         setup.editingTeam = true
@@ -290,9 +608,51 @@ final class AppModel: ObservableObject {
         showOnboarding = true
     }
 
+    /// Everyone who can be given a role: the official tools, the plans and the services already set up.
+    var selectableAssistants: [EngineAgent] {
+        let configured = (try? APIAssistantStore(root: dataDirectory).all().map(\.agent)) ?? []
+        let assigned = state.team?.supporters ?? []
+        return EngineAgent.nativeAgents + EngineAgent.allCases.filter { !$0.isNative && (configured.contains($0) || assigned.contains($0) || APIAssistant.plan($0) != nil) }
+    }
+
+    /// Changes a role from the team screen. The primary keeps its connection, so setup is not needed.
+    func assign(_ agent: EngineAgent, to role: TeamSettings.Role) {
+        changeTeam { $0.assign(agent, to: role) }
+        // It may be signed in already, as Google's own tool often is.
+        if agent.isNative, !nativeAgents.contains(agent) { setup.verifyConnections(only: agent) }
+    }
+    func remove(_ agent: EngineAgent, from role: TeamSettings.Role) { changeTeam { $0.remove(agent, from: role) } }
+    func moveWorker(_ worker: EngineAgent, by offset: Int) {
+        guard !busy, !setup.busy, let team = state.team else { return }
+        let moved = (state.delegationPolicy ?? DelegationPolicy()).moving(worker, by: offset, in: team)
+        do {
+            try change {
+                $0.team = moved.team
+                if $0.delegationPolicy != nil { $0.delegationPolicy = moved.policy }
+            }
+            setup.team = moved.team
+        } catch { report(error) }
+    }
+
+    private func changeTeam(_ edit: (inout TeamSettings) -> Void) {
+        guard !busy, !setup.busy, var team = state.team else { return }
+        edit(&team)
+        guard team != state.team else { return }
+        do {
+            try team.validate()
+            try change {
+                if team.advisor == nil { $0.advisors.mode = .off } else if $0.team?.advisor == nil, $0.advisors.mode == .off { $0.advisors.mode = .important }
+                $0.team = team
+                $0.delegationPolicy = $0.delegationPolicy?.following(team)
+            }
+            setup.team = team
+            Task { await checkTeamHealth() }
+        } catch { report(error) }
+    }
+
     func cancelTeamEdit() {
         guard setup.editingTeam, !setup.busy else { return }
-        setup.team = state.team ?? TeamSettings()
+        setup.team = state.team ?? setup.suggestedTeam()
         setup.advisorMode = state.advisors.mode
         showOnboarding = false
     }
@@ -301,7 +661,7 @@ final class AppModel: ObservableObject {
         EngineAgent(provider: provider)?.label ?? url?.absoluteString ?? ""
     }
     
-    func report(_ error: Error) { problem = error.localizedDescription }
+    func report(_ error: Error) { problem = WorkshopCopy.problem(error, arabic: arabic) }
 
     private func change(_ update: (inout WorkshopState) -> Void) throws {
         guard loaded else { throw FawalyError.invalid(text("افتح سجل الورشة الأول.", "Load the workshop before saving.")) }
@@ -313,7 +673,7 @@ final class AppModel: ObservableObject {
 
     var cachedOfficialModels: [String] { OfficialModels.codex(root: engine.root) }
 
-    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings) throws {
+    func saveDelegationPolicy(_ policy: DelegationPolicy, advisors: AdvisorSettings, allowDirectEdits: Bool? = nil, allowPaidWorkers: Bool? = nil) throws {
         try policy.validate(team: state.team)
         guard AdvisorSettings.rounds.contains(advisors.maxRounds), AdvisorSettings.minutes.contains(advisors.timeoutMinutes) else {
             throw FawalyError.invalid("Choose valid advisor rounds and timeout.")
@@ -323,7 +683,10 @@ final class AppModel: ObservableObject {
             $0.advisors.mode = advisors.mode
             $0.advisors.maxRounds = advisors.maxRounds
             $0.advisors.timeoutMinutes = advisors.timeoutMinutes
+            if let allowDirectEdits { $0.allowDirectEdits = allowDirectEdits ? true : nil }
+            if let allowPaidWorkers { $0.allowPaidWorkers = allowPaidWorkers }
         }
+        Task { await checkTeamHealth() }
     }
 
     func setArabic(_ value: Bool) {

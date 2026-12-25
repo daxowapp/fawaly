@@ -8,7 +8,8 @@ extension NSSavePanel {
         let candidates = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 } + NSApp.windows
         let owner = candidates.first { $0 !== self && !($0 is NSPanel) && $0.isVisible && $0.canBecomeMain }
         NSApp.activate(ignoringOtherApps: true)
-        if let owner {
+        // A window that already shows a sheet would hold the panel back until it closes.
+        if let owner, !owner.isSheet, owner.attachedSheet == nil {
             owner.makeKeyAndOrderFront(nil)
             beginSheetModal(for: owner, completionHandler: completion)
         } else {

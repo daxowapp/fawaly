@@ -19,7 +19,7 @@ const CONCURRENCY: usize = 8;
 /// model request already in flight cannot be interrupted and is not waited for.
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS: &str = "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Do this without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate a bounded implementation or investigation to a configured worker, with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the actual changed files yourself, run appropriate checks and repair findings, then call review with the jobId, decision, your own observed evidence and optional score. A worker report is a claim, not proof. Never claim a review you did not perform. Use changes_requested or rejected when checks fail. If a result lists gitChanges, inspect them before accepting. If gitScanIncomplete is true, inspect .git/config and .git/hooks yourself. You remain the primary and own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. Use the saved delegation timeout and ordered workers for the task kind (general, code, research, review); no implicit paid fallback. Keep working until the user's goal is complete. Text-only advice requires no workspace access; workers cannot delegate again.";
+const INSTRUCTIONS: &str = "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Do this without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate a bounded implementation or investigation to a configured worker, with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the actual changed files yourself, run appropriate checks and repair findings, then call review with the jobId, decision, your own observed evidence and optional score. A worker report is a claim, not proof. Never claim a review you did not perform. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk: if it is empty, the worker changed nothing, whatever it says. If a result lists gitChanges, inspect them before accepting. If gitScanIncomplete is true, inspect .git/config and .git/hooks yourself. You remain the primary and own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. Use the saved delegation timeout and ordered workers for the task kind (general, code, research, review); no implicit paid fallback. Keep working until the user's goal is complete. Text-only advice requires no workspace access; workers cannot delegate again.";
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
@@ -50,12 +50,18 @@ fn tool(name: &str, description: &str, fields: &[(&str, &str)], required: &[&str
         }
         properties.insert((*key).to_string(), property);
     }
-    json!({
+    let mut spec = json!({
         "name": name,
         "description": description,
         "inputSchema": {"type":"object","properties":properties,"required":required,"additionalProperties":false},
         "annotations": {"readOnlyHint":read_only,"openWorldHint":open_world}
-    })
+    });
+    // Claude Code hides MCP tools behind a search unless a tool asks to stay visible,
+    // and a team the primary cannot see is a team it does not use.
+    if ["roster_get", "delegate", "consult", "review"].contains(&name) {
+        spec["_meta"] = json!({"anthropic/alwaysLoad": true});
+    }
+    spec
 }
 
 pub fn tools() -> &'static Vec<Value> {
@@ -66,8 +72,8 @@ pub fn tools() -> &'static Vec<Value> {
             tool("roster_get", "Read the configured primary, advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", &[], &[], true, false),
             tool(
                 "delegate",
-                "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId. allowMetered has no effect: only the user can allow paid fallback, in the app.",
-                &[("brief", "string"), ("cwd", "string"), ("provider", "string"), ("timeout", "string"), ("lane", "string"), ("kind", "string"), ("title", "string"), ("allowMetered", "boolean")],
+                "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
+                &[("brief", "string"), ("cwd", "string"), ("provider", "string"), ("timeout", "string"), ("kind", "string"), ("title", "string")],
                 &["brief"],
                 false,
                 true,
@@ -222,7 +228,8 @@ impl Server {
     fn call_tool(&self, name: &str, args: &Map<String, Value>, request: &str) -> Result<Value> {
         let spec = tools().iter().find(|spec| spec["name"] == name).ok_or_else(|| Error::invalid("Unknown Fawaly tool."))?;
         let fields = spec["inputSchema"]["properties"].as_object().cloned().unwrap_or_default();
-        for (key, value) in args {
+        // Earlier versions offered these two. They never had an effect.
+        for (key, value) in args.iter().filter(|(key, _)| name != "delegate" || !["lane", "allowMetered"].contains(&key.as_str())) {
             let kind = fields.get(key).and_then(|field| field["type"].as_str());
             let matches_kind = match kind {
                 Some("string") => value.is_string(),
@@ -453,6 +460,12 @@ mod tests {
 
     fn call(server: &Server, frame: Value, initialized: &mut bool) -> Value {
         server.handle(frame.to_string().as_bytes(), initialized).unwrap()
+    }
+
+    #[test]
+    fn the_tools_a_primary_needs_first_are_never_hidden() {
+        let visible: Vec<&str> = tools().iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(visible, ["roster_get", "delegate", "consult", "review"]);
     }
 
     #[test]

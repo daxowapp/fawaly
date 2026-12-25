@@ -3,11 +3,14 @@
 
 pub mod api_worker;
 pub mod bridge;
+pub mod changes;
+pub mod claude_hook;
 pub mod client_link;
 pub mod confine;
 pub mod daily;
 pub mod engine;
 pub mod error;
+pub mod health;
 pub mod http;
 pub mod installer;
 pub mod log;

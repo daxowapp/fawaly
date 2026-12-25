@@ -16,19 +16,13 @@ enum EngineCLI {
         do {
             switch arguments.first {
             case "mcp":
-                // SecItem's LAContext flag does not suppress prompts for legacy
-                // file-based Mac keychains. This headless process must fail
-                // closed; approvals belong in the account editor's GUI action.
                 var previousInteraction: DarwinBoolean = true
-                guard SecKeychainGetUserInteractionAllowed(&previousInteraction) == errSecSuccess,
-                      SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
-                    throw FawalyError.invalid("Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.")
-                }
+                try preventKeychainPrompts(&previousInteraction)
                 defer { SecKeychainSetUserInteractionAllowed(previousInteraction.boolValue) }
                 let client: EngineAgent?
                 if arguments.count == 1 { client = nil }
                 else if arguments.count == 3, arguments[1] == "--client", let value = EngineAgent(rawValue: arguments[2]), EngineAgent.primaryAgents.contains(value) { client = value }
-                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude") }
+                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini") }
                 let server = EngineMCP(bridge: EngineBridge(configuration: configuration, client: client))
                 signal(SIGPIPE, SIG_IGN)
                 signal(SIGTERM, SIG_IGN)
@@ -42,7 +36,28 @@ enum EngineCLI {
                 }
                 defer { sources.forEach { $0.cancel() } }
                 try await runner.value
+            case "hook":
+                // Started by Claude Code or Gemini around its own work. It must never get in the
+                // way of the user's session, so every problem ends quietly.
+                var previousInteraction: DarwinBoolean = true
+                let input = FileHandle.standardInput.readDataToEndOfFile()
+                let gemini = arguments.count == 3 && arguments[1] == "gemini"
+                guard gemini || arguments.count == 2, ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false,
+                      (try? preventKeychainPrompts(&previousInteraction)) != nil else {
+                    if gemini { try? writeJSON([String: String]()) }
+                    return 0
+                }
+                if gemini {
+                    try? writeJSON(GeminiHookResponder(bridge: EngineBridge(configuration: configuration, client: .gemini)).respond(arguments[2], input: input))
+                    return 0
+                }
+                let responder = ClaudeHookResponder(bridge: EngineBridge(configuration: configuration, client: .claude))
+                if let reply = responder.respond(arguments[1], input: input) { try? writeJSON(reply) }
             case "status":
+                // Reports what a background worker can use, so it may not ask for a key either.
+                var previousInteraction: DarwinBoolean = true
+                try preventKeychainPrompts(&previousInteraction)
+                defer { SecKeychainSetUserInteractionAllowed(previousInteraction.boolValue) }
                 let result = try EngineBridge(configuration: configuration, client: nil).status()
                 try writeJSON(JSONSerialization.jsonObject(with: JSONEncoder().encode(result)))
             case "codex-login":
@@ -91,7 +106,7 @@ enum EngineCLI {
                     print("Workspace removed from Fawaly’s allowlist.")
                 }
             default:
-                print("Usage: fawaly mcp --client codex|claude, status, codex-login, claude-setup-token, allow-workspace PATH, deny-workspace PATH")
+                print("Usage: fawaly mcp --client codex|claude|gemini, status, codex-login, claude-setup-token, allow-workspace PATH, deny-workspace PATH")
                 return arguments.first == "--help" ? 0 : 64
             }
             return 0
@@ -100,6 +115,16 @@ enum EngineCLI {
         } catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             return 1
+        }
+    }
+
+    /// SecItem's LAContext flag does not suppress prompts for legacy file-based Mac
+    /// keychains. A headless process must fail closed; approvals belong in the
+    /// account editor's GUI action.
+    private static func preventKeychainPrompts(_ previous: inout DarwinBoolean) throws {
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+            throw FawalyError.invalid("Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.")
         }
     }
 
@@ -195,8 +220,8 @@ struct EngineMCP: Sendable {
             initialized = true
             result = ["protocolVersion": versions.contains(requested) ? requested : versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
-                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.7.1"],
-                      "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Do this without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate a bounded implementation or investigation to a configured worker, with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the actual changed files yourself, run appropriate checks and repair findings, then call review with the jobId, decision, your own observed evidence and optional score. A worker report is a claim, not proof. Never claim a review you did not perform. Use changes_requested or rejected when checks fail. If a result lists gitChanges, inspect them before accepting. If gitScanIncomplete is true, inspect .git/config and .git/hooks yourself. You remain the primary and own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. Use the saved delegation timeout and ordered workers for the task kind (general, code, research, review); no implicit paid fallback. Keep working until the user's goal is complete. Text-only advice requires no workspace access; workers cannot delegate again."]
+                      "serverInfo": ["name": displayName, "title": displayName, "version": "0.9.0"],
+                      "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate bounded pieces to the workers, each with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the changed files yourself, run checks and repair findings, then call review with the jobId, decision and your own observed evidence. A worker report is a claim, not proof. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk, whatever the worker says. You own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. The user's worker order applies per kind (general, code, research, review): leave provider out. If the roster has team.designer, every UI/UX part (screens, layout, colours, components, usability, visual review) goes to it: delegate with kind design, never do it yourself, and if it is unavailable ask the user first. Follow a result's nextStep. Work that divides into independent parts (many texts, files or subtasks) goes in one delegate_batch call, so several workers run at once. When a worker reaches a limit or fails, the next one takes over by itself: never wait for it. Keep working until the goal is complete. Workers cannot delegate again."]
         case "ping":
             result = [:]
         case "tools/list" where initialized:
@@ -229,9 +254,10 @@ struct EngineMCP: Sendable {
               let fields = schema["properties"] as? [String: [String: Any]] else {
             throw FawalyError.invalid("Unknown Fawaly tool.")
         }
-        for (key, value) in args {
+        // Earlier versions offered these two. They never had an effect.
+        for (key, value) in args where name != "delegate" || !["lane", "allowMetered"].contains(key) {
             guard let type = fields[key]?["type"] as? String,
-                  type == "string" ? value is String : (value is NSNumber && CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()) else {
+                  type == "string" ? value is String : type == "array" ? value is [Any] : (value is NSNumber && CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()) else {
                 throw FawalyError.invalid("Unsupported argument or argument type for \(key).")
             }
             if let allowed = fields[key]?["enum"] as? [String], let supplied = value as? String, !allowed.contains(supplied) {
@@ -249,6 +275,16 @@ struct EngineMCP: Sendable {
                   brief.utf8.count <= 120 * 1_024 else { throw FawalyError.invalid("Enter a brief of up to 120 KB.") }
             return try await object(bridge.delegate(brief: brief, cwd: args["cwd"] as? String,
                                                     provider: args["provider"] as? String, timeout: try (args["timeout"] as? String).map { try Self.seconds($0) }, kind: args["kind"] as? String, title: args["title"] as? String))
+        case "delegate_batch":
+            let tasks = (args["tasks"] as? [Any] ?? []).map { $0 as? [String: Any] ?? [:] }
+            let parts = try tasks.enumerated().map { index, task -> EngineBridge.BatchPart in
+                guard Set(task.keys).isSubset(of: ["brief", "title", "kind", "files"]), let brief = task["brief"] as? String, !brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      brief.utf8.count <= 120 * 1_024, task["files"] == nil || task["files"] is [String] else {
+                    throw FawalyError.invalid("Task \(index + 1) needs a brief of up to 120 KB, and may have a title, a kind and files (a list of paths).")
+                }
+                return .init(brief: brief, title: task["title"] as? String, kind: task["kind"] as? String, files: task["files"] as? [String])
+            }
+            return try await object(bridge.delegate(parts: parts, cwd: args["cwd"] as? String, timeout: try (args["timeout"] as? String).map { try Self.seconds($0) }, inOrder: args["inOrder"] as? Bool ?? false))
         case "consult":
             let reasonValue = args["reason"] as? String ?? ConsultReason.userRequest.rawValue
             guard let reason = ConsultReason(rawValue: reasonValue), let question = args["question"] as? String else {
@@ -320,21 +356,40 @@ struct EngineMCP: Sendable {
             if name == "delegate" {
                 properties["timeout"]?["description"] = "Duration from 1 second to 1 hour, e.g. 90s or 15m. A numeric string is seconds. Omit to use the saved worker timeout."
                 properties["timeout"]?["examples"] = ["90s", "15m", "900"]
+                properties["kind"]?["description"] = "general, code, research, review or design. Chooses the worker order the user set for that kind of work. Use design for every UI or UX part: it goes to the user's design advisor when the team has one. Anything else counts as general."
+                properties["provider"]?["description"] = "A worker's provider name from roster_get. Omit to follow the user's order, which is what they expect. Name one only if the user did."
+                properties["cwd"]?["description"] = "Absolute path of a project the user approved. Omit for work that changes no files."
+            }
+            if name == "delegate_batch" {
+                let text = ["type": "string"]
+                properties["tasks"] = ["type": "array", "minItems": EngineBridge.batchSize.lowerBound, "maxItems": EngineBridge.batchSize.upperBound,
+                                       "items": ["type": "object", "additionalProperties": false, "required": ["brief"],
+                                                 "properties": ["brief": text, "title": text, "kind": text,
+                                                                "files": ["type": "array", "items": text, "description": "Files or folders in cwd that only this part may create or change. No two parts may share one. Omit for a part that changes nothing."] as [String: Any]] as [String: Any]] as [String: Any]]
+                properties["cwd"]?["description"] = "Absolute path of a project the user approved. Omit when no part changes files."
+                properties["timeout"]?["description"] = "Per part, e.g. 15m. Omit to use the saved worker timeout."
+                properties["inOrder"]?["description"] = "true when each part needs the one before it. They then run one after the other."
             }
             if name == "consult" { properties["reason"]?["enum"] = ConsultReason.allCases.map(\.rawValue) }
             if name == "review" { properties["decision"]?["enum"] = TeamReview.Decision.allCases.map(\.rawValue) }
             if name == "consult_decide" { properties["decision"]?["enum"] = ["adopted", "partly", "rejected"] }
-            return ["name": name, "description": description,
+            var spec: [String: Any] = ["name": name, "description": description,
              "inputSchema": ["type": "object", "properties": properties,
                              "required": required, "additionalProperties": false],
              "annotations": ["readOnlyHint": readOnly, "openWorldHint": openWorld]]
+            // Claude Code hides MCP tools behind a search unless a tool asks to stay
+            // visible, and a model does not use a team it cannot see.
+            if ["roster_get", "delegate", "delegate_batch", "consult", "review"].contains(name) { spec["_meta"] = ["anthropic/alwaysLoad": true] }
+            return spec
         }
         return [
             tool("status", "Read native connection status, team roles, advisor policy, and approved project access.", readOnly: true),
-            tool("roster_get", "Read the configured primary, advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", readOnly: true),
-            tool("delegate", "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
+            tool("roster_get", "Read the configured primary, advisor, design advisor, workers, advisor policy, and approvedProjects, the folders whose path a delegate cwd may be. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", readOnly: true),
+            tool("delegate", "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. If the worker reaches a limit, fails or runs out of time, the next one takes the task over by itself; handedOverBy names who had it. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
                  fields: ["brief": "string", "cwd": "string", "provider": "string", "timeout": "string",
-                          "lane": "string", "kind": "string", "title": "string", "allowMetered": "boolean"], required: ["brief"], openWorld: true),
+                          "kind": "string", "title": "string"], required: ["brief"], openWorld: true),
+            tool("delegate_batch", "Split one request into 2 to 20 independent parts and run them on several workers at the same time. Use it whenever work divides well, such as translating many texts or building separate modules. A part whose worker reaches a limit or fails goes to the others by itself. Make parts of similar size, more parts than workers when there is much to do, and have parts with long output write files. Returns every part's result once all are finished.",
+                 fields: ["tasks": "array", "cwd": "string", "timeout": "string", "inOrder": "boolean"], required: ["tasks"], openWorld: true),
             tool("consult", "Ask the configured Fawaly advisor for a text-only second opinion. Send only context approved by the user.",
                  fields: ["question": "string", "context": "string", "reason": "string", "advisor": "string", "consultId": "string"],
                  required: ["question"], openWorld: true),

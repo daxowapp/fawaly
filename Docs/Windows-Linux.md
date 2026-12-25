@@ -35,7 +35,11 @@ A busy assigned worker never rolls over to a paid one. The request stops and say
 
 ## How the primary uses the team
 
-The app cannot make a model follow instructions, so it does two things. It tells the primary to use the team before changing files, unless the change is one obvious line the user spelled out or the user said not to. And when your advisor policy is **Important**, the engine refuses the first project delegation of each session until the primary has tried to consult. A busy or failing advisor does not block the work. The engine cannot stop a primary from editing files with its own tools if you have allowed them. The macOS app has the same check since 0.7.1.
+The app cannot make a model follow instructions, so it does two things. It tells the primary to use the team before changing files, unless the change is one obvious line the user spelled out or the user said not to. And when your advisor policy is **Important**, the engine refuses the first project delegation of each session until the primary has tried to consult. A busy or failing advisor does not block the work. The macOS app has the same check since 0.7.1.
+
+With Claude Code as the primary, the app also adds hooks to `~/.claude/settings.json`. They hold a direct edit in an approved project until Claude delegates or you allow it, and report who did the work. A few small edits pass, and you can turn this off in Delegation rules. Files changed through a shell command are not held or counted. Codex has no such hooks, so the engine cannot stop it from editing files itself.
+
+Each result lists the project files that changed while the worker ran, because a worker's report is only a claim. The list leaves out `.git` and `node_modules`, includes changes anyone else made at the same time, and is missing for projects of more than 50,000 files.
 
 ## Not available yet
 

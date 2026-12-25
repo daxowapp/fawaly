@@ -72,6 +72,13 @@ enum WorkshopNotifications {
         }
         return false
     }
+    static func warn(_ message: String, arabic: Bool) async {
+        let content = UNMutableNotificationContent()
+        content.title = arabic ? "الفواعلي" : WorkshopCopy.englishName
+        content.body = message
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fawaly-warning", content: content, trigger: nil))
+    }
     static func completed(agent: EngineAgent, needsReview: Bool, failed: Bool = false, arabic: Bool) async {
         let content = UNMutableNotificationContent()
         content.title = arabic ? "الفواعلي" : WorkshopCopy.englishName

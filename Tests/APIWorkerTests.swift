@@ -70,7 +70,8 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     configured.transport = { try await fixture.send($0) }
     let worker = configured
     var state = WorkshopState()
-    state.team = TeamSettings(primary: .claude, advisor: .codex, workers: [profile.agent, .kimi])
+    state.team = TeamSettings(primary: .claude, advisor: .codex, workers: [profile.agent])
+    state.allowPaidWorkers = true
     try WorkshopStore(root: root).save(state)
     let bridge = EngineBridge(configuration: .init(root: root), client: .claude, worker: { _, brief, workspace, timeout in
         try await worker.run(profile, prompt: brief, workspace: workspace, timeout: timeout)
@@ -204,6 +205,7 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     try APIAssistantStore(root: root).save(profile)
     try APIUsage(root: root).reserve(profile)
     var state = WorkshopState(); state.team = TeamSettings(primary: .codex, advisor: .claude, workers: [.openAIAPI])
+    state.allowPaidWorkers = true
     try WorkshopStore(root: root).save(state)
     let bridge = EngineBridge(configuration: .init(root: root), client: .codex, worker: { _, _, _, _ in
         Issue.record("The capped worker must not start"); return "unexpected"
@@ -320,4 +322,10 @@ private func apiProfile(format: APIAssistant.Format = .openAI) -> APIAssistant {
     let requests = await fixture.requests
     let body = try #require(JSONSerialization.jsonObject(with: requests[0].httpBody!) as? [String: Any])
     #expect(body["max_tokens"] as? Int == 4096)
+
+    // These think before they answer, and a long text needs room after that.
+    var deepSeek = APIAssistant.preset(.deepseek)
+    #expect(deepSeek.replyLimit == 32768 && APIAssistant.preset(.zai).replyLimit == 32768)
+    deepSeek.maxOutputTokens = 8000
+    #expect(deepSeek.replyLimit == 8000, "the user's own limit stays")
 }

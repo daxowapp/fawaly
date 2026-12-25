@@ -3,25 +3,55 @@ import SwiftUI
 struct EngineServicesCard: View {
     @EnvironmentObject private var model: AppModel
     @State private var profiles: [APIAssistant] = []
-    @State private var editing: EngineAgent?
+    @State private var editing: AssistantEdit?
     @State private var feedback: String?
 
     var body: some View {
         VStack(spacing: 16) {
-            EngineConnections(setup: model.setup, profiles: profiles, feedback: feedback) { editing = $0 }
-            APIServicesView(configured: Set(profiles.map(\.agent))) { editing = $0 }
+            EngineConnections(setup: model.setup, profiles: profiles, feedback: feedback) { editing = AssistantEdit(agent: $0) }
+            APIServicesView(configured: Set(profiles.map(\.agent))) { editing = AssistantEdit(agent: $0) }
         }
         .onAppear(perform: reload)
-        .sheet(item: $editing) { agent in
-            APIServiceEditor(agent: agent, root: model.dataDirectory, arabic: model.arabic) { saved in
-                reload(); model.refreshEngine(); model.setup.scan()
-                feedback = saved
-                    ? model.text("اتحفظ \(agent.label) وظهر في حساباتك. تقدر تعيّنه من إعداد الفريق.", "\(agent.label) is saved in Your accounts. Assign it from Team setup.")
-                    : model.text("اتشال ربط \(agent.label).", "\(agent.label) connection removed.")
-            }
+        .assistantEditor($editing) { agent, saved in
+            reload()
+            feedback = saved
+                ? model.text("اتحفظ \(agent.label) وظهر في حساباتك. تقدر تعيّنه من إعداد الفريق.", "\(agent.label) is saved in Your accounts. Assign it from Team setup.")
+                : model.text("اتشال ربط \(agent.label).", "\(agent.label) connection removed.")
         }
     }
     private func reload() { do { profiles = try APIAssistantStore(root: model.dataDirectory).all() } catch { model.report(error) } }
+}
+
+/// Which assistant's settings are open, and whether to move it to its subscription.
+struct AssistantEdit: Identifiable {
+    let agent: EngineAgent
+    var toPlan = false
+    var id: EngineAgent { agent }
+}
+
+private struct AssistantEditor: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    @Binding var editing: AssistantEdit?
+    let changed: (EngineAgent, Bool) -> Void
+    private func usesPlan(_ agent: EngineAgent) -> Bool? { (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.usesPlan }
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $editing) { edit in
+            let agent = edit.agent
+            let before = usesPlan(agent)
+            APIServiceEditor(agent: agent, root: model.dataDirectory, arabic: model.arabic, toPlan: edit.toPlan) { saved in
+                model.assistantChanged(agent, billingChanged: before != nil && usesPlan(agent) != before)
+                changed(agent, saved)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Opens the key and plan settings of one assistant over this view.
+    func assistantEditor(_ editing: Binding<AssistantEdit?>, changed: @escaping (EngineAgent, Bool) -> Void = { _, _ in }) -> some View {
+        modifier(AssistantEditor(editing: editing, changed: changed))
+    }
 }
 
 extension EngineAgent: Identifiable { var id: String { rawValue } }

@@ -26,6 +26,12 @@ final class WorkshopLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
     static var showWorkshop: (() -> Void)?
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        // macOS ignores a request to quit while a sheet is open, also from a newer copy
+        // that takes this one's place. applicationShouldTerminate still protects running work.
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { note in
+            let window = note.object as? NSWindow
+            Task { @MainActor in window?.sheets.forEach { $0.preventsApplicationTerminationWhenModal = false } }
+        }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

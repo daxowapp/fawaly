@@ -72,8 +72,8 @@ project_config = config.call('project',
 app_settings = {
   'PRODUCT_NAME' => 'Fawaly Rebuilt', 'PRODUCT_MODULE_NAME' => 'FawalyApp',
   'ENABLE_DEBUG_DYLIB' => 'NO',
-  'PRODUCT_BUNDLE_IDENTIFIER' => 'com.daxow.fawaly.rebuilt', 'MARKETING_VERSION' => '0.7.1',
-  'CURRENT_PROJECT_VERSION' => '30', 'INFOPLIST_KEY_CFBundleDisplayName' => 'Sudo Interns',
+  'PRODUCT_BUNDLE_IDENTIFIER' => 'com.daxow.fawaly.rebuilt', 'MARKETING_VERSION' => '0.9.0',
+  'CURRENT_PROJECT_VERSION' => '37', 'INFOPLIST_KEY_CFBundleDisplayName' => '$(APP_DISPLAY_NAME)', 'APP_DISPLAY_NAME' => 'Sudo Interns',
   'ENABLE_HARDENED_RUNTIME' => 'YES',
   'GENERATE_INFOPLIST_FILE' => 'NO', 'INFOPLIST_FILE' => 'Config/Fawaly-Info.plist',
   'INFOPLIST_KEY_CFBundleIconFile' => 'Fawaly.icns', 'INFOPLIST_KEY_LSApplicationCategoryType' => 'public.app-category.productivity',
@@ -86,7 +86,8 @@ test_settings = {
   'BUNDLE_LOADER' => '$(TEST_HOST)',
   'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/../Frameworks', '@loader_path/../Frameworks']
 }
-app_configs = config.call('app', app_settings, app_settings)
+# A development build is a separate app to macOS and the Keychain. See AppIdentity.
+app_configs = config.call('app', app_settings.merge('PRODUCT_BUNDLE_IDENTIFIER' => 'com.daxow.fawaly.dev', 'APP_DISPLAY_NAME' => 'Sudo Interns Dev'), app_settings)
 test_configs = config.call('test', test_settings, test_settings)
 
 sparkle_package = add.call('package:sparkle', 'XCRemoteSwiftPackageReference',

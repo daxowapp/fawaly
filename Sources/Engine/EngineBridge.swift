@@ -5,8 +5,8 @@ import os
 struct EngineBridge: Sendable {
     let configuration: EngineConfiguration
     let client: EngineAgent?
-    private let worker: @Sendable (EngineAgent, String, URL?, Int) async throws -> String
-    private let ready: @Sendable (EngineAgent) -> Bool
+    let worker: @Sendable (EngineAgent, String, URL?, Int) async throws -> String
+    let ready: @Sendable (EngineAgent) -> Bool
     /// Whether this engine session has tried to consult the advisor. Every copy of
     /// the bridge shares it.
     private let consulted = OSAllocatedUnfairLock(initialState: false)
@@ -22,16 +22,59 @@ struct EngineBridge: Sendable {
         self.ready = ready ?? { configuration.isReady($0) }
     }
 
+    func isReady(_ agent: EngineAgent) -> Bool { ready(agent) }
+
+    enum Standing { case ready, notConnected, limitReached, resting, payPerUse }
+
+    /// Whether an assigned worker may take a task, busy or not, and what stops it.
+    func standing(_ agent: EngineAgent, _ state: WorkshopState) throws -> Standing {
+        guard ready(agent) else { return .notConnected }
+        if configuration.waitsForPaidApproval(agent, state) { return .payPerUse }
+        guard try hasCapacity(agent) else { return .limitReached }
+        return configuration.cooldown(agent)?.refused == true ? .resting : .ready
+    }
+
+    func projectWorkers() throws -> [EngineAgent] {
+        let state = try WorkshopStore(root: configuration.root).load()
+        return try (state.team?.workers ?? []).filter { try standing($0, state) == .ready }
+    }
+
+    /// Nil when the team has no design advisor.
+    func designerStanding() throws -> (agent: EngineAgent, standing: Standing)? {
+        let state = try WorkshopStore(root: configuration.root).load()
+        return try state.team?.designer.map { ($0, try standing($0, state)) }
+    }
+
+    /// Why the design advisor cannot take work, for the user and the primary to read.
+    func designerProblem(arabic: Bool) -> String? {
+        guard let designer = try? designerStanding(), designer.standing != .ready else { return nil }
+        let name = designer.agent.label
+        switch (designer.standing, configuration.problem(designer.agent)) {
+        case (.limitReached, _): return arabic ? "\(name) وصل حد الطلبات اليومي" : "\(name) reached its daily request limit"
+        case (.resting, _): return configuration.cooldown(designer.agent)?.reason == .rate ? (arabic ? "\(name) وصل حد الطلبات مؤقتًا" : "\(name) has had too many requests for now") : (arabic ? "حد اشتراك \(name) خلص دلوقتي" : "\(name)'s plan has no use left for now")
+        case (.payPerUse, _): return arabic ? "\(name) بيتحاسب بالاستخدام وإنت مختار الاشتراكات بس" : "\(name) bills per use, and you chose subscriptions only"
+        case (_, .keyNeeded), (_, .keyUnreadable): return arabic ? "مفتاح \(name) ناقص أو مش مقروء" : "\(name)'s key is missing or cannot be read"
+        case (_, .assistantPaused): return arabic ? "\(name) متوقف" : "\(name) is paused"
+        default: return arabic ? "\(name) مش متوصل أو دخوله انتهى" : "\(name) is not connected, or its sign-in ended"
+        }
+    }
+
     struct Result: Encodable {
         let status: String
         let provider: String
         let model: String
         let finalMessage: String
         let reviewRequired: Bool
+        /// What changed on disk while the worker ran. Nil when it is not known.
         let changedFiles: [String]?
+        var changedFileCount: Int?
         let schema = "delegate-relay.result.v1"
         var jobId = UUID()
         var billing = "subscription"
+        /// What the primary still has to do for the user's team rules, if anything.
+        var nextStep: String?
+        /// Workers that had the task first and could not finish it.
+        var handedOverBy: [Handover]?
     }
 
     struct Status: Encodable {
@@ -40,16 +83,20 @@ struct EngineBridge: Sendable {
             let status: String
             let workerModel: String?
             var billing = "subscription"
+            /// Until when it gets no new work, because it reached a limit or just failed.
+            var restingUntil: String?
         }
         let providers: [String: Availability]
         let advisor: AdvisorSettings
         let team: TeamSettings?
         let delegation: DelegationPolicy
         let projectDirectory: String?
+        /// Every folder the user lets workers change.
+        let approvedProjects: [String]
         let active: [String]
         let language: String
         let schema = "delegate-relay.availability.v1"
-        let version = "rebuilt-0.7.1"
+        let version = "rebuilt-0.9.0"
     }
 
     func status() throws -> Status {
@@ -57,8 +104,9 @@ struct EngineBridge: Sendable {
         let providers = try Dictionary(uniqueKeysWithValues: EngineAgent.allCases.map { agent in
             let configured = agent.isNative ? nil : try APIAssistantStore(root: configuration.root).load(agent)
             let available = ready(agent)
-            let status = available ? (try hasCapacity(agent) ? (configuration.isWorking(agent) ? "busy" : "available") : "local_limit_reached") : configured?.enabled == false ? "paused" : "authentication_required"
-            return (agent.providerID, Status.Availability(provider: agent.providerID, status: status, workerModel: state.workerModels?[agent.rawValue] ?? configured?.model, billing: agent.billingLabel))
+            let status = available && configuration.waitsForPaidApproval(agent, state) ? "paid_use_not_allowed" : available ? (try hasCapacity(agent) ? (configuration.isWorking(agent) ? "busy" : configuration.cooldown(agent)?.refused == true ? "resting" : "available") : "local_limit_reached") : configured?.enabled == false ? "paused" : "authentication_required"
+            return (agent.providerID, Status.Availability(provider: agent.providerID, status: status, workerModel: state.workerModels?[agent.rawValue] ?? configured?.model, billing: configuration.billingLabel(agent),
+                                                                  restingUntil: configuration.cooldown(agent).map { $0.until.ISO8601Format() }))
         })
         var advisor = state.advisors
         if let team = state.team {
@@ -70,68 +118,8 @@ struct EngineBridge: Sendable {
                              enabled: ready(agent))]
             } ?? []
         }
-        return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path,
+        return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path, approvedProjects: try configuration.approvedWorkspaces(),
                       active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, language: state.arabic ? "ar" : "en")
-    }
-
-    func delegate(brief: String, cwd: String?, provider: String?, timeout: Int?, kind: String? = nil, title: String? = nil) async throws -> Result {
-        let state = try WorkshopStore(root: configuration.root).load()
-        try requireConsultation(state, editsProject: cwd != nil)
-        let policy = state.delegationPolicy ?? DelegationPolicy()
-        let effectiveTimeout = timeout ?? policy.timeoutSeconds
-        guard (1...3600).contains(effectiveTimeout) else { throw FawalyError.invalid("Invalid worker timeout.") }
-        let agent = try select(provider, kind: kind)
-        let workspace = try cwd.map(configuration.approvedWorkspace)
-        let log = TeamJobLog(root: configuration.root)
-        let shortTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard shortTitle.map({ $0.utf8.count <= 240 && !$0.contains(where: \.isNewline) }) ?? true else { throw FawalyError.invalid("Use a short, single-line task title.") }
-        var job = TeamJob(primary: client, worker: agent, title: shortTitle.flatMap { $0.isEmpty ? nil : $0 } ?? String(brief.prefix(180)))
-        let selectedModel = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
-        try log.save(job)
-        let stopFile = configuration.stopFile(job.id)
-        defer { try? FileManager.default.removeItem(at: stopFile) }
-        let result: Result
-        do {
-            let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
-                try await WorkerContext.$stopFile.withValue(stopFile) {
-                    try await worker(agent, brief, workspace, effectiveTimeout)
-                }
-            }
-            result = Result(status: workspace == nil ? "completed" : "needs_handoff",
-                            provider: agent.providerID, model: selectedModel ?? agent.modelLabel, finalMessage: answer,
-                            reviewRequired: workspace != nil, changedFiles: workspace == nil ? [] : nil, jobId: job.id, billing: agent.billingLabel)
-        } catch is WorkerStopped {
-            job.status = workspace == nil ? "cancelled" : "needs_handoff"
-            job.finished = Date()
-            job.result = "Stopped by the user. Review any partial changes before continuing."
-            job.reviewRequired = workspace != nil
-            try log.save(job)
-            return Result(status: job.status, provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
-                          finalMessage: job.result!, reviewRequired: job.reviewRequired, changedFiles: nil, jobId: job.id, billing: agent.billingLabel)
-        } catch is CancellationError {
-            job.status = workspace == nil ? "cancelled" : "needs_handoff"
-            job.reviewRequired = workspace != nil
-            job.result = "Request stopped. Review any partial workspace changes."
-            job.finished = Date()
-            try log.save(job)
-            throw CancellationError()
-        } catch {
-            job.status = workspace == nil ? "failed" : "needs_handoff"
-            job.finished = Date()
-            job.result = error.localizedDescription
-            job.reviewRequired = workspace != nil
-            try log.save(job)
-            guard workspace != nil else { throw error }
-            return Result(status: "needs_handoff", provider: agent.providerID, model: selectedModel ?? agent.modelLabel,
-                          finalMessage: error.localizedDescription + " Review the workspace for partial edits.",
-                          reviewRequired: true, changedFiles: nil, jobId: job.id, billing: agent.billingLabel)
-        }
-        job.status = result.status
-        job.finished = Date()
-        job.result = result.finalMessage
-        job.reviewRequired = result.reviewRequired
-        try log.save(job)
-        return result
     }
 
     func consult(question: String, context: String, reason: ConsultReason, provider: String?, continuing id: UUID? = nil) async throws -> ConsultRecord {
@@ -163,7 +151,7 @@ struct EngineBridge: Sendable {
         let configuredModel = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         let selectedModel = previous?.modelPinned == true ? previous?.requestedModel : configuredModel
         let answer = try await WorkerContext.$modelPreference.withValue(WorkerModelPreference(agent: agent, model: selectedModel)) {
-            try await worker(agent, prompt, nil, settings.timeoutMinutes * 60)
+            try await configuration.notingCooldown(agent) { try await worker(agent, prompt, nil, settings.timeoutMinutes * 60) }
         }
         let finished = Date()
         var record = previous ?? ConsultRecord(caller: client.caller, reason: reason, provider: agent.providerID,
@@ -219,39 +207,63 @@ struct EngineBridge: Sendable {
     /// A model can skip a step of its instructions, so the user's advisor policy is
     /// enforced here. One attempt per session is enough, because an advisor that is
     /// busy or failing must not block the work.
-    private func requireConsultation(_ state: WorkshopState, editsProject: Bool) throws {
+    func requireConsultation(_ state: WorkshopState, editsProject: Bool) throws {
         let required = editsProject && state.advisors.mode == .important && state.team?.advisor != nil
         if required && !consulted.withLock({ $0 }) {
             throw FawalyError.invalid("The user's advisor policy requires a consultation before project work. Call consult with your proposed plan, record your decision with consult_decide, then delegate again.")
         }
     }
 
-    private func select(_ pinned: String?, consultation: Bool = false, kind: String? = nil) throws -> EngineAgent {
-        if let team = try WorkshopStore(root: configuration.root).load().team {
+    /// `tried` could not finish this task. `taken` already have a part of the same request.
+    func select(_ pinned: String?, consultation: Bool = false, kind: String? = nil, tried: Set<EngineAgent> = [], taken: Set<EngineAgent> = []) throws -> EngineAgent {
+        let state = try WorkshopStore(root: configuration.root).load()
+        if let team = state.team {
             try team.validate()
             guard client == team.primary else { throw FawalyError.invalid("Open this team from its configured primary agent.") }
-            let policy = try WorkshopStore(root: configuration.root).load().delegationPolicy ?? DelegationPolicy()
-            let allowed = consultation ? team.advisor.map { [$0] } ?? [] : policy.workers(kind: kind, team: team)
+            let policy = state.delegationPolicy ?? DelegationPolicy()
+            // The user picked their one advisor by name, so its billing needs no second yes.
+            let unpaid: (EngineAgent) -> Bool = { !consultation && configuration.waitsForPaidApproval($0, state) }
+            let designed = !consultation && kind == DelegationPolicy.Kind.design.rawValue && team.designer != nil
+            var allowed = consultation ? team.advisor.map { [$0] } ?? [] : policy.workers(kind: kind, team: team)
+            if designed, let designer = team.designer {
+                if let pinned, EngineAgent(provider: pinned) != designer {
+                    throw FawalyError.invalid("Design work goes to the user's design advisor, \(designer.label). Delegate it again without a provider.")
+                }
+                do { return try available(designer, unpaid: unpaid) } catch {
+                    throw FawalyError.invalid(error.localizedDescription + " This is the user's design advisor. Tell the user now that the design part is waiting for it. Do not design it yourself or give it to another worker unless the user agrees.")
+                }
+            }
+            // Asked for by name, the design advisor may take other work too.
+            if !consultation, let pinned, let designer = team.designer, EngineAgent(provider: pinned) == designer, !allowed.contains(designer) { allowed.append(designer) }
+            allowed.removeAll(where: tried.contains)
+            if allowed.isEmpty, !tried.isEmpty { throw FawalyError.invalid("No other worker is left for this task.") }
+            let working: (EngineAgent) -> Bool = { taken.contains($0) || configuration.isWorking($0) }
             let candidate: EngineAgent?
             if let pinned { candidate = EngineAgent(provider: pinned) }
-            else { candidate = try allowed.first(where: { try ready($0) && !configuration.isWorking($0) && hasCapacity($0) }) }
-            if pinned == nil, candidate == nil, allowed.contains(where: ready) {
-                if try allowed.contains(where: { try ready($0) && !hasCapacity($0) }) { throw FawalyError.invalid("Assigned workers reached their local daily request cap. Adjust it in Fawaly or wait for the next UTC day.") }
-                throw FawalyError.invalid(consultation ? "Your advisor is busy. Retry when its current task finishes." : "Your assigned workers are busy. Retry after a current task finishes.")
+            else {
+                let free = try allowed.filter { try ready($0) && !unpaid($0) && !working($0) && hasCapacity($0) && (consultation || configuration.cooldown($0)?.refused != true) }
+                // The user's order, except that one that just failed goes after the others.
+                candidate = free.first { consultation || configuration.cooldown($0) == nil } ?? free.first
             }
+            if pinned == nil, candidate == nil, allowed.contains(where: ready) {
+                if !allowed.contains(where: { ready($0) && !unpaid($0) }), let paid = allowed.first(where: ready) { throw Self.paidUse(paid) }
+                if try allowed.contains(where: { try ready($0) && !unpaid($0) && !hasCapacity($0) }) { throw FawalyError.invalid("Assigned workers reached their local daily request cap. Adjust it in Fawaly or wait for the next UTC day.") }
+                let resting = allowed.filter { ready($0) && !unpaid($0) && configuration.cooldown($0)?.refused == true }
+                if !resting.isEmpty, !allowed.contains(where: { ready($0) && working($0) }) { throw FawalyError.invalid("Every worker that could take this has reached its limit for now. " + restNotes(resting) + " Their sign-ins are fine, and nothing extra was bought. Tell the user when work can go on.") }
+                throw FawalyError.busy(consultation ? "Your advisor is busy. Retry when its current task finishes." : "Your assigned workers are busy. Retry after a current task finishes.")
+            }
+            if pinned == nil, candidate == nil, !allowed.isEmpty { throw unavailable(allowed) }
             guard let candidate, allowed.contains(candidate) else {
                 throw FawalyError.invalid(consultation ? "Choose a connected advisor in Fawaly team setup." : "Choose a worker in Fawaly team setup before delegating.")
             }
-            guard ready(candidate) else { throw FawalyError.invalid(candidate.label + " is not connected to Fawaly.") }
-            guard try hasCapacity(candidate) else { throw FawalyError.invalid("This assistant reached its local daily request cap. No provider request was sent.") }
-            return candidate
+            return try available(candidate, unpaid: unpaid)
         }
         if let pinned {
             guard let agent = EngineAgent(provider: pinned) else {
                 throw FawalyError.invalid("Choose a connected provider from the Fawaly team roster.")
             }
             guard agent != client else { throw FawalyError.invalid("Choose the other CLI as the worker to avoid recursion.") }
-            guard ready(agent) else { throw FawalyError.invalid(agent.label + " is not connected to Fawaly.") }
+            guard ready(agent) else { throw unavailable([agent]) }
             return agent
         }
         guard let agent = EngineAgent.nativeAgents.first(where: { $0 != client && ready($0) }) else {
@@ -260,8 +272,42 @@ struct EngineBridge: Sendable {
         return agent
     }
 
+    private func available(_ agent: EngineAgent, unpaid: (EngineAgent) -> Bool) throws -> EngineAgent {
+        guard ready(agent) else { throw unavailable([agent]) }
+        if unpaid(agent) { throw Self.paidUse(agent) }
+        guard try hasCapacity(agent) else { throw FawalyError.invalid("This assistant reached its local daily request cap. No provider request was sent.") }
+        return agent
+    }
+
+    /// Tells the primary what is wrong, so that it can tell the user instead of giving up.
+    private func unavailable(_ agents: [EngineAgent]) -> FawalyError {
+        let reasons = agents.map { agent in
+            let reason = switch configuration.problem(agent) {
+            case .signInNeeded: " needs the user to sign in again."
+            case .keyNeeded: " has no saved key."
+            case .keyUnreadable: " has a saved key, but this Mac does not let the app read it."
+            case .assistantPaused: " is paused by the user."
+            default: " is not ready, or its tool is not installed."
+            }
+            return agent.label + reason
+        }
+        return .invalid(reasons.joined(separator: " ") + " No request was sent. Tell the user to open Sudo Interns and choose Check the system, which has a button to fix this.")
+    }
+
+    /// When each of them is tried again, for the primary to pass on.
+    func restNotes(_ agents: [EngineAgent]) -> String {
+        agents.compactMap { agent in
+            configuration.cooldown(agent).map { "\(agent.label) is tried again at \($0.until.formatted(date: .omitted, time: .shortened))." }
+        }.joined(separator: " ")
+    }
+
+    private static func paidUse(_ agent: EngineAgent) -> FawalyError {
+        .invalid("\(agent.label) bills per use, and the user has not allowed that. No request was sent. Use another worker. Only the user can change this: in Sudo Interns, switch \(agent.label) to a subscription under Assistants & plans, or allow paid workers in Delegation rules.")
+    }
+
     private func hasCapacity(_ agent: EngineAgent) throws -> Bool {
-        guard !agent.isNative, let profile = try APIAssistantStore(root: configuration.root).load(agent) else { return true }
+        // The local cap counts requests the app sends itself.
+        guard configuration.runner(agent) == nil, let profile = try APIAssistantStore(root: configuration.root).load(agent) else { return true }
         return try APIUsage(root: configuration.root).totals(agent).requests < profile.dailyRequestLimit
     }
 }

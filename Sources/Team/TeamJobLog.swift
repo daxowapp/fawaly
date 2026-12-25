@@ -24,6 +24,31 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     var result: String?
     var reviewRequired = false
     var reviews: [TeamReview]?
+    /// Project files that changed while the worker ran. Nil when it is not known.
+    var changedFiles: [String]?
+    /// How many changed in all, because the list is cut.
+    var changedFileCount: Int?
+    /// The seconds the worker was given. Nil in records from before it was saved.
+    var timeout: Int?
+    /// The worker itself ended with an error. A project task then still waits for a review,
+    /// so its status alone does not say so. Nil in records from before it was saved.
+    var failed: Bool?
+    /// The kind of work the primary asked for. Nil in records from before it was saved.
+    var kind: String?
+    /// Interface files among the changed ones. Nil when there are none.
+    var interfaceFiles: [String]?
+    /// Its place in a request that was split between workers.
+    struct Part: Codable, Equatable, Sendable { let batch: UUID, number: Int, of: Int }
+    var part: Part?
+    /// Who had this task before, and who took it over when this worker could not finish it.
+    var takenFrom: EngineAgent?
+    var handedTo: EngineAgent?
+    var isDesign: Bool { kind == DelegationPolicy.Kind.design.rawValue }
+
+    /// Its worker should have been stopped by now, with time left to list its changes.
+    func isStuck(now: Date = Date()) -> Bool {
+        status == "running" && now > started.addingTimeInterval(TimeInterval(timeout ?? 3600) + 300)
+    }
 
     var latestReview: TeamReview? { reviews?.last }
 
@@ -36,6 +61,8 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
         case "reviewed": arabic ? "اتراجعت واتقبلت" : "Reviewed and accepted"
         case "changes_requested": arabic ? "محتاجة تعديل" : "Changes requested"
         case "rejected": arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
+        case "handed_over": arabic ? "اتنقلت لـ\(handedTo?.label ?? "عامل تاني")" : "Handed to \(handedTo?.label ?? "another worker")"
+        case "interrupted": arabic ? "اتقطعت قبل ما تخلص" : "Interrupted"
         default: arabic ? "ما اكتملتش" : "Failed"
         }
     }
@@ -83,6 +110,38 @@ struct TeamJobLog: Sendable {
             }
             guard result == SQLITE_DONE else { throw failure }
             return (records, unreadable)
+        }
+    }
+
+    static let failuresInARow = 3
+
+    /// Whether an assistant's latest tasks all failed today, with no answer from it since.
+    /// The jobs come newest first.
+    static func keepsFailing(_ agent: EngineAgent, _ jobs: [TeamJob], answered: Date?, now: Date = Date()) -> Bool {
+        let latest = jobs.lazy.filter { $0.worker == agent && $0.status != "running" }.prefix(failuresInARow)
+        guard latest.count == failuresInARow, let last = latest.first?.started, last > now.addingTimeInterval(-86_400) else { return false }
+        return latest.allSatisfy { $0.failed ?? ($0.status == "failed") } && (answered ?? .distantPast) < last
+    }
+
+    /// Closes jobs whose process ended without saying so, such as after a restart. A
+    /// running worker holds its assistant's lock, so a free lock means it is gone.
+    func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
+        // A job is logged moments before its worker takes the lock.
+        let settled = now.addingTimeInterval(-60)
+        func running() -> [TeamJob] { ((try? recent(limit: nil)) ?? []).filter { $0.status == "running" && $0.started < settled } }
+        for agent in Set(running().map(\.worker)) {
+            guard let locks = try? configuration.lockAssistant(agent) else { continue }
+            defer { locks.forEach { close($0) } }
+            // Read again, because it may have finished just before the lock was taken.
+            for job in running() where job.worker == agent { interrupt(job) }
+        }
+        func interrupt(_ job: TeamJob) {
+            var job = job
+            job.status = "interrupted"
+            job.finished = now
+            job.result = "The worker ended before it reported back. Review any partial workspace changes."
+            job.reviewRequired = true
+            try? save(job)
         }
     }
 

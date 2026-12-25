@@ -104,7 +104,7 @@ struct APIWorker: Sendable {
         let tools = Self.tools(format: assistant.format)
         for _ in 0..<assistant.maxRounds {
             try Self.checkStop(stopFile)
-            var body: [String: Any] = ["model": assistant.model, "messages": messages, "max_tokens": assistant.maxOutputTokens ?? APIAssistant.defaultOutputTokens, "stream": false]
+            var body: [String: Any] = ["model": assistant.model, "messages": messages, "max_tokens": assistant.replyLimit, "stream": false]
             // M3.1 Flash defaults to max thinking, which can exhaust this bounded
             // shared thinking/answer budget. Keep the cap and use balanced effort.
             if assistant.agent == .minimax, assistant.model == "MiniMax-M3.1-Flash" {
@@ -121,7 +121,7 @@ struct APIWorker: Sendable {
             let (data, status) = try await transport(request)
             try Self.checkStop(stopFile)
             guard (200..<300).contains(status) else {
-                throw FawalyError.invalid("\(assistant.agent.label) returned HTTP \(status). Check the key, model or provider limits. No automatic retry or paid fallback was sent.")
+                throw FawalyError.invalid("\(assistant.agent.label) returned HTTP \(status). \(Self.refusal(status, data, key: key))")
             }
             guard data.count <= 2 * 1024 * 1024, let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw FawalyError.invalid("The service returned invalid JSON.") }
             if let usage = reply["usage"] as? [String: Any],
@@ -184,8 +184,25 @@ struct APIWorker: Sendable {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 512 * 1024 else { throw FawalyError.invalid("No usable final response was returned.") }
         return text
     }
+    /// What a refused request means, with the service's own words when it gave any.
+    static func refusal(_ status: Int, _ data: Data, key: String) -> String {
+        let meaning = switch status {
+        case 401, 403: "The service rejected the key. Check it in Assistants & plans."
+        case 402: "The account has no balance left."
+        case 404: "The service does not know this address or model."
+        case 408, 429: "The account reached a limit at the service, or its balance ran out."
+        case 500...: "The service has a problem on its side. Try again later."
+        default: "Check the key, model or provider limits."
+        }
+        let reply = data.count <= 65_536 ? String(decoding: data, as: UTF8.self) : ""
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let words = (object?["error"] as? [String: Any])?["message"] as? String ?? object?["error"] as? String ?? object?["message"] as? String
+        guard !reply.isEmpty, let words, let said = WorkerProcess.failureReason(output: "", diagnostics: words, secrets: key.isEmpty ? [] : [key]) else { return meaning }
+        return meaning + " It said: " + said
+    }
+
     private static func outputLimit() -> FawalyError {
-        .invalid("The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more. No automatic retry or paid fallback was sent.")
+        .invalid("The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more.")
     }
     private static func execute(_ name: String, arguments: [String: Any], files: APIWorkspace) -> String {
         do {
@@ -244,6 +261,13 @@ struct APIWorker: Sendable {
         let (data, status) = try await transport(request)
         guard status == 200, data.count <= 2 * 1024 * 1024, let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw FawalyError.invalid("The provider model list is unavailable. Keep the configured model.") }
         let entries = (object["data"] as? [[String: Any]]) ?? []
+        // Google lists every kind of model, each under "models/".
+        if assistant.agent == .geminiAPI {
+            let names = entries.compactMap { ($0["id"] as? String)?.split(separator: "/").last.map(String.init) }
+            return Set(names.filter { name in
+                name.hasPrefix("gemini-") && !["embedding", "image", "tts", "live", "audio", "robotics", "computer-use"].contains(where: name.contains) && OfficialModels.valid(name)
+            }).sorted()
+        }
         let compatible = entries.filter { entry in
             guard assistant.agent == .openrouter else { return true }
             guard let id = entry["id"] as? String, !id.hasSuffix(":batch") else { return false }

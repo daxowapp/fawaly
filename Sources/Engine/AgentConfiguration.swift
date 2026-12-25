@@ -5,14 +5,18 @@ import LocalAuthentication
 import Security
 
 enum EngineAgent: String, CaseIterable, Codable, Sendable {
-    case codex, claude, kimi
-    case zai, minimax, deepseek, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    case codex, claude, kimi, gemini
+    case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
 
-    static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi]
+    static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi, .gemini]
     var isNative: Bool { Self.nativeAgents.contains(self) }
     var billingLabel: String { isNative ? "subscription" : [.ollama, .lmstudio].contains(self) ? "local_endpoint" : "provider_account" }
 
-    static let primaryAgents: [EngineAgent] = [.codex, .claude]
+    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini]
+    /// Primaries whose hooks can hold an edit until the team has the work.
+    var takesDelegationRules: Bool { self == .claude || self == .gemini }
+    /// The program's name on the user's Mac.
+    var command: String { self == .gemini ? "agy" : rawValue }
 
     var providerID: String { rawValue + "-official" }
     var label: String {
@@ -20,6 +24,8 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
         case .codex: "Codex"
         case .claude: "Claude Code"
         case .kimi: "Kimi"
+        case .gemini: "Gemini"
+        case .geminiAPI: "Gemini API"
         case .zai: "Z.AI (GLM)"
         case .minimax: "MiniMax"
         case .deepseek: "DeepSeek"
@@ -46,12 +52,12 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
             let managed = root.appendingPathComponent("runtimes/kimi")
             return FileManager.default.isExecutableFile(atPath: managed.path) ? managed.resolvingSymlinksInPath() : nil
         }
-        let paths = [home.appendingPathComponent(".local/bin/" + rawValue).path, "/opt/homebrew/bin/" + rawValue,
-                     "/usr/local/bin/" + rawValue]
+        let paths = [home.appendingPathComponent(".local/bin/" + command).path, "/opt/homebrew/bin/" + command,
+                     "/usr/local/bin/" + command]
         var candidates = [root.appendingPathComponent("runtimes/" + rawValue)] + paths.map { URL(fileURLWithPath: $0) }
         if self == .codex {
             candidates.append(URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"))
-        } else {
+        } else if self == .claude {
             let directory = home.appendingPathComponent("Library/Application Support/Claude/claude-code")
             let children = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
             let bundled = (children?.allObjects as? [URL] ?? []).filter { $0.path.hasSuffix("/claude.app/Contents/MacOS/claude") }
@@ -79,7 +85,11 @@ struct EngineConfiguration: Sendable {
     }
 
     func isReady(_ agent: EngineAgent) -> Bool {
-        if !agent.isNative { return (try? APIAssistantStore(root: root).load(agent)).map { $0.enabled && ($0.local || APIAssistantKeychain.contains($0)) } ?? false }
+        if !agent.isNative {
+            guard let assistant = try? APIAssistantStore(root: root).load(agent), assistant.enabled else { return false }
+            if assistant.usesPlan && EngineAgent.claude.executable(root: root) == nil { return false }
+            return assistant.local || APIAssistantKeychain.usable(assistant)
+        }
         guard !requiresNativeSignIn(agent) else { return false }
         guard agent.executable(root: root) != nil else { return false }
         switch agent {
@@ -93,9 +103,39 @@ struct EngineConfiguration: Sendable {
             return hasNativeSignIn(.claude) || (try? EngineKeychain.claudeToken()) != nil
         case .kimi:
             return hasNativeSignIn(.kimi) && KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
+        case .gemini: return hasNativeSignIn(.gemini)
         default: return false
         }
     }
+
+    /// The official CLI that carries this assistant's work. Nil means the app calls
+    /// the service itself.
+    func runner(_ agent: EngineAgent) -> EngineAgent? {
+        agent.isNative ? agent : usesPlan(agent) ? .claude : nil
+    }
+
+    func billingLabel(_ agent: EngineAgent) -> String { usesPlan(agent) ? "subscription" : agent.billingLabel }
+
+    private func paid(_ agent: EngineAgent) -> Bool { billingLabel(agent) == "provider_account" }
+
+    /// Whether workers billed per use take tasks. Only the user can say so, whoever is on the team.
+    func paidWorkersAllowed(_ state: WorkshopState) -> Bool { state.allowPaidWorkers == true }
+
+    func waitsForPaidApproval(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
+        state.team?.taskTakers.contains(agent) == true && paid(agent) && !paidWorkersAllowed(state)
+    }
+
+    /// A worker without a subscription, on a team whose user chose subscriptions only. It
+    /// stays idle because they want it to, so nothing about it needs their attention.
+    func isSetAside(_ agent: EngineAgent, _ state: WorkshopState) -> Bool {
+        state.allowPaidWorkers == false && agent != state.team?.designer && APIAssistant.plan(agent) == nil && waitsForPaidApproval(agent, state)
+    }
+
+    private func usesPlan(_ agent: EngineAgent) -> Bool {
+        !agent.isNative && (try? APIAssistantStore(root: root).load(agent))?.usesPlan == true
+    }
+
+    func approvedWorkspaces() throws -> [String] { try readWorkspaces().sorted() }
 
     func approvedWorkspace(_ path: String) throws -> URL {
         let directory = try canonicalWorkspace(path)
@@ -107,22 +147,14 @@ struct EngineConfiguration: Sendable {
 
     func allowWorkspace(_ path: String) throws -> URL {
         let directory = try canonicalWorkspace(path)
-        try withJobLock {
-            var current = try readWorkspaces()
-            current.insert(directory.path)
-            try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
-        }
+        try changeWorkspaces { $0.insert(directory.path) }
         return directory
     }
 
     func denyWorkspace(_ path: String) throws {
         guard path.hasPrefix("/") else { throw FawalyError.invalid("Pass the absolute path of one project directory.") }
         let directory = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-        try withJobLock {
-            var current = try readWorkspaces()
-            current.remove(directory.path)
-            try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
-        }
+        try changeWorkspaces { $0.remove(directory.path) }
     }
     
     private func canonicalWorkspace(_ path: String) throws -> URL {
@@ -155,38 +187,41 @@ struct EngineConfiguration: Sendable {
         guard fd >= 0 else { throw FawalyError.invalid("The engine access lock could not be opened.") }
         guard flock(fd, LOCK_SH | LOCK_NB) == 0 else {
             close(fd)
-            throw FawalyError.invalid("Fawaly is changing its configuration. Retry after setup finishes.")
+            throw FawalyError.busy("Fawaly is changing its configuration. Retry after setup finishes.")
         }
         return fd
     }
 
+    static let projectInUse = "This project is already in use by another task. Retry when it finishes."
+
     func lockWorker(_ agent: EngineAgent, workspace: URL?) throws -> [Int32] {
+        let own = try lockWork("agent-" + agent.rawValue, busy: .busy("This assistant is already in use. Retry when its current task finishes."))
+        do { return try [own] + (workspace.map { [try lockProject($0)] } ?? []) }
+        catch { close(own); throw error }
+    }
+
+    func lockProject(_ workspace: URL) throws -> Int32 {
+        var info = stat()
+        guard stat(workspace.path, &info) == 0 else { throw FawalyError.invalid("The project folder is unavailable.") }
+        let digest = SHA256.hash(data: Data("\(info.st_dev):\(info.st_ino)".utf8)).map { String(format: "%02x", $0) }.joined()
+        return try lockWork("project-" + digest, busy: .invalid(Self.projectInUse))
+    }
+
+    private func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
         let folder = root.appendingPathComponent("work-locks")
         try Paths.ensurePrivateDirectory(folder)
-        var names = ["agent-" + agent.rawValue]
-        if let workspace {
-            var info = stat()
-            guard stat(workspace.path, &info) == 0 else { throw FawalyError.invalid("The project folder is unavailable.") }
-            let identity = "\(info.st_dev):\(info.st_ino)"
-            let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
-            names.append("project-" + digest)
-        }
-        var descriptors: [Int32] = []
-        do {
-            for name in names {
-                let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
-                guard fd >= 0 else { throw FawalyError.invalid("The worker lock could not be opened.") }
-                guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-                    close(fd)
-                    throw FawalyError.invalid("This assistant or project is already in use. Retry when its current task finishes.")
-                }
-                descriptors.append(fd)
-            }
-            return descriptors
-        } catch {
-            descriptors.forEach { close($0) }
-            throw error
-        }
+        let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw FawalyError.invalid("The worker lock could not be opened.") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw busy }
+        return fd
+    }
+
+    /// Held while one assistant's settings, key or sign-in change. It waits only for
+    /// that assistant's own task. The others keep working.
+    func lockAssistant(_ agent: EngineAgent) throws -> [Int32] {
+        let access = try lockWorkerAccess()
+        do { return try [access] + lockWorker(agent, workspace: nil) }
+        catch { close(access); throw error }
     }
 
     func isWorking(_ agent: EngineAgent) -> Bool {
@@ -207,16 +242,22 @@ struct EngineConfiguration: Sendable {
         return fd
     }
 
-    private func withJobLock(_ action: () throws -> Void) throws {
-        let fd = try lockJob()
+    /// Never waits for a worker: access must be removable at any time. A task that is
+    /// already running keeps what it was given until it ends or is stopped.
+    private func changeWorkspaces(_ change: (inout Set<String>) -> Void) throws {
+        try Paths.ensurePrivateDirectory(root)
+        let fd = open(root.appendingPathComponent("workspaces.lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw FawalyError.invalid("The list of approved projects could not be opened.") }
         defer { close(fd) }
-        try action()
+        var current = try readWorkspaces()
+        change(&current)
+        try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
     }
 }
 
 enum EngineKeychain {
     private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.daxow.fawaly.rebuilt.engine",
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppIdentity.bundle + ".engine",
          kSecAttrAccount as String: "claude-setup-token"]
     }
 

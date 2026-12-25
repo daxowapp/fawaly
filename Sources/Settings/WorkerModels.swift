@@ -13,7 +13,15 @@ enum NativeModelCatalog {
             let result = try await LoginProcess.run(command, timeout: 20)
             guard result.exitCode == 0 else { throw FawalyError.invalid("Kimi’s saved model list could not be read.") }
             return kimiModels(Data(result.output.utf8))
+        case .gemini:
+            let base = try NativeSignIn(configuration: .init(root: root)).command(.gemini, login: false)
+            let result = try await LoginProcess.run(LoginCommand(executable: base.executable, arguments: ["models"], environment: base.environment, directory: base.directory), timeout: 20)
+            guard result.exitCode == 0 else { throw FawalyError.invalid("Gemini's model list could not be read.") }
+            return GeminiWorker.models(result.output)
         default:
+            if let assistant = try APIAssistantStore(root: root).load(agent), assistant.usesPlan, let plan = APIAssistant.plan(agent) {
+                return Set([assistant.model, plan.model, plan.smallModel]).sorted()
+            }
             return try await APIWorker(root: root).models(agent)
         }
     }
@@ -25,51 +33,29 @@ enum NativeModelCatalog {
 
 struct WorkerModelsPage: View {
     @EnvironmentObject private var model: AppModel
-    @State private var available: [EngineAgent: [String]] = [:]
-    @State private var reading = false
-    @State private var notice: String?
+    @State private var refreshes = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(model.text("اختار موديل كل مساعد في شغل الفواعلي. موديل الأساسي بتختاره من برنامجه المعتاد.", "Choose each assistant’s model for Fawaly work. Choose your primary’s model in its usual app.")).font(.callout)
-            HStack {
-                Button(model.text("حدّث القوائم المحلية", "Refresh local model lists")) { Task { await refresh() } }.disabled(reading)
-                if reading { ProgressView().controlSize(.small) }
-            }
-            if let notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+            Button(model.text("حدّث القوائم", "Refresh model lists")) { model.refreshEngine(); refreshes += 1 }
             ForEach(EngineAgent.allCases, id: \.self) { agent in
                 WorkshopCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(agent.label).font(.headline)
-                        let saved = model.state.workerModels?[agent.rawValue] ?? ""
-                        let values = Array(Set((available[agent] ?? []) + (saved.isEmpty ? [] : [saved]))).sorted()
-                        Picker(model.text("الموديل", "Model"), selection: Binding(get: { model.state.workerModels?[agent.rawValue] ?? "" }, set: { value in
-                            do { try model.saveWorkerModel(agent, model: value.isEmpty ? nil : value) } catch { model.report(error) }
-                        })) {
-                            Text(model.text("اختيار الخدمة الافتراضي", "Provider default")).tag("")
-                            ForEach(values, id: \.self) { Text($0).tag($0) }
-                        }.disabled(!model.nativeAgents.contains(agent) || reading)
-                        if !model.nativeAgents.contains(agent) {
-                            Text(model.text("اربط الحساب من صفحة المساعدين.", "Connect this account from Assistants & plans.")).font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            Text(agent == .claude
-                                 ? model.text("أسماء CLI المختصرة؛ الخدمة تختار نسختها الحالية. التغيير للطلبات الجديدة.", "CLI aliases resolve to the provider’s current version. Applies to new requests.")
-                                 : model.text("قائمة محفوظة محليًا من أداة الخدمة، وقد تكون قديمة. الموديلات الجديدة لا تُختار تلقائيًا.", "A locally saved provider list, which may be stale. New models are never selected automatically.")).font(.caption).foregroundStyle(.secondary)
-                        }
+                        AssistantModelPicker(agent: agent).id(refreshes)
+                        Text(source(agent)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
         }
-        .task { await refresh() }
     }
-    private func refresh() async {
-        guard !reading else { return }
-        reading = true
-        defer { reading = false }
-        model.refreshEngine()
-        for agent in EngineAgent.allCases where model.nativeAgents.contains(agent) {
-            do { available[agent] = try await NativeModelCatalog.models(agent, root: model.dataDirectory) }
-            catch is CancellationError { return }
-            catch { notice = model.text("تعذر قراءة بعض القوائم؛ تقدر تفضل على اختيار الخدمة الافتراضي.", "Some saved lists could not be read. Provider default remains available.") }
+
+    private func source(_ agent: EngineAgent) -> String {
+        guard model.nativeAgents.contains(agent) else { return model.text("اربط الحساب من صفحة المساعدين.", "Connect this account from Assistants & plans.") }
+        switch agent {
+        case .claude: return model.text("أسماء CLI المختصرة؛ الخدمة تختار نسختها الحالية. التغيير للطلبات الجديدة.", "CLI aliases resolve to the provider’s current version. Applies to new requests.")
+        case .gemini: return model.text("القائمة من أداة جوجل، حسب حسابك وباقتك. التغيير للطلبات الجديدة.", "The list comes from Google's tool, for your account and plan. Applies to new requests.")
+        default: return model.text("قائمة محفوظة محليًا من أداة الخدمة، وقد تكون قديمة. الموديلات الجديدة لا تُختار تلقائيًا.", "A locally saved provider list, which may be stale. New models are never selected automatically.")
         }
     }
 }

@@ -32,6 +32,32 @@ pub struct InvocationOptions<'a> {
     pub claude_home: Option<PathBuf>,
     pub kimi_home: Option<PathBuf>,
     pub model: Option<String>,
+    pub plan: Option<Plan>,
+}
+
+/// Another provider's subscription, used through Claude Code as that provider's
+/// own instructions describe.
+pub struct Plan {
+    pub agent: Agent,
+    pub key: String,
+    pub model: String,
+}
+
+impl Plan {
+    fn environment(&self) -> Result<Vec<(String, String)>> {
+        let (base, _) = ApiAssistant::plan(self.agent).ok_or_else(|| Error::invalid("This service has no subscription plan the app can use."))?;
+        let small = if self.agent == Agent::Zai { "glm-5.3-flash[1m]" } else { &self.model };
+        let values = [
+            ("ANTHROPIC_BASE_URL", base),
+            ("ANTHROPIC_AUTH_TOKEN", &self.key),
+            ("ANTHROPIC_DEFAULT_HAIKU_MODEL", small),
+            ("ANTHROPIC_DEFAULT_SONNET_MODEL", &self.model),
+            ("ANTHROPIC_DEFAULT_OPUS_MODEL", &self.model),
+            ("API_TIMEOUT_MS", "3000000"),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+        ];
+        Ok(values.into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect())
+    }
 }
 
 fn strings(values: &[&str]) -> Vec<String> {
@@ -102,7 +128,9 @@ pub fn invocation(engine: &Engine, agent: Agent, directory: &Path, options: Invo
             }
         }
         Agent::Claude => {
-            if options.token.is_none() && options.claude_home.is_none() {
+            if let Some(plan) = &options.plan {
+                environment.extend(plan.environment()?);
+            } else if options.token.is_none() && options.claude_home.is_none() {
                 return Err(Error::invalid("Open Services in Sudo Interns and connect Claude Code."));
             }
             if let Some(token) = options.token {
@@ -152,8 +180,36 @@ pub fn kimi_has_credentials(authentication: &Path) -> bool {
     };
     entries.flatten().any(|entry| {
         let path = entry.path();
-        path.extension().is_some_and(|extension| extension == "json") && std::fs::symlink_metadata(&path).is_ok_and(|info| info.is_file() && info.len() > 0)
+        path.extension().is_some_and(|extension| extension == "json") && std::fs::symlink_metadata(&path).is_ok_and(|info| info.is_file() && info.len() > 0) && !is_revoked(&path)
     })
+}
+
+/// Kimi keeps the file but empties its token once the service has ended a sign-in.
+fn is_revoked(credential: &Path) -> bool {
+    std::fs::read(credential)
+        .ok()
+        .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+        .is_some_and(|value| value.get("access_token").and_then(Value::as_str) == Some(""))
+}
+
+/// Kimi identifies this computer to its service with `device_id`, and serializes
+/// token refreshes with a lock in `oauth`. A private home without them looks like
+/// a new device on every task, and refreshes one token twice at the same time.
+fn share_kimi_identity(authentication: &Path, configuration: &Path) -> Result<()> {
+    for name in ["device_id", "region"] {
+        let source = authentication.join(name);
+        if std::fs::symlink_metadata(&source).is_ok_and(|info| info.is_file()) {
+            std::fs::copy(&source, configuration.join(name))?;
+        }
+    }
+    // The CLI takes no refresh lock on Windows.
+    #[cfg(unix)]
+    {
+        let locks = authentication.join("oauth");
+        paths::ensure_private_dir(&locks)?;
+        std::os::unix::fs::symlink(&locks, configuration.join("oauth"))?;
+    }
+    Ok(())
 }
 
 /// A worker killed while saving a token can leave it half-written, so a JSON
@@ -188,6 +244,7 @@ fn prepare_kimi(directory: &Path, authentication: &Path, workspace: Option<&Path
     std::os::unix::fs::symlink(&credentials, configuration.join("credentials"))?;
     #[cfg(not(unix))]
     copy_credentials(&credentials, &configuration.join("credentials"))?;
+    share_kimi_identity(authentication, &configuration)?;
     paths::ensure_private_dir(&directory.join("empty-skills"))?;
     let tools = if workspace.is_some() { "  - Read\n  - Glob\n  - Grep\n  - Edit\n  - Write" } else { "  - Read" };
     let profile = format!(
@@ -204,7 +261,7 @@ fn finish_kimi(directory: &Path, authentication: &Path) {
     }
 }
 
-pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8]) -> Result<String> {
+pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8], name: &str, secrets: &[String]) -> Result<String> {
     let text = match agent {
         Agent::Codex => codex_answer(directory, output),
         Agent::Kimi => kimi_answer(output),
@@ -216,7 +273,14 @@ pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8]) -> Result<Str
     };
     match text {
         Some(text) if !text.trim().is_empty() => Ok(cap_text(&text, ADVICE_LIMIT).0),
-        _ => Err(Error::invalid(format!("{} did not return a usable answer. Check the isolated sign-in.", agent.label()))),
+        _ => {
+            // A CLI can report a failure and still exit as if it had worked.
+            let diagnostics = process::bounded_read(&directory.join("stderr"));
+            Err(Error::invalid(match process::failure_reason(output, &String::from_utf8_lossy(&diagnostics), secrets) {
+                Some(reason) => format!("{}{reason}", process::STOPPED_PREFIX),
+                None => format!("{name} did not return a usable answer. Check the isolated sign-in."),
+            }))
+        }
     }
 }
 
@@ -264,7 +328,7 @@ pub fn choose_confinement(engine: &Engine, agent: Agent, has_workspace: bool, la
         // Kimi reads its brief with a Read tool, which only Landlock can limit.
         return Ok(if agent == Agent::Kimi && !landlock { Confinement::ToolLevel } else { Confinement::NoProjectAccess });
     }
-    if !agent.is_native() {
+    if engine.runner(agent).is_none() {
         return Ok(Confinement::AppEnforced);
     }
     let state = WorkshopStore::new(&engine.root).load()?;
@@ -373,7 +437,7 @@ pub fn run(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>
         Native(NativeLaunch),
         Api(ApiAssistant, Option<PathBuf>),
     }
-    let launch = if agent.is_native() {
+    let launch = if engine.runner(agent).is_some() {
         Launch::Native(prepare_native(engine, agent, &prompt, authorized.as_deref(), timeout, stop_file, model, landlock)?)
     } else {
         let mut assistant = ApiAssistantStore::new(&engine.root)
@@ -405,6 +469,19 @@ pub fn run(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>
     Ok(WorkerOutcome { answer, confinement, git_changes, git_scan_incomplete })
 }
 
+fn load_plan(engine: &Engine, agent: Agent, model: Option<String>) -> Result<Plan> {
+    let assistant = ApiAssistantStore::new(&engine.root)
+        .load(agent)?
+        .filter(|assistant| assistant.enabled && assistant.subscription)
+        .ok_or_else(|| Error::invalid("Connect this assistant in Sudo Interns first."))?;
+    let key = engine.secrets.get(&assistant.key_account())?.ok_or_else(|| Error::invalid("Enter this service's key first."))?;
+    let model = model.unwrap_or(assistant.model);
+    if model.is_empty() {
+        return Err(Error::invalid("Choose a model for this assistant first."));
+    }
+    Ok(Plan { agent, key, model })
+}
+
 struct NativeLaunch {
     spec: WorkerSpec,
     kimi_home: Option<PathBuf>,
@@ -413,10 +490,13 @@ struct NativeLaunch {
 
 #[allow(clippy::too_many_arguments)]
 fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>, timeout: u64, stop_file: Option<PathBuf>, model: Option<String>, landlock: bool) -> Result<NativeLaunch> {
-    let executable = engine.executable(agent).ok_or_else(|| Error::invalid(format!("{} CLI is not installed.", agent.label())))?;
+    let runner = engine.runner(agent).ok_or_else(|| Error::invalid("API assistants do not launch a native CLI."))?;
+    let executable = engine.executable(runner).ok_or_else(|| Error::invalid(format!("{} CLI is not installed.", runner.label())))?;
     if !engine.is_ready(agent) {
         return Err(Error::invalid(format!("Open Services in Sudo Interns and connect {}.", agent.label())));
     }
+    let plan = if agent.is_native() { None } else { Some(load_plan(engine, agent, model.clone())?) };
+    let model = plan.as_ref().map(|plan| plan.model.clone()).or(model);
     let claude_home = (agent == Agent::Claude && engine.has_sign_in(Agent::Claude)).then(|| engine.auth_dir(Agent::Claude));
     let token = if agent == Agent::Claude && claude_home.is_none() { engine.secrets.get(CLAUDE_TOKEN_ACCOUNT)? } else { None };
     let folder = WorkerFolder::create()?;
@@ -427,9 +507,9 @@ fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option
     }
     let invocation = invocation(
         engine,
-        agent,
+        runner,
         &directory,
-        InvocationOptions { workspace, token, claude_home: claude_home.clone(), kimi_home: kimi_home.clone(), model },
+        InvocationOptions { workspace, token, claude_home: claude_home.clone(), kimi_home: kimi_home.clone(), model, plan },
     )?;
     let worker_prompt = match workspace {
         Some(path) => format!("The only approved project directory is {}. Use absolute paths under that directory.\n\n{prompt}", path.display()),
@@ -460,10 +540,18 @@ fn run_native(engine: &Engine, agent: Agent, launch: NativeLaunch) -> Result<Str
     if let Some(home) = &launch.kimi_home {
         finish_kimi(&launch.spec.directory, home);
     }
-    if matches!(output, Err(Error::WorkerAuthentication)) {
-        let _ = engine.set_requires_sign_in(agent, true);
+    match &output {
+        Err(Error::WorkerAuthentication) if !agent.is_native() => {
+            return Err(Error::invalid(format!("{} rejected this plan's key. Open Sudo Interns, check that the key belongs to your subscription, then save it again.", agent.label())));
+        }
+        Err(Error::WorkerAuthentication) => {
+            let _ = engine.note_rejected_sign_in(agent);
+        }
+        Ok(_) => engine.note_accepted_sign_in(agent),
+        Err(_) => {}
     }
-    parse_answer(agent, &launch.spec.directory, &output?)
+    let secrets = process::secrets_in(&launch.spec.environment);
+    parse_answer(engine.runner(agent).unwrap_or(agent), &launch.spec.directory, &output?, agent.label(), &secrets)
 }
 
 #[cfg(test)]
@@ -529,12 +617,14 @@ mod tests {
     #[test]
     fn parses_each_cli_answer_format() {
         let directory = tempfile::tempdir().unwrap();
-        assert_eq!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"ok","is_error":false}"#).unwrap(), "ok");
-        assert!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"no","is_error":true}"#).is_err());
+        assert_eq!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"ok","is_error":false}"#, "Kimi", &[]).unwrap(), "ok");
+        assert!(parse_answer(Agent::Claude, directory.path(), br#"{"result":"no","is_error":true}"#, "Kimi", &[]).is_err());
+        let limited = parse_answer(Agent::Claude, directory.path(), br#"{"result":"Plan limit reached","is_error":true}"#, "MiniMax", &[]).unwrap_err();
+        assert_eq!(limited.to_string(), "The worker stopped. It reported: Plan limit reached");
         let codex = b"{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\"}\n";
-        assert_eq!(parse_answer(Agent::Codex, directory.path(), codex).unwrap(), "done");
+        assert_eq!(parse_answer(Agent::Codex, directory.path(), codex, "Kimi", &[]).unwrap(), "done");
         let kimi = b"{\"role\":\"assistant\",\"tool_calls\":[]}\n{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}\n";
-        assert_eq!(parse_answer(Agent::Kimi, directory.path(), kimi).unwrap(), "hi");
+        assert_eq!(parse_answer(Agent::Kimi, directory.path(), kimi, "Kimi", &[]).unwrap(), "hi");
     }
 
     #[test]
@@ -595,6 +685,53 @@ mod tests {
         let (_root, engine) = engine();
         assert!(run(&engine, Agent::Ollama, "brief", None, 30, None, None).is_err(), "not connected");
         assert!(run(&engine, Agent::Claude, "brief", None, 30, None, None).is_err(), "not installed");
+    }
+
+    #[test]
+    fn a_kimi_task_keeps_the_same_device_and_refresh_lock() {
+        let (root, engine) = engine();
+        let home = engine.auth_dir(Agent::Kimi);
+        std::fs::create_dir_all(home.join("credentials")).unwrap();
+        std::fs::write(home.join("credentials/kimi-code.json"), r#"{"access_token":"a"}"#).unwrap();
+        std::fs::write(home.join("config.toml"), "").unwrap();
+        std::fs::write(home.join("device_id"), "device-1").unwrap();
+        prepare_kimi(root.path(), &home, None).unwrap();
+        let private = root.path().join("kimi-config");
+        assert_eq!(std::fs::read_to_string(private.join("device_id")).unwrap(), "device-1");
+        #[cfg(unix)]
+        {
+            std::fs::write(private.join("oauth/kimi-code"), "").unwrap();
+            assert!(home.join("oauth/kimi-code").is_file(), "every task takes the same lock");
+        }
+    }
+
+    #[test]
+    fn a_revoked_kimi_sign_in_is_not_ready() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("credentials")).unwrap();
+        let file = home.path().join("credentials/kimi-code.json");
+        std::fs::write(&file, r#"{"access_token":"a"}"#).unwrap();
+        assert!(kimi_has_credentials(home.path()));
+        std::fs::write(&file, r#"{"access_token":"","refresh_token":""}"#).unwrap();
+        assert!(!kimi_has_credentials(home.path()));
+    }
+
+    #[test]
+    fn a_glm_plan_runs_through_claude_code_with_only_its_own_key() {
+        let (root, engine) = engine();
+        let assistant = ApiAssistant::subscription_preset(Agent::Zai).unwrap();
+        ApiAssistantStore::new(&engine.root).save_with_key(engine.secrets.as_ref(), assistant, Some("plan-key")).unwrap();
+        assert!(!engine.is_ready(Agent::Zai), "the plan needs Claude Code on this computer");
+        assert_eq!(engine.runner(Agent::Zai), Some(Agent::Claude));
+        assert_eq!(engine.billing(Agent::Zai), "subscription");
+        assert_eq!(engine.billing(Agent::Minimax), "provider_account");
+        let options = InvocationOptions { plan: Some(load_plan(&engine, Agent::Zai, None).unwrap()), ..Default::default() };
+        let invocation = invocation(&engine, Agent::Claude, root.path(), options).unwrap();
+        let value = |name: &str| invocation.environment.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+        assert_eq!(value("ANTHROPIC_BASE_URL"), Some("https://api.z.ai/api/anthropic"));
+        assert_eq!(value("ANTHROPIC_AUTH_TOKEN"), Some("plan-key"));
+        assert_eq!(value("CLAUDE_CODE_OAUTH_TOKEN"), None);
+        assert!(!invocation.arguments.iter().any(|argument| argument.contains("plan-key")));
     }
 
     #[test]

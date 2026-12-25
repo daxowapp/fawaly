@@ -9,9 +9,47 @@ struct ClientLink: Sendable {
         try await LoginProcess.run(command, timeout: timeout, onURL: callback)
     }
 
+    /// The primary as the user has it, apart from the copy this app keeps for its workers.
+    struct OwnCopy: Sendable {
+        var command: URL?
+        /// A desktop app, or past sessions of a command installed somewhere unusual.
+        var elsewhere = false
+    }
+    var ownCopy: @Sendable (EngineAgent, URL) -> OwnCopy = { agent, home in
+        let files = FileManager.default
+        let command = [home.path + "/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/"].map { URL(fileURLWithPath: $0 + agent.command) }
+            .first { files.isExecutableFile(atPath: $0.path) }
+        let names = switch agent { case .codex: ["Codex.app", "ChatGPT.app"]; case .gemini: ["Antigravity.app"]; default: ["Claude.app"] }
+        let apps = ["/Applications/", home.path + "/Applications/"].flatMap { folder in names.map { folder + $0 } }
+        let sessions = home.path + (agent == .codex ? "/.codex/sessions" : agent == .gemini ? "/.gemini/antigravity-cli/brain" : "/.claude/projects")
+        return OwnCopy(command: command, elsewhere: (apps + [sessions]).contains(where: files.fileExists))
+    }
+
+    enum Access: Equatable, Sendable { case ready, signedOut, missing }
+
+    /// Whether the user can give this primary work. Only a clear answer counts as signed out.
+    func access(_ primary: EngineAgent) async -> Access {
+        let own = ownCopy(primary, home)
+        guard let command = own.command else { return own.elsewhere ? .ready : .missing }
+        let arguments = switch primary { case .codex: ["login", "status"]; case .gemini: ["login", "--status"]; default: ["auth", "status", "--json"] }
+        guard let reply = try? await execute(LoginCommand(executable: command, arguments: arguments, environment: environment, directory: home), 20, { _ in }) else { return .ready }
+        if primary == .codex { return (reply.output + reply.errorOutput).lowercased().contains("not logged in") ? .signedOut : .ready }
+        if primary == .gemini { return reply.exitCode != 0 && (reply.output + reply.errorOutput).lowercased().contains("not signed in") ? .signedOut : .ready }
+        let answer = try? JSONSerialization.jsonObject(with: Data(reply.output.utf8)) as? [String: Any]
+        return answer?["loggedIn"] as? Bool == false ? .signedOut : .ready
+    }
+
+    /// Signs the user's own command in through the browser, as its login command does in Terminal.
+    func signIn(_ primary: EngineAgent, onURL: @escaping @Sendable (URL) -> Void) async throws {
+        guard let command = ownCopy(primary, home).command else { throw FawalyError.invalid("Prepare your primary agent first.") }
+        let arguments = primary == .claude ? ["auth", "login", "--claudeai"] : ["login"]
+        let reply = try await execute(LoginCommand(executable: command, arguments: arguments, environment: environment, directory: home), 600, onURL)
+        guard reply.exitCode == 0, await access(primary) == .ready else { throw FawalyError.invalid("Sign-in was not completed. You can retry from this screen.") }
+    }
+
     private var environment: [String: String] {
-        ["HOME": home.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
-         "CODEX_HOME": home.appendingPathComponent(".codex").path, "TERM": "dumb"]
+        ["HOME": home.path, "USER": NSUserName(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+         "CODEX_HOME": home.appendingPathComponent(".codex").path, "TERM": "dumb"].merging(GeminiWorker.environment) { $1 }
     }
 
     func connect(_ primary: EngineAgent) async throws {
@@ -21,9 +59,10 @@ struct ClientLink: Sendable {
         let lease = try WorkActivityLease(root: root)
         defer { withExtendedLifetime(lease) {} }
         let launcher = ClientLauncher(root: root)
+        try launcher.refuseSecondCopy(application)
         let expected = ["mcp", "--client", primary.rawValue]
         var savedEntry = try await entry(primary, executable: binary)
-        if let existing = savedEntry {
+        if let existing = savedEntry, !isDeadCopy(existing, expected: expected) {
             guard [application.path, launcher.url.path].contains(existing.command) || Self.ownsApplicationExecutable(existing.command), existing.arguments == expected,
                   existing.environment.isEmpty else {
                 throw FawalyError.invalid("A different Fawaly team connection already exists. Open your agent’s MCP settings to review it before reconnecting.")
@@ -32,7 +71,10 @@ struct ClientLink: Sendable {
         try launcher.prepare(application: application)
         if primary == .claude { try migrateOwnedDesktopOverride() }
         // Migrate only our exact previous registration, preserving unrelated servers.
-        if let previous = savedEntry, previous.command != launcher.url.path {
+        if primary == .gemini {
+            if savedEntry?.command != launcher.url.path || savedEntry?.disabled == true { try gemini.register(launcher.url.path, expected) }
+            savedEntry = try await entry(primary, executable: binary)
+        } else if let previous = savedEntry, previous.command != launcher.url.path {
             let arguments = primary == .codex ? ["mcp", "remove", Self.serverName] : ["mcp", "remove", "--scope", "user", Self.serverName]
             let reply = try await execute(LoginCommand(executable: binary, arguments: arguments, environment: environment, directory: root), 30, { _ in })
             guard reply.exitCode == 0 else { throw FawalyError.invalid("The previous team connection could not be migrated. Please retry.") }
@@ -51,11 +93,46 @@ struct ClientLink: Sendable {
             try await CodexSettingsWriter.setTeamTimeout(executable: binary, home: home, directory: root, environment: environment)
         }
         try await checkEngine(primary)
+        // The team works without this. The health check reports it if it is missing.
+        try? installRules(primary)
+    }
+
+    private var gemini: GeminiLink { GeminiLink(root: root, home: home) }
+
+    /// Whether the primary's own hooks hold it to the team.
+    func enforces(_ primary: EngineAgent) -> Bool { primary == .gemini ? gemini.installed : ClaudeHook(root: root, home: home).installed }
+
+    func installRules(_ primary: EngineAgent) throws {
+        if primary == .claude { try ClaudeHook(root: root, home: home).install() }
+        if primary == .gemini { try gemini.install() }
+    }
+
+    enum State: Equatable, Sendable { case connected, missing, connectedElsewhere, unreadable }
+
+    /// What the primary's own settings say about this team. Changes nothing.
+    func state(_ primary: EngineAgent) async -> State {
+        guard let binary = primary.executable(root: root) else { return .missing }
+        do {
+            try Paths.ensurePrivateDirectory(root)
+            guard let entry = try await entry(primary, executable: binary) else { return .missing }
+            let expected = ["mcp", "--client", primary.rawValue]
+            if entry.command == ClientLauncher(root: root).url.path, entry.arguments == expected { return entry.disabled ? .missing : .connected }
+            // `connect` migrates this app's own earlier registrations and refuses any other.
+            let ours = entry.command == application.path || Self.ownsApplicationExecutable(entry.command) || isDeadCopy(entry, expected: expected)
+            return ours ? .missing : .connectedElsewhere
+        } catch { return .unreadable }
+    }
+
+    /// A registration this app wrote earlier, whose program has since been deleted.
+    /// It can never start, so replacing it takes nothing away from the user.
+    private func isDeadCopy(_ entry: Entry, expected: [String]) -> Bool {
+        entry.command.hasPrefix("/") && ["fawaly-team", "Fawaly Rebuilt", application.lastPathComponent].contains(URL(fileURLWithPath: entry.command).lastPathComponent)
+            && entry.arguments == expected && entry.environment.isEmpty && !FileManager.default.fileExists(atPath: entry.command)
     }
 
     func checkEngine(_ primary: EngineAgent) async throws {
         let requests: [[String: Any]] = [
-            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.7.1"]]],
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": "0.9.0"]]],
             ["jsonrpc": "2.0", "method": "notifications/initialized"],
             ["jsonrpc": "2.0", "id": 2, "method": "tools/list"]
         ]
@@ -76,13 +153,15 @@ struct ClientLink: Sendable {
         let command: String
         let arguments: [String]
         let environment: [String: String]
+        /// Turned off in the primary's own settings.
+        var disabled = false
     }
 
     static func ownsApplicationExecutable(_ command: String) -> Bool {
         let binary = URL(fileURLWithPath: command)
         let bundleURL = binary.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         guard bundleURL.pathExtension == "app", let bundle = Bundle(url: bundleURL),
-              bundle.bundleIdentifier == "com.daxow.fawaly.rebuilt",
+              bundle.bundleIdentifier == AppIdentity.bundle,
               bundle.executableURL?.resolvingSymlinksInPath() == binary.resolvingSymlinksInPath() else { return false }
         return FileManager.default.isExecutableFile(atPath: command)
     }
@@ -135,6 +214,8 @@ struct ClientLink: Sendable {
                 return nil
             }
             value = (try JSONSerialization.jsonObject(with: Data(reply.output.utf8)) as? [String: Any])?["transport"] as? [String: Any]
+        } else if primary == .gemini {
+            value = try gemini.server()
         } else {
             let file = home.appendingPathComponent(".claude.json")
             do {
@@ -143,6 +224,6 @@ struct ClientLink: Sendable {
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
         }
         guard let value else { return nil }
-        return Entry(command: value["command"] as? String ?? "", arguments: value["args"] as? [String] ?? [], environment: value["env"] as? [String: String] ?? [:])
+        return Entry(command: value["command"] as? String ?? "", arguments: value["args"] as? [String] ?? [], environment: value["env"] as? [String: String] ?? [:], disabled: value["disabled"] as? Bool ?? false)
     }
 }

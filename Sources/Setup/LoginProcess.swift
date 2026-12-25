@@ -131,7 +131,7 @@ enum LoginProcess {
         return expression?.matches(in: text, range: range).compactMap { match in
             guard let span = Range(match.range, in: text), let url = URL(string: String(text[span])),
                   let host = url.host?.lowercased(),
-                  ["auth.openai.com", "chatgpt.com", "claude.ai", "console.anthropic.com", "platform.claude.com", "auth.kimi.com", "auth.kimi.ai", "www.kimi.com", "www.kimi.ai", "kimi.com", "kimi.ai"].contains(host),
+                  ["accounts.google.com", "auth.openai.com", "chatgpt.com", "claude.ai", "console.anthropic.com", "platform.claude.com", "auth.kimi.com", "auth.kimi.ai", "www.kimi.com", "www.kimi.ai", "kimi.com", "kimi.ai"].contains(host),
                   url.user == nil, url.password == nil else { return nil }
             return url
         } ?? []
