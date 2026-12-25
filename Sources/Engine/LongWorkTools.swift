@@ -72,14 +72,15 @@ extension EngineBridge {
 
     func longWork(_ id: UUID?, _ action: LongAction, from number: Int) throws -> LongWorkList {
         guard let client, try WorkshopStore(root: configuration.root).load().team?.primary == client else { throw FawalyError.invalid("Open this team from its configured primary agent.") }
-        defer { LongWorkHost(configuration: configuration).ensureRunning() }
         guard let id else {
             guard action == .status else { throw FawalyError.invalid("Pass the workId this is about.") }
+            LongWorkHost(configuration: configuration).keepRunning()
             return LongWorkList(work: try works.recent(limit: 10).map { try report($0.id) })
         }
         guard try works.work(id) != nil else { throw FawalyError.invalid("This long work is no longer saved.") }
         try change(id, action)
-        return LongWorkList(work: [try report(id, page: number)])
+        let alive = LongWorkHost(configuration: configuration).keepRunning()
+        return LongWorkList(work: [try report(id, page: number, alive: alive)])
     }
 
     /// What a button in the app and the primary's tool both do.
@@ -113,7 +114,7 @@ extension EngineBridge {
         try works.recent().filter { $0.finished.map { now.timeIntervalSince($0) < 3 * 86_400 } ?? true }.prefix(5).map { try report($0.id) }
     }
 
-    private func report(_ id: UUID, page number: Int? = nil) throws -> LongWorkReport {
+    private func report(_ id: UUID, page number: Int? = nil, alive: Bool = true) throws -> LongWorkReport {
         guard let work = try works.work(id) else { throw FawalyError.invalid("This long work is no longer saved.") }
         var report = LongWorkReport(workId: id, title: work.title, state: work.state, progress: try works.progress(id),
                                     waitingFor: work.waiting?.text(arabic: false), needsUser: work.waiting?.needsUser == true ? true : nil)
@@ -127,7 +128,8 @@ extension EngineBridge {
         report.nextFrom = over.count > Self.page ? over[Self.page].number : nil
         let progress = report.progress
         report.nextStep = switch work.state {
-        case .running: work.waiting?.needsUser == true ? "Tell the user what it waits for." : "It goes on by itself. Tell the user how far it is, and do not poll it."
+        case .running: work.waiting?.needsUser == true ? "Tell the user what it waits for."
+            : !alive ? "Nothing is being done right now. It was interrupted and starts again within about a minute if this chat or the Fawaly app stays open. If it does not, tell the user to open the Fawaly app." : "It goes on by itself. Tell the user how far it is, and do not poll it."
         case .paused, .stopped: "The user or you \(work.state.rawValue) it. Resume it only if the user wants that."
         case .finished: (progress.failed > 0 ? "\(progress.failed) parts were not finished; their result says why. Fix the cause and call long_work with retry, or tell the user. " : "")
             + "Inspect the finished parts yourself, a sample with the riskiest ones when there are many, then call review with workId, or with a jobId for a single part. Send corrections as new tasks with workId."

@@ -181,6 +181,7 @@ struct LongWorkRunner: Sendable {
                 }
                 part.status = .running
                 part.worker = agent
+                part.started = part.started ?? Date()
                 try store.save(part, of: work.id)
                 order.interrupted = part.interrupted == true
                 let key = Key(work: work.id, number: part.number)
@@ -216,6 +217,10 @@ struct LongWorkRunner: Sendable {
         switch outcome {
         case .done(let result):
             part.take(result)
+            // The last worker's own list leaves out what those before it had finished, also
+            // the one whose record was lost with the process that kept it.
+            let all = Set(part.touched + (part.changedFiles ?? []) + (part.interrupted == true ? written(part, done.work) : []))
+            if done.work.workspace != nil { part.changedFiles = Array(all.sorted().prefix(WorkspaceInventory.listed)) }
             part.status = .done
             part.finished = Date()
             part.interrupted = nil
@@ -235,6 +240,16 @@ struct LongWorkRunner: Sendable {
             if refused || slept || offline { part.tried.removeAll { $0 == done.agent } }
         }
         try store.save(part, of: done.work.id)
+    }
+
+    /// The part's own files that were written since it was first handed out.
+    private func written(_ part: LongPart, _ work: LongWork) -> [String] {
+        guard let workspace = work.workspace, let started = part.started else { return [] }
+        let root = URL(fileURLWithPath: workspace)
+        return (part.files ?? []).filter { path in
+            let values = try? root.appendingPathComponent(path).resourceValues(forKeys: [.contentModificationDateKey])
+            return values?.contentModificationDate.map { $0 >= started } == true
+        }
     }
 
     /// The whole team had it. It gets another turn later, and in the end the user is told.

@@ -66,7 +66,7 @@ enum WorkerProcess {
         registry.insert(pid)
         defer { registry.remove(pid) }
         let record = WorkerContext.processRecord
-        if let record { try? ProcessRecord(pid).save(record) }
+        if let record { try? ProcessRecord(pid, folder: directory).save(record) }
         defer { if let record { try? FileManager.default.removeItem(at: record) } }
         var status: Int32 = 0
         var reaped = false

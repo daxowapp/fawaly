@@ -25,7 +25,7 @@ enum EngineCLI {
                 else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini") }
                 let server = EngineMCP(bridge: EngineBridge(configuration: configuration, client: client))
                 // After a crash or a restart, opening the primary is enough for saved work to go on.
-                Task.detached(priority: .utility) { LongWorkHost(configuration: configuration).ensureRunning() }
+                Task.detached(priority: .utility) { LongWorkHost(configuration: configuration).keepRunning() }
                 try await untilTerminated { try await server.serve() }
             case "work":
                 // Started by the app or the primary's connection to do the saved long work.

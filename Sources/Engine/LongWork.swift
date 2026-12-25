@@ -82,6 +82,8 @@ struct LongPart: Codable, Equatable, Sendable {
     var job: UUID?
     var result: String?
     var changedFiles: [String]?
+    /// When a worker first had it, which tells what was written before an interruption.
+    var started: Date?
     var finished: Date?
 }
 

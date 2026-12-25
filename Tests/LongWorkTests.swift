@@ -192,8 +192,9 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 @Test func aWorkerLeftBehindByACrashIsClosed() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-left-" + UUID().uuidString).resolvingSymlinksInPath()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let records = folder.appendingPathComponent("records"), work = folder.appendingPathComponent("work")
+    let records = folder.appendingPathComponent("records"), work = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-worker-" + UUID().uuidString).resolvingSymlinksInPath()
     try Paths.ensurePrivateDirectory(work)
+    defer { try? FileManager.default.removeItem(at: work) }
     let running = Task {
         try await WorkerContext.$processRecord.withValue(records.appendingPathComponent("a.json")) {
             try await WorkerProcess.run(program: "/bin/sleep", arguments: ["60"], environment: [:], directory: work, workingDirectory: work, prompt: "x", timeout: 60)
@@ -201,10 +202,32 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     }
     #expect(try await eventually { FileManager.default.fileExists(atPath: records.appendingPathComponent("a.json").path) })
     // A record of a process that is long gone must not close the one that now has its number.
-    try Data(#"{"pid":\#(getpid()),"started":1}"#.utf8).write(to: records.appendingPathComponent("old.json"))
+    // Nor may one that names a folder of someone else delete it.
+    try Data(#"{"pid":\#(getpid()),"started":1,"folder":"\#(folder.path)"}"#.utf8).write(to: records.appendingPathComponent("old.json"))
     ProcessRecord.closeLeftovers(in: records)
     await #expect(throws: FawalyError.self) { try await running.value }
     #expect(try FileManager.default.contentsOfDirectory(atPath: records.path).isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: work.path), "its temporary folder goes with it")
+}
+
+@Test func filesWrittenBeforeACrashStillBelongToTheirPart() async throws {
+    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let work = try fixture.save(1, files: true), store = fixture.store, file = fixture.project.appendingPathComponent("1.txt")
+    let first = Task { try await fixture.runner { _, _, _ in try Data("done".utf8).write(to: file); try await Task.sleep(for: .seconds(60)); return "" }.run() }
+    #expect(try await eventually { FileManager.default.fileExists(atPath: file.path) })
+    first.cancel()
+    _ = try? await first.value
+    // The next worker finds the file finished and changes nothing.
+    try await fixture.runner { _, _, _ in "it was already done" }.run()
+    #expect(try store.parts(work.id).first?.changedFiles == ["1.txt"])
+}
+
+@Test func aStoppedRunnerIsNotCalledRunning() async throws {
+    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let work = try fixture.save(1), bridge = EngineBridge(configuration: fixture.configuration, client: .claude, worker: { _, _, _, _ in "" }, ready: { _ in true })
+    #expect(try bridge.longWork(work.id, .status, from: 1).work.first?.nextStep?.contains("Nothing is being done right now") == true)
+    let held = try #require(try fixture.configuration.lockLongWork()); defer { close(held) }
+    #expect(try bridge.longWork(work.id, .status, from: 1).work.first?.nextStep?.contains("goes on by itself") == true)
 }
 
 @Test func thePrimaryHandsOverLongWorkAndReadsItLater() async throws {

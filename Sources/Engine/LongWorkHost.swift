@@ -24,6 +24,19 @@ struct LongWorkHost: Sendable {
         return Self.start(launcher.path, ["work"])
     }
 
+    /// Asks once more when a runner that just broke down has to wait its turn, for callers
+    /// that nobody calls again.
+    @discardableResult
+    func keepRunning() -> Bool {
+        if ensureRunning() { return true }
+        guard let open = try? LongWorkStore(root: configuration.root).open(), !open.isEmpty else { return false }
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(Self.patience + 1))
+            ensureRunning()
+        }
+        return false
+    }
+
     /// The runner ended as it should, so the next one may start at once.
     func forgetStart() { try? FileManager.default.removeItem(at: lastStart) }
 
