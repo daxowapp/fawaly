@@ -298,6 +298,17 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     close(held)
 }
 
+@Test func longWorkSpeaksTheWorkshopsLanguage() {
+    func summary(_ seconds: Int) -> String {
+        LongWorkStatus(work: LongWork(title: "t", primary: .claude, workspace: nil, timeout: 60), progress: LongWorkProgress(total: 9, done: 2, running: 1, waiting: 6, secondsLeft: seconds)).summary(arabic: true)
+    }
+    for (seconds, words) in [(60, "دقيقة"), (120, "دقيقتين"), (300, "5 دقايق"), (1_800, "30 دقيقة"), (7_200, "ساعتين"), (25_200, "7 ساعات"), (72_000, "20 ساعة"), (172_800, "يومين"), (432_000, "5 أيام")] {
+        #expect(summary(seconds).hasSuffix("فاضل حوالي " + words), "\(summary(seconds))")
+    }
+    let wait = LongWait(reason: .limits, until: Date().addingTimeInterval(60))
+    #expect(!wait.text(arabic: true).contains("M") && wait.text(arabic: true).contains("حوالي"))
+}
+
 private final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var state: Bool

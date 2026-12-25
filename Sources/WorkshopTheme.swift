@@ -45,6 +45,17 @@ enum Workshop {
             ? NSColor(red: 1, green: 0.76, blue: 0.36, alpha: 1)
             : NSColor(red: 0.48, green: 0.26, blue: 0.02, alpha: 1)
     })
+    // Status colours that can also be read as small text, on the card and on their own tint.
+    static let info = ink(light: (0, 0.29, 0.62), dark: (0.60, 0.80, 1))
+    static let success = ink(light: (0.04, 0.36, 0.13), dark: (0.52, 0.90, 0.58))
+    static let danger = ink(light: (0.64, 0.05, 0.05), dark: (1, 0.68, 0.64))
+    static let quiet = ink(light: (0.32, 0.32, 0.34), dark: (0.76, 0.76, 0.78))
+    private static func ink(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let (red, green, blue) = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(red: red, green: green, blue: blue, alpha: 1)
+        })
+    }
     static func heading(_ size: CGFloat, ar: Bool) -> Font {
         ar ? .custom("Lalezar-Regular", size: size, relativeTo: .title) : .system(size: size, weight: .semibold, design: .rounded)
     }

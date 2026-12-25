@@ -203,6 +203,13 @@ final class AppModel: ObservableObject {
         Task { await refreshTeamActivity(force: true) }
     }
 
+    /// The user lets the workers back into the project their long work is waiting for.
+    func allowLongWork(_ work: LongWork) {
+        guard let path = work.workspace else { return }
+        do { _ = try engine.allowWorkspace(path) } catch { report(error) }
+        Task { await checkTeamHealth() }
+    }
+
     /// Everyone on the team and what each is doing now.
     var crew: [CrewMember] {
         state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })) } ?? []

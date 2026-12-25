@@ -43,7 +43,7 @@ struct LongWait: Codable, Equatable, Sendable {
     var needsUser: Bool { reason == .access || reason == .workers }
 
     func text(arabic: Bool) -> String {
-        let time = until.map { $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) }
+        let time = until.map { Calendar.current.isDateInToday($0) ? WorkshopCopy.clock($0, arabic: arabic) : WorkshopCopy.time($0, arabic: arabic, year: false) }
         switch reason {
         case .limits: return arabic ? "كل اللي يقدر يكمّل وصل لحده. الشغل هيكمّل لوحده" + (time.map { " حوالي \($0)" } ?? "") + "." : "Everyone who could go on has reached a limit. Work goes on by itself" + (time.map { " around \($0)" } ?? "") + "."
         case .busy: return arabic ? "الفواعليه مشغولين في مهام تانية." : "The workers are busy with other tasks."
@@ -321,8 +321,18 @@ struct LongWorkStatus: Identifiable, Equatable, Sendable {
 
     private static func duration(_ seconds: Int, arabic: Bool) -> String {
         let minutes = seconds / 60, hours = Int((Double(seconds) / 3_600).rounded()), days = Int((Double(seconds) / 86_400).rounded())
-        if minutes < 90 { return arabic ? "\(minutes) دقيقة" : "\(minutes) min" }
-        if hours < 48 { return arabic ? "\(hours) ساعة" : "\(hours) hours" }
-        return arabic ? "\(days) يوم" : "\(days) days"
+        if minutes < 90 { return arabic ? counted(minutes, "دقيقة", "دقيقتين", "دقايق") : "\(minutes) min" }
+        if hours < 48 { return arabic ? counted(hours, "ساعة", "ساعتين", "ساعات") : "\(hours) hours" }
+        return arabic ? counted(days, "يوم", "يومين", "أيام") : "\(days) days"
+    }
+
+    /// Arabic has a form for one, for two, for three to ten and for more.
+    private static func counted(_ count: Int, _ one: String, _ two: String, _ few: String) -> String {
+        switch count {
+        case 1: one
+        case 2: two
+        case 3...10: "\(count) \(few)"
+        default: "\(count) \(one)"
+        }
     }
 }

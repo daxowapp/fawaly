@@ -79,11 +79,11 @@ private struct CrewRow: View {
 extension CrewMember {
     var color: Color {
         switch doing {
-        case .working: .blue
-        case .ready: .green
+        case .working: Workshop.info
+        case .ready: Workshop.success
         case .resting, .waitingTurn: Workshop.warning
-        case .needsUser: .red
-        case .setAside: .secondary
+        case .needsUser: Workshop.danger
+        case .setAside: Workshop.quiet
         }
     }
 }
