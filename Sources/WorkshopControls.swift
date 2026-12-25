@@ -23,6 +23,11 @@ struct WorkshopSpinner: View {
     var body: some View { ProgressView().controlSize(.small).id(scheme) }
 }
 
+extension View {
+    /// For a field the user writes sentences in. It does not follow the direction of its window by itself.
+    func writes(arabic: Bool) -> some View { multilineTextAlignment(arabic ? .trailing : .leading).environment(\.layoutDirection, .leftToRight) }
+}
+
 extension Array {
     /// A segmented control keeps its left-to-right order in Arabic.
     func segments(arabic: Bool) -> [Element] { arabic ? reversed() : self }

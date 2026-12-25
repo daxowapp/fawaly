@@ -239,7 +239,7 @@ struct TasksLedger: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search)
+            TextField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search).writes(arabic: model.arabic)
                 .textFieldStyle(.roundedBorder)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -355,7 +355,7 @@ private struct LedgerEntryRow: View {
     private var statusColor: Color {
         switch entry.status {
         case .running: Workshop.info
-        case .needsReview, .changesRequested: .orange
+        case .needsReview, .changesRequested: Workshop.warning
         case .completed, .accepted: Workshop.success
         case .rejected, .failed: Workshop.danger
         case .queued, .cancelled, .handedOver: .secondary
@@ -445,7 +445,7 @@ private struct LedgerEntryRow: View {
     private func decisionColor(_ decision: TeamReview.Decision) -> Color {
         switch decision {
         case .accepted: Workshop.success
-        case .changesRequested: .orange
+        case .changesRequested: Workshop.warning
         case .rejected: Workshop.danger
         }
     }

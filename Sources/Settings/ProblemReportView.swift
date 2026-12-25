@@ -19,8 +19,7 @@ struct ProblemReportView: View {
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             TextField(model.text("إيه اللي حصل؟ وكنت بتعمل إيه؟", "What happened, and what were you doing?"), text: $words, axis: .vertical)
                 .lineLimit(3...6).textFieldStyle(.roundedBorder)
-                // A text field does not follow the direction of its window by itself.
-                .multilineTextAlignment(model.arabic ? .trailing : .leading).environment(\.layoutDirection, .leftToRight)
+                .writes(arabic: model.arabic)
             ScrollView {
                 Text(report.text(words)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)

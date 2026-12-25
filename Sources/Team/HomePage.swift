@@ -239,7 +239,8 @@ struct RelayView: View {
                     ForEach(out) { member in
                         // Two texts, because a line that begins with a Latin name runs from the left.
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(member.agent.label).fontWeight(.semibold).fixedSize()
+                            // What the user has to do names the assistant itself.
+                            if case .needsUser = member.doing {} else { Text(member.agent.label).fontWeight(.semibold).fixedSize() }
                             Text(member.text(arabic: model.arabic)).foregroundStyle(Workshop.quiet).lineLimit(2)
                         }.font(.caption).accessibilityElement(children: .combine)
                     }

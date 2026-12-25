@@ -92,3 +92,8 @@ private struct Practice {
 @Test func everyPageBelongsToOneOfTheFivePlaces() {
     #expect(AppSection.allCases.flatMap(\.pages).sorted { $0.rawValue < $1.rawValue } == AppPage.allCases.sorted { $0.rawValue < $1.rawValue })
 }
+
+@Test func arabicCountsFilesInItsOwnWords() {
+    #expect([1, 2, 3, 10, 11, 103, 200].map { WorkshopCopy.files($0, arabic: true) } == ["ملف واحد", "ملفين", "3 ملفات", "10 ملفات", "11 ملف", "103 ملفات", "200 ملف"])
+    #expect([1, 2].map { WorkshopCopy.files($0, arabic: false) } == ["1 file", "2 files"])
+}

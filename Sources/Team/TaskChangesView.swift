@@ -180,8 +180,7 @@ struct TaskChangesView: View {
         HStack {
             TextField(model.text("ملاحظتك على السطر ده", "Your note on this line"), text: Binding(get: { writing?.text ?? "" }, set: { writing?.text = $0 }))
                 .textFieldStyle(.roundedBorder).onSubmit(keep)
-                // The field itself keeps its text on the left in Arabic unless it is told so.
-                .multilineTextAlignment(model.arabic ? .trailing : .leading).environment(\.layoutDirection, .leftToRight)
+                .writes(arabic: model.arabic)
             Button(model.text("احفظ الملاحظة", "Keep note"), action: keep)
             Button(model.text("إلغاء", "Cancel")) { writing = nil }
         }
@@ -220,8 +219,9 @@ struct TaskChangesView: View {
     private var question: String {
         guard let plan else { return "" }
         if plan.ready.isEmpty { return model.text("مفيش حاجة نرجع فيها", "There is nothing to take back") }
-        return record.undone == nil ? model.text("نرجّع \(plan.ready.count) ملف زي ما كانوا قبل المهمة؟", "Put \(plan.ready.count) file\(plan.ready.count == 1 ? "" : "s") back as before this task?")
-            : model.text("نرجّع تعديلات المهمة في \(plan.ready.count) ملف؟", "Bring this task's changes back in \(plan.ready.count) file\(plan.ready.count == 1 ? "" : "s")?")
+        let files = WorkshopCopy.files(plan.ready.count, arabic: model.arabic)
+        return record.undone == nil ? model.text("نرجّع \(files) لشكل ما قبل المهمة؟", "Put \(files) back as before this task?")
+            : model.text("نرجّع تعديلات المهمة في \(files)؟", "Bring this task's changes back in \(files)?")
     }
 
     private var explanation: String {
@@ -252,8 +252,10 @@ struct TaskChangesView: View {
         Task {
             defer { working = false }
             do {
-                record = try await model.turn(record.job, partly: partly)
-                message = record.undone == nil ? model.text("التعديلات رجعت.", "The changes are back.") : model.text("رجّعنا الملفات زي ما كانت.", "The files are as they were before.")
+                // The binding still gives the old record right after it is set.
+                let turned = try await model.turn(record.job, partly: partly)
+                record = turned
+                message = turned.undone == nil ? model.text("التعديلات رجعت.", "The changes are back.") : model.text("رجّعنا الملفات زي ما كانت.", "The files are as they were before.")
             } catch { message = WorkshopCopy.problem(error, arabic: model.arabic) }
         }
     }

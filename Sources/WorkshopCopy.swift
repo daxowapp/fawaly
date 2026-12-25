@@ -20,6 +20,11 @@ enum WorkshopCopy {
         let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
         return date.formatted(Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).hour().minute())
     }
+    /// Arabic counts one, two, a few and many in different words.
+    static func files(_ count: Int, arabic: Bool) -> String {
+        guard arabic else { return "\(count) file\(count == 1 ? "" : "s")" }
+        return switch count { case 1: "ملف واحد"; case 2: "ملفين"; case _ where (3...10).contains(count % 100): "\(count) ملفات"; default: "\(count) ملف" }
+    }
     static func day(_ date: Date, arabic: Bool) -> String {
         date.formatted(Date.FormatStyle(locale: Locale(identifier: arabic ? "ar_EG@numbers=latn" : "en_US")).weekday(.wide).day().month(.wide))
     }

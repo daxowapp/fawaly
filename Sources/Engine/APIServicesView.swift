@@ -109,7 +109,7 @@ struct APIServiceEditor: View {
             }
             TextField(text("معرّف الموديل", "Model ID"), text: $model).textFieldStyle(.roundedBorder).environment(\.layoutDirection, .leftToRight)
             if !availableModels.isEmpty {
-                TextField(text("ابحث باسم الموديل أو الشركة", "Search model or provider"), text: $modelSearch).textFieldStyle(.roundedBorder)
+                TextField(text("ابحث باسم الموديل أو الشركة", "Search model or provider"), text: $modelSearch).writes(arabic: arabic).textFieldStyle(.roundedBorder)
                 Picker(text("الموديلات المتاحة", "Available models"), selection: $model) {
                     Text(text("اختار موديل…", "Choose a model…")).tag("")
                     ForEach(displayedModels, id: \.self) { Text($0).tag($0) }

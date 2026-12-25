@@ -55,7 +55,7 @@ struct SkillsPage: View {
                     }
                     if let directory { Text(directory.path).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight) }
                     } else { Text(model.text("حسابك على الماك · Codex وClaude Code. ملاحظات كل مشروع تفضل منفصلة.", "Your Mac account · Codex and Claude Code. Each project's notes remain separate.")).font(.caption).foregroundStyle(.secondary) }
-                    TextField(model.text("ابحث عن Skill أو صاحبها", "Search skills or authors"), text: $query).textFieldStyle(.roundedBorder)
+                    TextField(model.text("ابحث عن Skill أو صاحبها", "Search skills or authors"), text: $query).writes(arabic: model.arabic).textFieldStyle(.roundedBorder)
                     Toggle(model.text("اعرض المتسطّبة والموجودة بس", "Show installed and detected only"), isOn: $installedOnly)
                     if let active {
                         HStack { WorkshopSpinner(); Text(active).font(.caption); Spacer(); Button(model.text("إلغاء", "Cancel")) { operation?.cancel() } }

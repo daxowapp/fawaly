@@ -169,7 +169,7 @@ struct DeveloperDailyPage: View {
         }.frame(maxWidth: 250)
     }
     private var searchField: some View {
-        TextField(model.text("ابحث في العناوين والمصادر", "Search headlines and sources"), text: $search).textFieldStyle(.roundedBorder).frame(minWidth: 150)
+        TextField(model.text("ابحث في العناوين والمصادر", "Search headlines and sources"), text: $search).writes(arabic: model.arabic).textFieldStyle(.roundedBorder).frame(minWidth: 150)
     }
     @ViewBuilder private func metadata(_ article: DailyArticle) -> some View {
         Text(article.source?.name ?? model.text("الناشر", "Publisher")).font(.caption.weight(.semibold))
