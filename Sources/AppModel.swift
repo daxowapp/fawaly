@@ -243,6 +243,7 @@ final class AppModel: ObservableObject {
         lastWatch = now
         let idle = !teamJobs.contains { $0.status == "running" }
         if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
+        await recheckSignedOut()
         guard let latest = await Task.detached(priority: .utility, operation: { try? await checker.check() }).value, !repairingTeam, !busy else { return }
         // One that is already known was tried before.
         if idle, latest.contains(where: { $0.unattended && knownIssues?.contains($0.key) != true }) { repairTeam(unattended: true) } else { note(latest) }
@@ -541,6 +542,25 @@ final class AppModel: ObservableObject {
         accountCheckCounts = (connected, checked)
     }
 
+
+    /// Asks again about team members that count as signed out. None of them has work
+    /// running, so this may happen while the others work.
+    private func recheckSignedOut() async {
+        guard !setup.busy, !checkingAccounts else { return }
+        let members = engine.signedOutMembers(state)
+        guard !members.isEmpty else { return }
+        checkingAccounts = true
+        defer { checkingAccounts = false }
+        let service = NativeSignIn(configuration: engine)
+        for agent in members { _ = try? await service.verify(agent) }
+        refreshEngine()
+    }
+
+    /// What the user's own "Check again" does.
+    func checkAgain() async {
+        await recheckSignedOut()
+        await checkTeamHealth()
+    }
 
     func refreshEngine() {
         nativeAgents = EngineAgent.allCases.filter(engine.isReady)

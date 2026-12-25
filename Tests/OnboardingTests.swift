@@ -274,9 +274,31 @@ private actor SetupFixture {
         await #expect(throws: FawalyError.self) { try await service(128 + SIGKILL).verify(agent) }
         #expect(configuration.hasNativeSignIn(agent), "\(agent.label) was not signed out")
     }
-    await #expect(throws: FawalyError.self) { try await service(1).verify(.kimi) }
-    #expect(configuration.hasNativeSignIn(.kimi))
+    // Awake again but not online yet, a tool fails without saying anything about the account.
+    for agent in EngineAgent.nativeAgents {
+        await #expect(throws: FawalyError.self) { try await service(1).verify(agent) }
+        #expect(configuration.hasNativeSignIn(agent), "\(agent.label) was not signed out")
+    }
     #expect(try await !service(0).verify(.kimi), "no provider means signed out")
+}
+
+@Test func aMemberMarkedSignedOutIsAskedAgain() async throws {
+    let root = try setupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let configuration = EngineConfiguration(root: root)
+    try Paths.ensurePrivateDirectory(root.appendingPathComponent("runtimes"))
+    let program = root.appendingPathComponent("runtimes/gemini")
+    try Data("x".utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+    var state = WorkshopState(); state.team = TeamSettings(primary: .claude, advisor: .gemini, workers: [])
+    #expect(configuration.signedOutMembers(state).isEmpty, "one that was never connected is not asked")
+    try configuration.recordNativeSignIn(.gemini, connected: false)
+    #expect(configuration.signedOutMembers(state) == [.gemini])
+    #expect(try await NativeSignIn(configuration: configuration, execute: { _, _, _ in LoginReply(exitCode: 0, output: "Signed in") }).verify(.gemini))
+    #expect(configuration.isReady(.gemini) && configuration.signedOutMembers(state).isEmpty, "it is back without a new sign-in")
+    try configuration.recordNativeSignIn(.gemini, connected: false)
+    try configuration.requireNativeSignIn(.gemini, required: true)
+    #expect(configuration.signedOutMembers(state).isEmpty, "the service itself refused it, so only the user can sign in")
 }
 
 @Test func kimiVerificationURLsStayOnOfficialHosts() {

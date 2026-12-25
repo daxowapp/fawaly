@@ -57,11 +57,12 @@ struct NativeSignIn: Sendable {
             return false
         }
         let result = try await execute(command(agent, login: false), 20, { _ in })
-        // A check that was killed, as when the app quits to update itself, says nothing
-        // about the account. Neither does Kimi's when it fails: signed out, it lists nothing.
-        let killed = (129...159).contains(result.exitCode)
-        let failed = agent == .kimi && result.exitCode != 0 && KimiWorker.hasCredentials(configuration.nativeAuthDirectory(.kimi))
-        guard !killed, !failed else { throw FawalyError.invalid("The sign-in check did not finish. Check again.") }
+        // Only a clear answer says something about the account. A check that was killed, as
+        // when the app quits to update itself, or that failed because the Mac just woke
+        // without a network, leaves the sign-in as it was.
+        let unclear = FawalyError.invalid("The sign-in check did not finish. Check again.")
+        guard !(129...159).contains(result.exitCode) else { throw unclear }
+        let said = (result.output + "\n" + result.errorOutput).lowercased()
         let connected: Bool
         switch agent {
         case .codex:
@@ -69,7 +70,10 @@ struct NativeSignIn: Sendable {
             connected = result.exitCode == 0 && lines.contains {
                 $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("logged in")
             }
+            guard connected || said.contains("not logged in") else { throw unclear }
         case .kimi:
+            // Signed out, it lists nothing and still ends well.
+            guard result.exitCode == 0 || !KimiWorker.hasCredentials(configuration.nativeAuthDirectory(.kimi)) else { throw unclear }
             let object = try? JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any]
             let providers = object?["providers"] as? [String: Any] ?? [:]
             connected = result.exitCode == 0 && !providers.isEmpty && configuration.hasNativeSignIn(.kimi)
@@ -77,8 +81,12 @@ struct NativeSignIn: Sendable {
         case .claude:
             let data = Data(result.output.utf8)
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            connected = result.exitCode == 0 && object?["loggedIn"] as? Bool == true
-        case .gemini: connected = result.exitCode == 0
+            guard let loggedIn = object?["loggedIn"] as? Bool, result.exitCode == 0 || !loggedIn else { throw unclear }
+            connected = loggedIn
+        case .gemini:
+            connected = result.exitCode == 0
+            // Offline it says "could not verify saved credentials", with the same exit code.
+            guard connected || said.contains("not signed in") || said.contains("expired or revoked") else { throw unclear }
         default: throw FawalyError.invalid("Configure API assistants from the app’s API services section.")
         }
         try configuration.recordNativeSignIn(agent, connected: connected)
@@ -165,6 +173,15 @@ extension EngineConfiguration {
               let data = try? Data(contentsOf: directory.appendingPathComponent("fawaly-verified.json")),
               let record = try? JSONDecoder().decode(NativeSignInRecord.self, from: data) else { return false }
         return record.connected
+    }
+
+    /// Team members whose last check said signed out. They are asked again now and then,
+    /// because someone may have signed in again outside the app.
+    func signedOutMembers(_ state: WorkshopState) -> [EngineAgent] {
+        (state.team?.supporters ?? []).filter { agent in
+            agent.isNative && !isReady(agent) && !requiresNativeSignIn(agent) && agent.executable(root: root) != nil
+                && FileManager.default.fileExists(atPath: nativeAuthDirectory(agent).appendingPathComponent("fawaly-verified.json").path)
+        }
     }
 
     private struct NativeSignInRecord: Codable {
