@@ -34,8 +34,6 @@ struct TextAdvisor: Sendable {
     static let contextLimit = 64 * 1_024
     static let responseLimit = 512 * 1_024
 
-    enum Purpose { case consultation, task }
-
     static func validate(question: String, context: String) throws {
         guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               question.utf8.count <= questionLimit else {
@@ -108,12 +106,10 @@ struct TextAdvisor: Sendable {
 
     static func send(
         endpoint: EndpointSettings, key: String, question: String, context: String,
-        previous: [ConsultRound], purpose: Purpose, timeout: TimeInterval
+        previous: [ConsultRound], timeout: TimeInterval
     ) async throws -> String {
         try validate(question: question, context: context)
-        let instruction = purpose == .consultation
-            ? "Give concise second-opinion advice based only on the text provided. Identify risks and a verification step. Do not claim to have changed files or run tools."
-            : "Respond to the task with a concise textual result using only the provided text. Do not claim to have changed files or run tools."
+        let instruction = "Give concise second-opinion advice based only on the text provided. Identify risks and a verification step. Do not claim to have changed files or run tools."
         var messages = [Message(role: "system", content: instruction)]
         for round in previous {
             messages.append(Message(role: "user", content: round.prompt))

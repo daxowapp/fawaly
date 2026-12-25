@@ -152,8 +152,7 @@ private struct Project {
         try Data("by \(agent.rawValue)".utf8).write(to: workspace!.appendingPathComponent("page.txt")); return "done"
     }, ready: { _ in true })
     let result = try await bridge.delegate(brief: "x", cwd: project.folder.path, provider: "minimax-official", timeout: 5, title: "Page", byUser: true)
-    let id = try #require(result.jobId)
-    let job = try #require(try TeamJobLog(root: project.root).get(id))
+    let job = try #require(try TeamJobLog(root: project.root).get(result.jobId))
     #expect(project.points.load(job.id)?.changes.map(\.path) == ["page.txt"])
     let note = TaskNote(path: "page.txt", line: .init(kind: .added, new: 1, text: "by minimax"), text: "Shorter, please")
     let answer = try await bridge.delegate([note], on: job, project: project.folder.path)

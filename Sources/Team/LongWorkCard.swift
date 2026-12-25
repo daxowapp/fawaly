@@ -67,7 +67,7 @@ private struct LongWorkRow: View {
             HStack(spacing: 10) {
                 switch work.state {
                 case .running:
-                    fix
+                    LongWorkFix(work: work)
                     Button(model.text("وقفة مؤقتة", "Pause")) { model.changeLongWork(work.id, .pause) }
                     Button(role: .destructive) { confirmStop = true } label: { Text(model.text("إيقاف…", "Stop…")).foregroundStyle(Workshop.danger) }
                 case .paused, .stopped:
@@ -88,21 +88,26 @@ private struct LongWorkRow: View {
         }
     }
 
-    /// The one thing only the user can do, where they read that it is needed.
-    @ViewBuilder private var fix: some View {
-        if work.waiting?.reason == .access, let path = work.workspace {
-            let folder = URL(fileURLWithPath: path).lastPathComponent
-            Button { model.allowLongWork(work) } label: { Text(model.text("اسمح بالتعديل في «\(folder)»", "Allow changes in “\(folder)”")).fontWeight(.semibold) }.help(path)
-        } else if work.waiting?.reason == .workers {
-            Button { model.requestedPage = .contractors } label: { Text(model.text("افتح المساعدين", "Open assistants")).fontWeight(.semibold) }
-        }
-    }
-
     private var color: Color {
         switch work.state {
         case .running: work.waiting == nil ? Workshop.info : work.waiting?.needsUser == true ? Workshop.danger : Workshop.warning
         case .paused, .stopped: Workshop.quiet
         case .finished: progress.failed > 0 ? Workshop.warning : Workshop.success
+        }
+    }
+}
+
+/// The one thing only the user can do, wherever they read that it is needed.
+struct LongWorkFix: View {
+    @EnvironmentObject private var model: AppModel
+    let work: LongWork
+
+    var body: some View {
+        if work.waiting?.reason == .access, let path = work.workspace {
+            let folder = URL(fileURLWithPath: path).lastPathComponent
+            Button { model.allowLongWork(work) } label: { Text(model.text("اسمح بالتعديل في «\(folder)»", "Allow changes in “\(folder)”")).fontWeight(.semibold) }.help(path)
+        } else if work.waiting?.reason == .workers {
+            Button { model.requestedPage = .contractors } label: { Text(model.text("افتح المساعدين", "Open assistants")).fontWeight(.semibold) }
         }
     }
 }

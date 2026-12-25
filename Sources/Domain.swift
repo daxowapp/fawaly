@@ -161,6 +161,8 @@ struct WorkshopState: Codable, Equatable {
     var usesDesktopPrimary: Bool?
     /// When each assistant last answered a connection test.
     var testedAssistants: [String: Date]?
+    /// What the user has dealt with, so that it is not asked about again.
+    var settled: [String]?
 }
 
 /// The user's settings. The file before each day's first change is kept, so a damaged file

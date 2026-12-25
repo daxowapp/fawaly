@@ -350,15 +350,7 @@ struct DelegationRulesPage<Header: View>: View {
         }
     }
 
-    private func kindTitle(_ kind: DelegationPolicy.Kind) -> String {
-        switch kind {
-        case .general: model.text("عام", "General")
-        case .code: model.text("برمجة", "Code")
-        case .research: model.text("بحث", "Research")
-        case .review: model.text("مراجعة", "Review")
-        case .design: model.text("تصميم", "Design")
-        }
-    }
+    private func kindTitle(_ kind: DelegationPolicy.Kind) -> String { kind.title(arabic: model.arabic) }
 
     private func move(_ worker: EngineAgent, by delta: Int) {
         var order = workers

@@ -129,7 +129,7 @@ struct OnboardingView: View {
             }
             Spacer()
             if setup.step == .welcome || setup.step == .prepare {
-                Button(model.text("جرّب المعاينة المحلية", "Try local preview")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
+                Button(model.text("بعدين", "Set up later")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
             }
             switch setup.step {
             case .welcome:
@@ -149,7 +149,7 @@ struct OnboardingView: View {
                 Button(model.text("جهّز الخدمات", "Prepare services")) { setup.prepare() }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.selected.isEmpty)
             case .accounts:
-                Button(model.text("أكمل بمعاينة محلية", "Use local preview for now")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
+                Button(model.text("كمّل بعدين", "Finish later")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
                 Button(model.text("التالي", "Continue")) { setup.step = .finish }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || !setup.teamReady)
             case .finish:

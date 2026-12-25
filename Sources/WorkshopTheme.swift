@@ -2,17 +2,16 @@ import AppKit
 import SwiftUI
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case home, shift, advisor, contractors, worklog, usage, settings, hires, contest, connection, rules, skills, daily
+    case home, advisor, contractors, worklog, usage, settings, hires, contest, connection, rules, skills, daily
 
     var id: Self { self }
-    static let navigation: [Self] = [.home, .connection, .rules, .advisor, .contractors, .skills, .daily, .worklog, .usage, .hires, .contest, .settings]
+    var section: AppSection { AppSection.allCases.first { $0.pages.contains(self) } ?? .home }
 
     func title(_ arabic: Bool) -> String {
         switch self {
         case .home: arabic ? "الرئيسية" : "Home"
-        case .connection: arabic ? "ربط الوكيل الرئيسي" : "Primary connection"
+        case .connection: arabic ? "الفريق" : "Team"
         case .rules: arabic ? "قواعد التفويض" : "Delegation rules"
-        case .shift: arabic ? "المهام" : "Tasks"
         case .advisor: arabic ? "المستشار" : "Advisor"
         case .contractors: arabic ? "المساعدون والاشتراكات" : "Assistants & plans"
         case .worklog: arabic ? "المهام والمراجعات" : "Tasks & reviews"
@@ -22,6 +21,31 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .skills: "Skills"
         case .daily: arabic ? "أخبار المبرمجين اليومية" : "Developer Daily"
         case .contest: arabic ? "مقارنة المساعدين" : "Compare assistants"
+        }
+    }
+}
+
+/// The five places of the app. The pages of one are tabs at its top.
+enum AppSection: String, CaseIterable, Identifiable {
+    case home, team, work, skills, settings
+
+    var id: Self { self }
+    var pages: [AppPage] {
+        switch self {
+        case .home: [.home, .daily]
+        case .team: [.connection, .contractors, .rules, .hires]
+        case .work: [.worklog, .advisor, .contest, .usage]
+        case .skills: [.skills]
+        case .settings: [.settings]
+        }
+    }
+    func title(_ arabic: Bool) -> String {
+        switch self {
+        case .home: arabic ? "الرئيسية" : "Home"
+        case .team: arabic ? "الفريق" : "Team"
+        case .work: arabic ? "الشغل" : "Work"
+        case .skills: arabic ? "المهارات" : "Skills"
+        case .settings: arabic ? "الإعدادات" : "Settings"
         }
     }
 }

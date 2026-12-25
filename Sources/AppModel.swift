@@ -27,6 +27,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var repairingTeam = false
     @Published private(set) var repairStep: TeamIssue?
     @Published private(set) var pulse = TeamPulse()
+    @Published private(set) var week = WeekReport()
+    @Published private(set) var firstTask: FirstTask.State?
+    private var lastWeek = Date.distantPast
     @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
     @Published private(set) var placement = AppPlacement()
     /// The setup check, shown when something needs the user.
@@ -169,6 +172,7 @@ final class AppModel: ObservableObject {
         await refreshCooldowns()
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
+        await refreshWeek()
         for job in logs.jobs where job.finished != nil && job.handedTo == nil && !logs.longWork.contains(where: { $0.id == job.part?.batch }) {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
@@ -185,6 +189,48 @@ final class AppModel: ObservableObject {
             activitySignature = logs.signature
         } else { activitySignature = nil }
         noteUnreadable(logs.unreadable)
+    }
+
+    /// It reads the whole week, so not at every change.
+    private func refreshWeek(now: Date = Date()) async {
+        guard now.timeIntervalSince(lastWeek) > 60 else { return }
+        lastWeek = now
+        let root = engine.root
+        if let latest = await Task.detached(priority: .utility, operation: { WeekReport.read(root: root, now: now) }).value, latest != week { week = latest }
+    }
+
+    /// Everything that waits for the user, from the whole app.
+    var needs: [NeedsYou] { NeedsYou.list(issues: health ?? [], longWork: longWork, jobs: teamJobs, settled: state.settled ?? []) }
+
+    /// The user has dealt with it, or decided to leave it as it is.
+    func settle(_ id: String) {
+        do { try change { $0.settled = Array((($0.settled ?? []).filter { $0 != id } + [id]).suffix(200)) } } catch { report(error) }
+    }
+
+    /// Offered until a worker has finished something, so an old team is never asked to practise.
+    var offersFirstTask: Bool {
+        guard state.team != nil, health != nil else { return false }
+        return firstTask != nil || !teamJobs.contains { $0.finished != nil && $0.failed != true && ["completed", "needs_handoff", "reviewed", "changes_requested"].contains($0.status) }
+    }
+
+    func startFirstTask() {
+        if case .running = firstTask { return }
+        firstTask = .running(since: Date())
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary), arabic = arabic
+        Task { [weak self] in
+            do { let made = try await FirstTask().run(bridge, arabic: arabic); self?.firstTask = .made(made) }
+            catch { self?.firstTask = .failed(WorkshopCopy.problem(error, arabic: arabic)) }
+            await self?.refreshTeamActivity(force: true)
+        }
+    }
+    func closeFirstTask() { firstTask = nil }
+
+    /// Who gets a task of this kind now, who gets it when that one stops, and so on. The
+    /// same choice a real task gets, but nothing is sent.
+    func relay(_ kind: DelegationPolicy.Kind) async -> (workers: [EngineAgent], end: String) {
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary), arabic = arabic
+        let found = await Task.detached(priority: .userInitiated) { bridge.relay(kind) }.value
+        return (found.workers, found.end.isEmpty ? "" : WorkshopCopy.report(found.end, arabic: arabic))
     }
 
     /// Hundreds of parts are one piece of news: that all of it ended, or that it needs the user.
@@ -557,7 +603,9 @@ final class AppModel: ObservableObject {
     /// Takes a task back or brings it back, and gives back what it is now.
     func turn(_ job: UUID, partly: Bool) async throws -> Checkpoints.Record {
         let points = Checkpoints(root: engine.root)
-        return try await Task.detached(priority: .userInitiated) { try points.turn(job, partly: partly) }.value
+        let record = try await Task.detached(priority: .userInitiated) { try points.turn(job, partly: partly) }.value
+        settle(NeedsYou.id(ofTask: job))
+        return record
     }
 
     /// The worker starts at once, and shows up among the running tasks.
@@ -844,26 +892,10 @@ final class AppModel: ObservableObject {
         apiKey = ""
     }
 
-    func addTask(title: String, details: String) throws {
-        try TextAdvisor.validate(question: title, context: details)
-        try change { $0.work.insert(WorkItem(title: title, details: details), at: 0) }
-    }
-
+    /// Left from the queue that older versions had.
     func removeTask(_ id: UUID) throws {
         guard !busy else { return }
         try change { $0.work.removeAll { $0.id == id && $0.completed == nil } }
-    }
-
-    func runTask(_ id: UUID, provider: String, destination: URL? = nil) async throws {
-        guard !busy, let item = state.work.first(where: { $0.id == id && $0.completed == nil }) else { return }
-        busy = true
-        defer { busy = false }
-        let result = try await respond(provider: provider, question: item.title, context: item.details, previous: [], purpose: .task, destination: destination)
-        try change {
-            guard let index = $0.work.firstIndex(where: { $0.id == id }) else { return }
-            $0.work[index].completed = Date()
-            $0.work[index].result = ConsultRound.cap(result).0
-        }
     }
 
     func consult(
@@ -899,7 +931,7 @@ final class AppModel: ObservableObject {
         }
         busy = true
         defer { busy = false }
-        let result = try await respond(provider: provider, question: question, context: context, previous: record.rounds, purpose: .consultation, destination: destination)
+        let result = try await respond(provider: provider, question: question, context: context, previous: record.rounds, destination: destination)
         let finished = Date()
         record.rounds.append(ConsultRound(index: record.rounds.count + 1, prompt: question, advice: result,
                                          status: "completed", startedAt: started, finishedAt: finished))
@@ -930,19 +962,17 @@ final class AppModel: ObservableObject {
     }
 
     private func respond(
-        provider: String, question: String, context: String, previous: [ConsultRound], purpose: TextAdvisor.Purpose, destination: URL?
+        provider: String, question: String, context: String, previous: [ConsultRound], destination: URL?
     ) async throws -> String {
         if provider == Self.preview { return TextAdvisor.demo(question: question, context: context, arabic: arabic) }
         if let agent = EngineAgent(provider: provider) {
-                let prompt = purpose == .consultation
-                ? EngineBridge.consultationPrompt(question: question, context: context, previous: previous)
-                : "Respond to this text task.\n\n\(question)\n\n\(context)"
+            let prompt = EngineBridge.consultationPrompt(question: question, context: context, previous: previous)
             return try await AgentWorker(configuration: engine).run(agent, prompt: prompt, timeout: state.advisors.timeoutMinutes * 60)
         }
         guard provider == Self.connected, let endpoint = state.provider, endpoint.url == destination else {
             throw FawalyError.invalid(text("عنوان الخدمة اتغيّر. راجعه قبل الإرسال.", "The service destination changed. Review it before sending."))
         }
         return try await TextAdvisor.send(endpoint: endpoint, key: apiKey, question: question, context: context,
-                                          previous: previous, purpose: purpose, timeout: Double(state.advisors.timeoutMinutes * 60))
+                                          previous: previous, timeout: Double(state.advisors.timeoutMinutes * 60))
     }
 }

@@ -27,6 +27,8 @@ struct WorkOrder: Sendable {
     var job: TeamJob?
     /// It was under way when the app, the Mac or its worker was closed.
     var interrupted = false
+    /// The user sent it from the app, so there is no primary to review it.
+    var byUser = false
 
     func owns(_ path: String) -> Bool { files.map { $0.contains { path == $0 || path.hasPrefix($0 + "/") } } ?? true }
 
@@ -101,6 +103,7 @@ extension EngineBridge {
         var agent = try select(provider, kind: kind)
         var order = WorkOrder(brief: brief, title: try Self.title(title, brief), kind: Self.kind(kind),
                               workspace: try cwd.map(configuration.approvedWorkspace), timeout: limit)
+        order.byUser = byUser
         while true {
             order.timeout = min(limit, max(1, Int(deadline.timeIntervalSinceNow)))
             let (tried, outcome) = try await attempt(order, by: agent)
@@ -322,12 +325,13 @@ extension EngineBridge {
     func attempt(_ order: WorkOrder, by agent: EngineAgent) async throws -> (WorkOrder, Outcome) {
         var order = order
         let state = try WorkshopStore(root: configuration.root).load(), log = TeamJobLog(root: configuration.root)
-        let workspace = order.workspace, design = isForDesigner(order, state) == agent
+        let workspace = order.workspace, design = isForDesigner(order, state) == agent, reviewed = workspace != nil && !order.byUser
         let model = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         var job = TeamJob(primary: client, worker: agent, title: order.title)
         job.timeout = order.timeout
         job.kind = order.kind
         job.part = order.part
+        job.byUser = order.byUser ? true : nil
         job.takenFrom = order.job?.worker
         try log.save(job)
         if var previous = order.job {
@@ -370,17 +374,17 @@ extension EngineBridge {
                     try await configuration.notingCooldown(agent) { try await worker(agent, prompt, workspace, timeout) }
                 }
             }
-            let status = workspace == nil ? "completed" : "needs_handoff"
-            try finish(status, answer, reviewRequired: workspace != nil)
+            let status = reviewed ? "needs_handoff" : "completed"
+            try finish(status, answer, reviewRequired: reviewed)
             order.job = job
-            return (order, .done(result(status, answer, reviewRequired: workspace != nil)))
+            return (order, .done(result(status, answer, reviewRequired: reviewed)))
         } catch is WorkerStopped {
-            let status = workspace == nil ? "cancelled" : "needs_handoff", message = "Stopped by the user. Review any partial changes before continuing."
-            try finish(status, message, reviewRequired: workspace != nil)
+            let status = reviewed ? "needs_handoff" : "cancelled", message = "Stopped by the user. Review any partial changes before continuing."
+            try finish(status, message, reviewRequired: reviewed)
             order.job = job
-            return (order, .stopped(result(status, message, reviewRequired: workspace != nil)))
+            return (order, .stopped(result(status, message, reviewRequired: reviewed)))
         } catch is CancellationError {
-            try finish(workspace == nil ? "cancelled" : "needs_handoff", "Request stopped. Review any partial workspace changes.", reviewRequired: workspace != nil)
+            try finish(reviewed ? "needs_handoff" : "cancelled", "Request stopped. Review any partial workspace changes.", reviewRequired: reviewed)
             throw CancellationError()
         } catch let error as FawalyError where error.isBusy {
             // It never started. Whoever holds the assistant will be done sooner or later.
@@ -388,8 +392,8 @@ extension EngineBridge {
             try await Task.sleep(for: .seconds(1))
             return (order, .unfinished(result("failed", error.localizedDescription, reviewRequired: false), error))
         } catch {
-            let status = workspace == nil ? "failed" : "needs_handoff"
-            try finish(status, error.localizedDescription, reviewRequired: workspace != nil, failed: true)
+            let status = reviewed ? "needs_handoff" : "failed"
+            try finish(status, error.localizedDescription, reviewRequired: reviewed, failed: true)
             order.job = job
             order.handovers.append(Handover(provider: agent.providerID, reason: error.localizedDescription))
             order.attempts[agent, default: 0] += 1
@@ -397,7 +401,7 @@ extension EngineBridge {
             if configuration.cooldown(agent)?.refused != true || order.attempts[agent]! > 1 { order.tried.insert(agent) }
             // Nobody else can work in a project that is taken.
             if error.localizedDescription == EngineConfiguration.projectInUse { order.tried.formUnion(EngineAgent.allCases) }
-            return (order, .unfinished(result(status, error.localizedDescription, reviewRequired: workspace != nil), error))
+            return (order, .unfinished(result(status, error.localizedDescription, reviewRequired: reviewed), error))
         }
     }
 }

@@ -274,6 +274,21 @@ struct EngineBridge: Sendable {
         return agent
     }
 
+    /// Who would get a task of this kind now, then who takes over from each of them, and why
+    /// it goes no further. It asks nobody anything.
+    func relay(_ kind: DelegationPolicy.Kind) -> (workers: [EngineAgent], end: String) {
+        var workers: [EngineAgent] = []
+        while workers.count < EngineAgent.allCases.count {
+            do {
+                let next = try select(nil, kind: kind.rawValue, tried: Set(workers))
+                // Nobody takes over from the design advisor.
+                if workers.contains(next) { break }
+                workers.append(next)
+            } catch { return (workers, workers.isEmpty ? error.localizedDescription : "") }
+        }
+        return (workers, "")
+    }
+
     private func available(_ agent: EngineAgent, unpaid: (EngineAgent) -> Bool) throws -> EngineAgent {
         guard ready(agent) else { throw unavailable([agent]) }
         if unpaid(agent) { throw Self.paidUse(agent) }

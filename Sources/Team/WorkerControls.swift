@@ -22,6 +22,7 @@ struct RunningWorkerControls: View {
 /// Who on the team is working, resting or ready, in the order work reaches them.
 struct TeamCrewCard: View {
     @EnvironmentObject private var model: AppModel
+    @State private var showsRelay = false
 
     var body: some View {
         let crew = model.crew
@@ -37,6 +38,8 @@ struct TeamCrewCard: View {
                         if member.id != crew.first?.id { Divider() }
                         CrewRow(member: member)
                     }
+                    Button(model.text("جرّب: مين هيستلم لو حد وقف؟", "Try it: who takes over if one stops?")) { showsRelay = true }
+                        .popover(isPresented: $showsRelay, arrowEdge: .bottom) { RelayView().environmentObject(model) }
                 }
             }
         }

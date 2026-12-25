@@ -206,7 +206,9 @@ struct TeamHealth: Sendable {
             issues.append(TeamIssue(problem: .noReadyWorker))
         }
         issues += notes
-        if try configuration.approvedWorkspaces().isEmpty { issues.append(TeamIssue(problem: .noProject)) }
+        // The practice folder is no project of the user's.
+        let practice = FirstTask().folder.resolvingSymlinksInPath().path
+        if try configuration.approvedWorkspaces().allSatisfy({ $0 == practice }) { issues.append(TeamIssue(problem: .noProject)) }
         let jobs = try TeamJobLog(root: root).recent(limit: TeamActivitySnapshot.mostJobs), stuck = Set(jobs.filter { $0.isStuck() }.map(\.worker))
         let consults = (try? ConsultLog(root: root).recent()) ?? []
         issues += team.supporters.filter { agent in

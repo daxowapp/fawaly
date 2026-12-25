@@ -139,6 +139,7 @@ struct SetupCheckView: View {
                         Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(WorkshopCopy.report(failure.message, arabic: model.arabic))).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
+                    if readiness.complete, model.offersFirstTask { FirstTaskView().padding(16).background(Workshop.yellow.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
                     if readiness.complete, let primary = model.state.team?.primary {
                         Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.right.circle")
                         if primary.takesDelegationRules {

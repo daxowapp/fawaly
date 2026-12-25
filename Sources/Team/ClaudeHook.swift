@@ -404,7 +404,7 @@ struct ClaudeSession: Codable {
     /// counts while it runs or waits for this primary's review.
     func delegated(root: URL) throws -> [TeamJob] {
         try TeamJobLog(root: root).recent(limit: 50).filter { job in
-            job.primary?.takesDelegationRules == true && job.started >= started
+            job.primary?.takesDelegationRules == true && job.byUser != true && job.started >= started
                 && (job.started >= request || job.status == "running" || job.reviewRequired || job.finished.map { $0 >= request } == true)
         }
     }
@@ -422,7 +422,7 @@ struct TeamPulse: Equatable, Sendable {
         let sessions = ClaudeSession.files(root: root).compactMap(ClaudeSession.load)
         let since = now.addingTimeInterval(-Double(ClaudeSession.keptDays) * 86_400)
         return TeamPulse(lastSeen: sessions.map(\.seen).max(),
-                         delegated: jobs.filter { $0.primary?.takesDelegationRules == true && $0.started >= since }.count,
+                         delegated: jobs.filter { $0.primary?.takesDelegationRules == true && $0.byUser != true && $0.started >= since }.count,
                          directEdits: sessions.reduce(0) { $0 + $1.directTotal })
     }
 }

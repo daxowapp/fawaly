@@ -24,6 +24,7 @@ extension WorkshopCopy {
         "The saved project versions are being tidied. Retry in a moment.": "بنرتّب النسخ المحفوظة دلوقتي. جرّب تاني بعد لحظة.",
         "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
+        "The worker answered but did not make the page. Try again.": "العامل ردّ بس ما عملش الصفحة. جرّب تاني.",
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
         "This project is already in use by another task. Retry when it finishes.": "فيه مهمة تانية شغّالة في المشروع ده دلوقتي. استنى لما تخلص وجرّب تاني.",
         "This assistant is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",

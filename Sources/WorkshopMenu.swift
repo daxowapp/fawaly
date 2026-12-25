@@ -13,7 +13,7 @@ struct WorkshopMenu: View {
         ForEach(model.longWork.filter { [.running, .paused].contains($0.work.state) }) { Text($0.work.title.prefix(40) + ": " + $0.summary(arabic: model.arabic)) }
         Text(model.activeWorkCount > 0
              ? model.text("مهام شغّالة: \(model.activeWorkCount)", "Active work: \(model.activeWorkCount)")
-             : model.health?.contains(where: { !$0.advisory }) == true ? model.text("فيه حاجة ناقصة. افتح الورشة.", "Something is missing. Open the workshop.")
+             : !model.needs.isEmpty ? model.text("محتاجك: \(model.needs.count). افتح الورشة.", "Needs you: \(model.needs.count). Open the workshop.")
              : model.text("الفريق مستعد", "Team ready"))
         Divider()
         Button(model.text("افتح الورشة", "Open workshop")) { show(.home) }.keyboardShortcut("o")
@@ -40,6 +40,12 @@ struct WorkshopWindowCommands: Commands {
         CommandGroup(after: .newItem) {
             Button(model.text("افتح الورشة", "Open workshop")) { openWindow(id: "workshop"); NSApp.activate(ignoringOtherApps: true) }.keyboardShortcut("o")
             Button(model.text("اقفل نافذة الورشة", "Close workshop window")) { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+        }
+        CommandGroup(before: .toolbar) {
+            ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { index, section in
+                Button(section.title(model.arabic)) { model.requestedPage = section.pages[0]; openWindow(id: "workshop") }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+            }
+            Divider()
         }
     }
 }

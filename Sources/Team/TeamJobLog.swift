@@ -43,6 +43,8 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     /// Who had this task before, and who took it over when this worker could not finish it.
     var takenFrom: EngineAgent?
     var handedTo: EngineAgent?
+    /// The user sent it from the app, not through the primary. Nil when the primary did.
+    var byUser: Bool?
     var isDesign: Bool { kind == DelegationPolicy.Kind.design.rawValue }
 
     /// Its worker should have been stopped by now, with time left to list its changes.

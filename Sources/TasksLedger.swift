@@ -146,7 +146,8 @@ enum LedgerEntry: Identifiable, Equatable, Sendable {
     /// Finished team jobs the primary has not reviewed yet; the UI shows an
     /// explicit no-review note instead of pretending a review exists.
     var showsMissingReviewNotice: Bool {
-        isTeamJob && finished != nil && reviews.isEmpty && status != .handedOver
+        if case .job(let job) = self, job.byUser == true { return false }
+        return isTeamJob && finished != nil && reviews.isEmpty && status != .handedOver
     }
 
     var searchableText: String {
@@ -309,6 +310,10 @@ private struct LedgerEntryRow: View {
                 if case .job(let job) = entry, job.status == "running" { RunningWorkerControls(job: job) }
                 if !entry.detail.isEmpty {
                     Text(entry.detail).font(.callout).foregroundStyle(.secondary)
+                }
+                if case .work(let item) = entry, item.completed == nil {
+                    Text(model.text("دي من الطابور القديم. اكتب شغلك للأساسي في محادثته.", "This is from the old queue. Give your work to your primary in its chat.")).font(.caption).foregroundStyle(Workshop.quiet)
+                    Button(model.text("شيلها", "Remove")) { do { try model.removeTask(item.id) } catch { model.report(error) } }.controlSize(.small)
                 }
                 if let worker = entry.workerLabel {
                     Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)

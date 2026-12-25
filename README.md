@@ -39,6 +39,9 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 - **Remove the app cleanly.** Settings disconnects the team from Claude Code, Codex and Gemini, takes back its hooks and moves the app to the Trash. Your settings and keys go too only if you say so.
 - **See what a task changed, and take it back.** Every finished task that changed files shows them line by line, before and after. One button puts them back as they were, with no need for Git, and another brings the changes back. A file you changed after the task is never overwritten. Earlier versions are kept on your Mac for 30 days.
 - **Write notes on the lines.** Click any changed line and write what you want different. All your notes go in one message to the worker who made the changes.
+- **A Home that tells you what needs you.** One box gathers everything that waits for you, from a missing key to a task that stopped halfway, each with its button. Below it are the workers, the long work, and what the team did in the past 7 days. **Who takes over if one stops?** shows the order a task would follow now, without sending anything.
+- **Your first task, for real.** Setup ends with a worker making a small page in a practice folder. You open it and see for yourself that the team works.
+- **Five pages instead of twelve.** Home, Team, Work, Skills and Settings, with everything else as tabs inside them. The old local queue is gone. Its saved results stay in the log.
 
 ## What’s new in 0.9.0
 
@@ -197,6 +200,9 @@ Private modifications do not automatically require a public repository, and the 
 - **شيل التطبيق بنضافة.** الإعدادات بتفصل الفريق عن Claude Code وCodex وGemini، وبتشيل التعليمات اللي حطّتها عندهم، وتودّي التطبيق سلة المهملات. إعداداتك ومفاتيحك ما بتتمسحش إلا لو طلبت.
 - **شوف المهمة غيّرت إيه، وارجع فيها.** أي مهمة خلصت وغيّرت ملفات بتوريك التعديل سطر بسطر قبل وبعد. زرار واحد بيرجّع الملفات زي ما كانت من غير Git، وتقدر ترجّع التعديل تاني. الملف اللي إنت عدّلته بعد المهمة مش بيتلمس. والنسخ القديمة بتفضل على جهازك 30 يوم.
 - **اكتب ملاحظاتك على السطور.** دوس على أي سطر اتغيّر واكتب عايز إيه مختلف، وكل ملاحظاتك بتروح مرة واحدة للعامل اللي عمل التعديل.
+- **الرئيسية بتقولك محتاجاك في إيه.** خانة واحدة فيها كل اللي مستنيك، من مفتاح ناقص لمهمة وقفت في نصها، وكل واحدة زرارها جنبها. وتحتها الفواعليه والشغل الطويل واللي الفريق عمله في آخر 7 أيام. وزرار **مين هيستلم لو حد وقف؟** بيوريك الترتيب دلوقتي من غير ما يبعت حاجة.
+- **أول مهمة بجد.** التجهيز بينتهي بعامل بيعمل صفحة صغيرة في فولدر تدريب، وإنت بتفتحها وتشوف بنفسك إن الفريق شغّال.
+- **5 صفحات بدل 12.** الرئيسية والفريق والشغل والمهارات والإعدادات، والباقي تبويبات جواهم. الطابور المحلي القديم اتشال، ونتايجه المحفوظة لسه في السجل.
 
 ### إيه الجديد في 0.9.0؟
 
