@@ -30,14 +30,17 @@ struct SettingsText {
         do {
             if try changed.skipSpace(0) == changed.bytes.count { changed.bytes += Array("{}\n".utf8) }
             let top = try changed.skipSpace(0)
+            // Programs differ on which copy of a repeated key counts, so such a file stays as it is.
+            guard try changed.members(top).filter({ $0.key == section }).count < 2 else { return false }
             if try !changed.members(top).contains(where: { $0.key == section }) { try changed.insert(section, [:], in: top, depth: 1) }
-            guard let object = try changed.members(top).first(where: { $0.key == section })?.value.lowerBound else { return false }
+            guard let object = try changed.members(top).first(where: { $0.key == section })?.value.lowerBound,
+                  try changed.members(object).filter({ $0.key == name }).count < 2 else { return false }
             if let old = try changed.members(object).first(where: { $0.key == name }) {
                 if let value { changed.bytes.replaceSubrange(old.value, with: try Self.written(value, depth: 2)) }
                 else { try changed.remove(old, in: object) }
             } else if let value { try changed.insert(name, value, in: object, depth: 2) }
         } catch { return false }
-        // A file with something unexpected in it, such as the same key twice, stays as it is.
+        // A file with something unexpected in it stays as it is.
         guard let result = changed.object, Self.same(result, expected) else { return false }
         self = changed
         return true

@@ -75,7 +75,7 @@ private extension SettingsText {
         if before["mcpServers"] == nil { after["mcpServers"] = nil }
         #expect(try JSONSerialization.data(withJSONObject: after, options: .sortedKeys) == JSONSerialization.data(withJSONObject: before, options: .sortedKeys), "\(shape)")
     }
-    for broken in ["{", "{broken", #"{"mcpServers":[]}"#, #"{"mcpServers":{"x":1}"#, "[]", #"{"mcpServers":{},"mcpServers":{"x":{}}}"#, "/* open"] {
+    for broken in ["{", "{broken", #"{"mcpServers":[]}"#, #"{"mcpServers":{"x":1}"#, "[]", #"{"mcpServers":{},"mcpServers":{"x":{}}}"#, #"{"mcpServers":{"fawaly_team":{},"fawaly_team":{"command":"y"}}}"#, "/* open"] {
         #expect(SettingsText(broken).with("mcpServers", ["command": "/l"]) == nil, "\(broken)")
     }
 }
