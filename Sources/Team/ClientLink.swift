@@ -17,20 +17,42 @@ struct ClientLink: Sendable {
     }
     var ownCopy: @Sendable (EngineAgent, URL) -> OwnCopy = { agent, home in
         let files = FileManager.default
-        let command = [home.path + "/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/"].map { URL(fileURLWithPath: $0 + agent.command) }
+        func apps(_ names: [String]) -> Bool { ["/Applications/", home.path + "/Applications/"].contains { folder in names.contains { files.fileExists(atPath: folder + $0) } } }
+        let command = [home.path + "/.local/bin/", "/opt/homebrew/bin/", "/usr/local/bin/"].map { URL(fileURLWithPath: $0 + (agent == .cursor ? "cursor-agent" : agent.command)) }
             .first { files.isExecutableFile(atPath: $0.path) }
-        let names = switch agent { case .codex: ["Codex.app", "ChatGPT.app"]; case .gemini: ["Antigravity.app"]; default: ["Claude.app"] }
-        let apps = ["/Applications/", home.path + "/Applications/"].flatMap { folder in names.map { folder + $0 } }
+        if agent.isLeadOnly { return OwnCopy(command: command, elsewhere: apps(ClientLink.apps(agent))) }
         let sessions = home.path + (agent == .codex ? "/.codex/sessions" : agent == .gemini ? "/.gemini/antigravity-cli/brain" : "/.claude/projects")
-        return OwnCopy(command: command, elsewhere: (apps + [sessions]).contains(where: files.fileExists))
+        return OwnCopy(command: command, elsewhere: apps(ClientLink.apps(agent)) || files.fileExists(atPath: sessions))
+    }
+
+    /// The names its app may have, the current one first.
+    static func apps(_ agent: EngineAgent) -> [String] {
+        switch agent {
+        case .codex: ["Codex.app", "ChatGPT.app"]
+        case .claude: ["Claude.app"]
+        case .gemini: ["Antigravity.app"]
+        case .cursor: ["Cursor.app", "Grok Build.app"]
+        case .copilot: ["Visual Studio Code.app", "Visual Studio Code - Insiders.app"]
+        case .devin: ["Devin Desktop.app", "Devin.app", "Windsurf.app"]
+        case .zed: ["Zed.app", "Zed Preview.app"]
+        default: []
+        }
+    }
+
+    /// The app on this Mac that the user writes their requests in.
+    func app(_ agent: EngineAgent) -> URL? {
+        Self.apps(agent).lazy.flatMap { name in ["/Applications/", home.path + "/Applications/"].map { URL(fileURLWithPath: $0 + name) } }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     enum Access: Equatable, Sendable { case ready, signedOut, missing }
 
     /// Whether the user can give this primary work. Only a clear answer counts as signed out.
     func access(_ primary: EngineAgent) async -> Access {
+        // Nobody but the user knows where that one is.
+        if primary == .otherTool { return .ready }
         let own = ownCopy(primary, home)
-        guard let command = own.command else { return own.elsewhere ? .ready : .missing }
+        guard let command = own.command, !primary.isLeadOnly else { return own.command != nil || own.elsewhere ? .ready : .missing }
         let arguments = switch primary { case .codex: ["login", "status"]; case .gemini: ["login", "--status"]; default: ["auth", "status", "--json"] }
         guard let reply = try? await execute(LoginCommand(executable: command, arguments: arguments, environment: environment, directory: home), 20, { _ in }) else { return .ready }
         if primary == .codex { return (reply.output + reply.errorOutput).lowercased().contains("not logged in") ? .signedOut : .ready }
@@ -54,7 +76,7 @@ struct ClientLink: Sendable {
 
     func connect(_ primary: EngineAgent) async throws {
         guard EngineAgent.primaryAgents.contains(primary), FileManager.default.isExecutableFile(atPath: application.path),
-              let binary = primary.executable(root: root) else { throw FawalyError.invalid("Prepare your primary agent first.") }
+              let binary = program(primary) else { throw FawalyError.invalid("Prepare your primary agent first.") }
         try Paths.ensurePrivateDirectory(root)
         let lease = try WorkActivityLease(root: root)
         defer { withExtendedLifetime(lease) {} }
@@ -70,9 +92,11 @@ struct ClientLink: Sendable {
         }
         try launcher.prepare(application: application)
         if primary == .claude { try migrateOwnedDesktopOverride() }
+        // The user adds it there. The guide shows them what to add.
+        if primary == .otherTool { return try await checkEngine(primary) }
         // Migrate only our exact previous registration, preserving unrelated servers.
-        if primary == .gemini {
-            if savedEntry?.command != launcher.url.path || savedEntry?.disabled == true { try gemini.register(launcher.url.path, expected) }
+        if let file = ServerFile(primary, home: home) {
+            if savedEntry?.command != launcher.url.path || savedEntry?.disabled == true { try file.register(launcher.url.path, expected) }
             savedEntry = try await entry(primary, executable: binary)
         } else if let previous = savedEntry, previous.command != launcher.url.path {
             let arguments = primary == .codex ? ["mcp", "remove", Self.serverName] : ["mcp", "remove", "--scope", "user", Self.serverName]
@@ -90,7 +114,7 @@ struct ClientLink: Sendable {
         guard let saved = try await entry(primary, executable: binary), saved.command == launcher.url.path,
               saved.arguments == expected else { throw FawalyError.invalid("The primary agent has not confirmed its team settings. Please retry.") }
         if primary == .codex {
-            try await CodexSettingsWriter.setTeamTimeout(executable: binary, home: home, directory: root, environment: environment)
+            try await codex(binary).setTeamTimeout()
         }
         try await checkEngine(primary)
         // The team works without this. The health check reports it if it is missing.
@@ -99,33 +123,44 @@ struct ClientLink: Sendable {
 
     /// Undoes `connect`, and leaves a connection that is not this app's alone.
     func disconnect(_ primary: EngineAgent) async throws {
-        switch primary {
-        case .claude:
-            try ClaudeHook(root: root, home: home).remove()
-            try migrateOwnedDesktopOverride(remove: true)
-        case .gemini: try gemini.remove()
-        default: break
-        }
+        try HookFile(primary, root: root, home: home)?.remove()
+        try InstructionBlock(primary, home: home)?.remove()
+        if primary == .claude { try migrateOwnedDesktopOverride(remove: true) }
+        if primary == .gemini { try gemini.remove() }
+        if primary == .otherTool { ClientSeen.forget(primary, root: root) }
         // Without its program there is no connection it could use. Gemini's is only a file.
-        guard let binary = primary.executable(root: root) ?? (primary == .gemini ? application : nil) else { return }
+        guard let binary = program(primary) ?? (primary == .gemini ? application : nil) else { return }
         try Paths.ensurePrivateDirectory(root)
         guard let saved = try await entry(primary, executable: binary) else { return }
         let expected = ["mcp", "--client", primary.rawValue]
         guard saved.arguments == expected, [application.path, ClientLauncher(root: root).url.path].contains(saved.command)
                 || Self.ownsApplicationExecutable(saved.command) || isDeadCopy(saved, expected: expected) else { return }
-        if primary == .gemini { return try gemini.unregister() }
+        if let file = ServerFile(primary, home: home) { return try file.unregister() }
         let arguments = primary == .codex ? ["mcp", "remove", Self.serverName] : ["mcp", "remove", "--scope", "user", Self.serverName]
         let reply = try await execute(LoginCommand(executable: binary, arguments: arguments, environment: environment, directory: root), 30, { _ in })
         guard reply.exitCode == 0 else { throw FawalyError.invalid("The team connection could not be removed from your primary agent.") }
     }
 
+    /// What its settings are read and changed with. An editor's are a file, so that is this app.
+    private func program(_ primary: EngineAgent) -> URL? { primary.isLeadOnly ? application : primary.executable(root: root) }
+
     private var gemini: GeminiLink { GeminiLink(root: root, home: home) }
 
     /// Whether the primary's own hooks hold it to the team.
-    func enforces(_ primary: EngineAgent) -> Bool { primary == .gemini ? gemini.installed : ClaudeHook(root: root, home: home).installed }
+    func enforces(_ primary: EngineAgent) -> Bool { primary == .gemini ? gemini.installed : HookFile(primary, root: root, home: home)?.installed == true }
+
+    private func codex(_ executable: URL) -> CodexSettings { .init(executable: executable, home: home, directory: root, environment: environment) }
+
+    /// Whether the hooks are in place but do nothing until the user approves them there.
+    var awaitsApproval: @Sendable (EngineAgent, ClientLink) async -> Bool = { primary, link in
+        guard primary == .codex, let binary = link.program(primary) else { return false }
+        let launcher = ClientLauncher(root: link.root).url.path.replacingOccurrences(of: "'", with: "'\\''")
+        return await link.codex(binary).approvesHooks(of: launcher) == false
+    }
 
     func installRules(_ primary: EngineAgent) throws {
-        if primary == .claude { try ClaudeHook(root: root, home: home).install() }
+        try HookFile(primary, root: root, home: home)?.install()
+        try InstructionBlock(primary, home: home)?.install()
         if primary == .gemini { try gemini.install() }
     }
 
@@ -133,7 +168,8 @@ struct ClientLink: Sendable {
 
     /// What the primary's own settings say about this team. Changes nothing.
     func state(_ primary: EngineAgent) async -> State {
-        guard let binary = primary.executable(root: root) else { return .missing }
+        if primary == .otherTool { return ClientSeen.load(primary, root: root) == nil ? .missing : .connected }
+        guard let binary = program(primary) else { return .missing }
         do {
             try Paths.ensurePrivateDirectory(root)
             guard let entry = try await entry(primary, executable: binary) else { return .missing }
@@ -154,7 +190,7 @@ struct ClientLink: Sendable {
 
     func checkEngine(_ primary: EngineAgent) async throws {
         let requests: [[String: Any]] = [
-            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "fawaly-setup", "version": AppIdentity.version]]],
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": ClientSeen.setup, "version": AppIdentity.version]]],
             ["jsonrpc": "2.0", "method": "notifications/initialized"],
             ["jsonrpc": "2.0", "id": 2, "method": "tools/list"]
         ]
@@ -237,8 +273,8 @@ struct ClientLink: Sendable {
                 return nil
             }
             value = (try JSONSerialization.jsonObject(with: Data(reply.output.utf8)) as? [String: Any])?["transport"] as? [String: Any]
-        } else if primary == .gemini {
-            value = try gemini.server()
+        } else if let file = ServerFile(primary, home: home) {
+            value = try file.server()
         } else {
             let file = home.appendingPathComponent(".claude.json")
             do {
@@ -247,6 +283,29 @@ struct ClientLink: Sendable {
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
         }
         guard let value else { return nil }
-        return Entry(command: value["command"] as? String ?? "", arguments: value["args"] as? [String] ?? [], environment: value["env"] as? [String: String] ?? [:], disabled: value["disabled"] as? Bool ?? false)
+        return Entry(command: value["command"] as? String ?? "", arguments: value["args"] as? [String] ?? [], environment: value["env"] as? [String: String] ?? [:], disabled: value["disabled"] as? Bool ?? (value["enabled"] as? Bool == false))
+    }
+}
+
+/// The program that last opened the team's connection as a given primary. For a program
+/// this app does not know, it is the only sign that the user has added the connection.
+struct ClientSeen: Codable, Equatable {
+    static let setup = "fawaly-setup"
+    var name: String
+    var at = Date()
+
+    private static func file(_ primary: EngineAgent, _ root: URL) -> URL { root.appendingPathComponent("clients/" + primary.rawValue + ".json") }
+    static func load(_ primary: EngineAgent, root: URL) -> ClientSeen? {
+        (try? Data(contentsOf: file(primary, root))).flatMap { try? JSONDecoder().decode(ClientSeen.self, from: $0) }
+    }
+    static func forget(_ primary: EngineAgent, root: URL) { try? FileManager.default.removeItem(at: file(primary, root)) }
+
+    /// The app's own check opens the same connection and says nothing about the user's program.
+    static func note(_ primary: EngineAgent, _ info: Any?, root: URL) {
+        let info = info as? [String: Any], name = info?["title"] as? String ?? info?["name"] as? String ?? ""
+        guard info?["name"] as? String != setup else { return }
+        let file = file(primary, root)
+        try? Paths.ensurePrivateDirectory(file.deletingLastPathComponent())
+        try? JSONEncoder().encode(ClientSeen(name: String(name.prefix(60)))).write(to: file, options: .atomic)
     }
 }

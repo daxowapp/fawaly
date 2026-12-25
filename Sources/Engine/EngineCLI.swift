@@ -22,7 +22,7 @@ enum EngineCLI {
                 let client: EngineAgent?
                 if arguments.count == 1 { client = nil }
                 else if arguments.count == 3, arguments[1] == "--client", let value = EngineAgent(rawValue: arguments[2]), EngineAgent.primaryAgents.contains(value) { client = value }
-                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini") }
+                else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other") }
                 let server = EngineMCP(bridge: EngineBridge(configuration: configuration, client: client))
                 // After a crash or a restart, opening the primary is enough for saved work to go on.
                 Task.detached(priority: .utility) { LongWorkHost(configuration: configuration).keepRunning() }
@@ -44,22 +44,15 @@ enum EngineCLI {
                 host.ensureRunning()
                 return 0
             case "hook":
-                // Started by Claude Code or Gemini around its own work. It must never get in the
-                // way of the user's session, so every problem ends quietly.
+                // Started by the primary around its own work. It must never get in the way of
+                // the user's session, so every problem ends quietly.
                 var previousInteraction: DarwinBoolean = true
                 let input = FileHandle.standardInput.readDataToEndOfFile()
-                let gemini = arguments.count == 3 && arguments[1] == "gemini"
-                guard gemini || arguments.count == 2, ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false,
-                      (try? preventKeychainPrompts(&previousInteraction)) != nil else {
-                    if gemini { try? writeJSON([String: String]()) }
-                    return 0
-                }
-                if gemini {
-                    try? writeJSON(GeminiHookResponder(bridge: EngineBridge(configuration: configuration, client: .gemini)).respond(arguments[2], input: input))
-                    return 0
-                }
-                let responder = ClaudeHookResponder(bridge: EngineBridge(configuration: configuration, client: .claude))
-                if let reply = responder.respond(arguments[1], input: input) { try? writeJSON(reply) }
+                guard (2...3).contains(arguments.count) else { return 0 }
+                // Without this a key could ask for permission. Then the hook says nothing.
+                let quiet = (try? preventKeychainPrompts(&previousInteraction)) != nil
+                let reply = HookCommand.reply(Array(arguments.dropFirst()), input: quiet ? input : Data()) { EngineBridge(configuration: configuration, client: $0) }
+                if let reply { try? writeJSON(reply) }
             case "status":
                 // Reports what a background worker can use, so it may not ask for a key either.
                 var previousInteraction: DarwinBoolean = true
@@ -95,7 +88,7 @@ enum EngineCLI {
                     print("Workspace removed from Fawaly’s allowlist.")
                 }
             default:
-                print("Usage: fawaly mcp --client codex|claude|gemini, work, status, codex-login, allow-workspace PATH, deny-workspace PATH")
+                print("Usage: fawaly mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other, work, status, codex-login, allow-workspace PATH, deny-workspace PATH")
                 return arguments.first == "--help" ? 0 : 64
             }
             return 0
@@ -145,6 +138,14 @@ enum EngineCLI {
 
 struct EngineMCP: Sendable {
     let bridge: EngineBridge
+    /// How long a call may take before the program that made it gives up.
+    let patience: Duration?
+    private let running = RunningCalls()
+
+    init(bridge: EngineBridge, patience: Duration? = nil) {
+        self.bridge = bridge
+        self.patience = patience ?? bridge.client?.patience.map { .seconds($0) }
+    }
 
     // Tool requests run independently so status and stop remain usable during a
     // long delegation. Bound concurrency and serialize stdout JSON frames.
@@ -163,7 +164,7 @@ struct EngineMCP: Sendable {
     func serve() async throws {
         let slots = Slots()
         try await withThrowingTaskGroup(of: Void.self) { requests in
-            defer { requests.cancelAll() }
+            defer { requests.cancelAll(); running.cancelAll() }
             var pending = Data()
             var initialized = false
             var input = [UInt8](repeating: 0, count: 8_192)
@@ -224,6 +225,7 @@ struct EngineMCP: Sendable {
             let arabic = (try? WorkshopStore(root: bridge.configuration.root).load().arabic) ?? false
             let displayName = WorkshopCopy.integrationName(arabic: arabic)
             initialized = true
+            if let client = bridge.client { ClientSeen.note(client, params["clientInfo"], root: bridge.configuration.root) }
             result = ["protocolVersion": versions.contains(requested) ? requested : versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
                       "serverInfo": ["name": displayName, "title": displayName, "version": AppIdentity.version],
@@ -231,7 +233,7 @@ struct EngineMCP: Sendable {
         case "ping":
             result = [:]
         case "tools/list" where initialized:
-            result = ["tools": Self.tools]
+            result = ["tools": Self.tools + (patience == nil ? [] : [Self.waitTool])]
         case "tools/call" where initialized:
             guard let name = params["name"] as? String else { return rpcError(id, -32602, "Expected a tool name") }
             do {
@@ -239,7 +241,7 @@ struct EngineMCP: Sendable {
                 guard params["arguments"] == nil || params["arguments"] is [String: Any] else {
                     return rpcError(id, -32602, "Tool arguments must be an object")
                 }
-                let value = try await tool(name, args)
+                let value = try await answer(name, args)
                 let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
                 result = ["isError": false, "content": [["type": "text", "text": String(decoding: data, as: UTF8.self)]],
                           "structuredContent": value]
@@ -253,6 +255,33 @@ struct EngineMCP: Sendable {
         }
         return ["jsonrpc": "2.0", "id": id, "result": result]
     }
+
+    /// Answers in time for a program that stops waiting early. The work goes on, and the
+    /// model asks for its result with wait.
+    private func answer(_ name: String, _ args: [String: Any]) async throws -> [String: Any] {
+        guard let patience, ["wait", "delegate", "delegate_batch", "consult"].contains(name) else { return try await tool(name, args) }
+        let id: UUID
+        if name == "wait" {
+            guard let known = try Self.id(args["callId"] as? String) else { throw FawalyError.invalid("Missing callId.") }
+            id = known
+        } else {
+            let request = try JSONSerialization.data(withJSONObject: args)
+            id = try running.start {
+                try JSONSerialization.data(withJSONObject: try await tool(name, JSONSerialization.jsonObject(with: request) as? [String: Any] ?? [:]))
+            }
+        }
+        guard let data = try await running.answer(id, within: patience) else {
+            return ["status": "running", "callId": id.uuidString,
+                    "nextStep": "The team is still working on it. Call wait with this callId now, and again each time it answers running. Do not do this work yourself or hand it out a second time."]
+        }
+        return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    }
+
+    private static let waitTool: [String: Any] = [
+        "name": "wait", "description": "Get the result of a delegate, delegate_batch or consult call that answered with status running. It waits as long as this program allows, and answers running again when the team needs more time.",
+        "inputSchema": ["type": "object", "properties": ["callId": ["type": "string", "description": "The callId from that answer."]], "required": ["callId"], "additionalProperties": false] as [String: Any],
+        "annotations": ["readOnlyHint": true, "openWorldHint": false]
+    ]
 
     private func tool(_ name: String, _ args: [String: Any]) async throws -> [String: Any] {
         guard let spec = Self.tools.first(where: { $0["name"] as? String == name }),

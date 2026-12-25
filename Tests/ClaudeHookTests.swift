@@ -5,7 +5,7 @@ import Testing
 private struct HookFixture {
     let base: URL, root: URL, home: URL, project: URL
     let responder: ClaudeHookResponder
-    var hook: ClaudeHook { ClaudeHook(root: root, home: home) }
+    var hook: HookFile { HookFile(.claude, root: root, home: home)! }
     var settings: URL { home.appendingPathComponent(".claude/settings.json") }
 
     init(ready: Bool = true, arabic: Bool = false, allowDirectEdits: Bool? = nil) throws {

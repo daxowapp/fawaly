@@ -114,6 +114,8 @@ private func makeApp(_ url: URL, _ version: String, identifier: String = AppCopy
     #expect(suggested([.claude]) == TeamSettings(primary: .claude, advisor: nil))
     #expect(suggested([.codex]) == TeamSettings(primary: .codex, advisor: nil))
     #expect(suggested([]) == TeamSettings() && suggested([.codex, .claude]) == TeamSettings())
+    #expect(suggested([.cursor, .zed]) == TeamSettings(primary: .cursor, advisor: nil))
+    #expect(suggested([.claude, .gemini, .cursor]).primary == .claude, "never one the user does not have")
     let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
     var state = WorkshopState(); state.team = suggested([.claude]); try WorkshopStore(root: root).save(state)
     var link = ClientLink(root: root, application: root.appendingPathComponent("app")); link.home = root

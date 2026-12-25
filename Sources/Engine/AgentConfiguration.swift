@@ -7,14 +7,34 @@ import Security
 enum EngineAgent: String, CaseIterable, Codable, Sendable {
     case codex, claude, kimi, gemini
     case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    /// Programs that only lead a team. They take no work, so `allCases` leaves them out.
+    case cursor, copilot, devin, zed, otherTool = "other"
 
     static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi, .gemini]
+    static let allCases = nativeAgents + [.zai, .minimax, .deepseek, .geminiAPI, .openrouter, .anthropicAPI, .openAIAPI, .ollama, .lmstudio]
+    static let leadOnly: [EngineAgent] = [.cursor, .copilot, .devin, .zed, .otherTool]
+    var isLeadOnly: Bool { Self.leadOnly.contains(self) }
     var isNative: Bool { Self.nativeAgents.contains(self) }
     var billingLabel: String { isNative ? "subscription" : [.ollama, .lmstudio].contains(self) ? "local_endpoint" : "provider_account" }
 
-    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini]
-    /// Primaries whose hooks can hold an edit until the team has the work.
-    var takesDelegationRules: Bool { self == .claude || self == .gemini }
+    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini] + leadOnly
+    /// Primaries whose hooks can hold an edit until the team has the work. The others only
+    /// get instructions, and a model can skip those.
+    var takesDelegationRules: Bool { Self.primaryAgents.contains(self) && ![.zed, .otherTool].contains(self) }
+    /// Whether a hook can put a question to the user about one edit. In the others the edit
+    /// is refused, and the model asks in the chat.
+    var asksAboutEdits: Bool { [.claude, .gemini, .copilot].contains(self) }
+    /// Seconds a tool call may take before the program stops waiting for its answer. Nil
+    /// where this app sets a longer limit itself, or the program waits long enough.
+    var patience: Int? {
+        switch self {
+        // Zed waits ten minutes at most, whatever its settings ask for.
+        case .zed: 580
+        // Most programs built on the official MCP libraries stop after a minute.
+        case .devin, .otherTool: 50
+        default: nil
+        }
+    }
     /// The program's name on the user's Mac.
     var command: String { self == .gemini ? "agy" : rawValue }
 
@@ -34,6 +54,11 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
         case .openAIAPI: "OpenAI-compatible API"
         case .ollama: "Ollama"
         case .lmstudio: "LM Studio"
+        case .cursor: "Cursor (Grok Build)"
+        case .copilot: "VS Code (Copilot)"
+        case .devin: "Devin Desktop (Windsurf)"
+        case .zed: "Zed"
+        case .otherTool: "MCP app"
         }
     }
     var caller: Rater {

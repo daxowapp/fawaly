@@ -47,9 +47,9 @@ private struct RemovalFixture {
     let fixture = try RemovalFixture(); defer { fixture.remove() }
     try Data(#"{"model":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}"#.utf8).write(to: fixture.home.appendingPathComponent(".claude/settings.json"))
     try Data(#"{"mcpServers":{"mine":{"command":"/bin/mine"}}}"#.utf8).write(to: fixture.home.appendingPathComponent(".gemini/config/mcp_config.json"))
-    try ClaudeHook(root: fixture.root, home: fixture.home).install()
+    try HookFile(.claude, root: fixture.root, home: fixture.home)?.install()
     let gemini = GeminiLink(root: fixture.root, home: fixture.home)
-    try gemini.register(fixture.launcher, ["mcp", "--client", "gemini"])
+    try ServerFile(.gemini, home: fixture.home)?.register(fixture.launcher, ["mcp", "--client", "gemini"])
     try gemini.install()
     try fixture.claude(fixture.launcher)
     #expect(await fixture.removal(codex: fixture.launcher).disconnect().isEmpty)

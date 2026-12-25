@@ -33,7 +33,7 @@ extension TeamIssue {
         switch problem {
         case .misplaced, .olderInstalled, .secondCopy, .oldCopies, .updateAvailable: .copies
         case .toolMissing: .tools
-        case .launcherMissing, .notConnected, .connectedElsewhere, .settingsUnreadable, .delegationNotEnforced: .connection
+        case .launcherMissing, .notConnected, .connectedElsewhere, .settingsUnreadable, .delegationNotEnforced, .hooksNeedApproval, .addToTool: .connection
         case .primaryMissing, .primarySignedOut: .signIn
         case .noProject: .project
         case .noTeam, .noWorkers, .noReadyWorker, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .planAvailable, .limitReached, .planLimit, .paidTeam, .taskStuck, .failing: .assistants

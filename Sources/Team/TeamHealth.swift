@@ -28,6 +28,10 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case settingsUnreadable
         /// The primary is connected but may skip the team.
         case delegationNotEnforced
+        /// The primary has the team's hooks, and runs them once the user has approved them.
+        case hooksNeedApproval
+        /// A program this app does not know has not opened the team's connection yet.
+        case addToTool
         case signInNeeded, keyNeeded, keyUnreadable, assistantPaused, noProject, paidUse, planAvailable, limitReached
         /// A plan or a rate limit of the service. It rests and comes back by itself.
         case planLimit
@@ -57,7 +61,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
     var key: String { problem.rawValue + ":" + (agent?.rawValue ?? "") }
 
     /// What the user can do about it right where they read it.
-    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules, stopTask, test, update }
+    enum Action: Sendable { case repair, install, openInstalled, removeCopies, buildTeam, getPrimary, signInPrimary, signIn, editAssistant, chooseProject, rules, stopTask, test, update, approveHooks, guide }
     var action: Action? {
         switch problem {
         case .toolMissing, .launcherMissing, .notConnected, .delegationNotEnforced, .keyUnreadable: .repair
@@ -75,6 +79,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .failing, .planLimit: .test
         case .updateAvailable: .update
         case .noProject: .chooseProject
+        case .hooksNeedApproval: .approveHooks
+        case .addToTool: .guide
         case .connectedElsewhere, .settingsUnreadable: nil
         }
     }
@@ -101,6 +107,8 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .connectedElsewhere: return text("\(name) عنده ربط باسم fawaly_team من مكان تاني. راجعه في إعدادات MCP.", "\(name) has a fawaly_team connection that belongs to something else. Review it in its MCP settings.")
         case .settingsUnreadable: return text("إعدادات \(name) ما اتقرتش. افتح \(name) وراجع ملف إعداداته.", "\(name)'s settings could not be read. Open \(name) and check its settings file.")
         case .delegationNotEnforced: return text("\(name) متوصل، بس لسه يقدر يتخطّى الفريق.", "\(name) is connected but can still skip the team.")
+        case .hooksNeedApproval: return text("\(name) مستني موافقتك على قواعد التوزيع، ولحد ما توافق يقدر يتخطّى الفريق. افتح \(name)، ومن Settings ادخل Hooks ووافق على fawaly-team. في الـTerminal اكتب ‎/hooks.", "\(name) is waiting for you to approve the delegation hooks, and can skip the team until you do. Open \(name), go to Settings, then Hooks, and approve fawaly-team. In Terminal, type /hooks.")
+        case .addToTool: return text("ضيف الفريق في البرنامج اللي بتشتغل فيه، وبعدها افتح منه محادثة جديدة.", "Add the team to the program you work in, then open a new conversation there.")
         case .signInNeeded: return text("\(name) محتاج تسجيل دخول.", "\(name) needs you to sign in.")
         case .keyNeeded: return text("\(name) محتاج مفتاحك.", "\(name) needs your key.")
         case .keyUnreadable: return text("مفتاح \(name) محفوظ بس الماك مش سامح نقراه. وافق على الطلب اللي هيظهر.", "\(name)'s key is saved, but this Mac will not let the app read it. Approve the request that appears.")
@@ -171,15 +179,16 @@ struct TeamHealth: Sendable {
             if usable { usable = await works(agent) }
             if !usable { issues.append(TeamIssue(problem: .toolMissing, agent: agent)) }
         }
-        if configuration.executable(team.primary) != nil {
+        if team.primary.isLeadOnly ? !issues.contains(where: { $0.problem == .primaryMissing }) : configuration.executable(team.primary) != nil {
             switch await link.state(team.primary) {
-            case .missing: issues.append(TeamIssue(problem: .notConnected, agent: team.primary))
+            case .missing: issues.append(TeamIssue(problem: team.primary == .otherTool ? .addToTool : .notConnected, agent: team.primary))
             case .connectedElsewhere: issues.append(TeamIssue(problem: .connectedElsewhere, agent: team.primary))
             case .unreadable: issues.append(TeamIssue(problem: .settingsUnreadable, agent: team.primary))
             case .connected:
                 if !FileManager.default.isExecutableFile(atPath: ClientLauncher(root: root).url.path) { issues.append(TeamIssue(problem: .launcherMissing)) }
-                if team.primary.takesDelegationRules, state.allowDirectEdits != true, !link.enforces(team.primary) {
-                    issues.append(TeamIssue(problem: .delegationNotEnforced, agent: team.primary))
+                if team.primary.takesDelegationRules, state.allowDirectEdits != true {
+                    if !link.enforces(team.primary) { issues.append(TeamIssue(problem: .delegationNotEnforced, agent: team.primary)) }
+                    else if await link.awaitsApproval(team.primary, link) { issues.append(TeamIssue(problem: .hooksNeedApproval, agent: team.primary)) }
                 }
             }
         }

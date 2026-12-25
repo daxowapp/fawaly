@@ -59,7 +59,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let unenforced = TeamIssue(problem: .delegationNotEnforced, agent: .claude)
     #expect(try await health.check().contains(unenforced))
     #expect(try await !health.repair(unattended: true).issues.contains(unenforced))
-    #expect(ClaudeHook(root: root, home: home).installed)
+    #expect(HookFile(.claude, root: root, home: home)?.installed == true)
 }
 
 @Test func onlyTheReleaseExecutableIsTakenFromAnArchive() {

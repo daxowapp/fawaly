@@ -52,6 +52,9 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !copyIssues.isEmpty { TeamIssueList(issues: copyIssues) }
+            if !setup.found.isEmpty {
+                Label(model.text("لقينا على الماك ده: \(setup.found.map(\.label).joined(separator: "، ")). تقدر تكمّل شغلك من أي واحد فيهم.", "Found on this Mac: \(setup.found.map(\.label).joined(separator: ", ")). You can keep working in any of them."), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
+            }
             Label(model.text("اختار الأساسي والمستشار والفواعلي", "Choose your primary, advisor, and workers"), systemImage: "person.3")
             Label(model.text("سجّل الدخول في المتصفح", "Sign in using your browser"), systemImage: "person.crop.circle")
             Label(model.text("وصّل الفريق وارجع لتطبيق أجنتك", "Connect the team and return to your agent app"), systemImage: "checkmark.seal")
@@ -65,6 +68,10 @@ struct OnboardingView: View {
     private var prepare: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("اختار الخدمات اللي هتستخدمها", "Choose the services you want")).font(.headline)
+            if let editor = setup.missingEditor {
+                Label(model.text("ما لقيناش \(editor.label) على الماك ده. نزّله الأول، أو ارجع واختار البرنامج اللي بتشتغل منه.", "\(editor.label) was not found on this Mac. Install it first, or go back and choose the program you work in."), systemImage: "exclamationmark.triangle").foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
+                Link(model.text("نزّل \(editor.label)", "Get \(editor.label)"), destination: editor.downloadPage)
+            }
             ForEach(EngineAgent.nativeAgents, id: \.self) { agent in
                 if setup.selected.contains(agent) {
                     ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .missing)
@@ -97,11 +104,14 @@ struct OnboardingView: View {
     private var finish: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("فريقك جاهز للربط", "Your team is ready to connect")).font(.title2.weight(.semibold))
-            Text(model.text("الأساسي", "Primary") + " · " + setup.team.primary.label).font(.headline)
+            Text(model.text("الأساسي", "Primary") + " · " + setup.team.primary.name(arabic: model.arabic)).font(.headline)
             ForEach(setup.team.supporters, id: \.self) { agent in
                 ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available)
             }
-            Text(model.text(
+            Text(setup.team.primary == .otherTool ? model.text(
+                "هنجهّز الربط، وبعدها هنوريك السطور اللي تضيفها في البرنامج اللي بتشتغل منه، بزرار نسخ لكل خطوة.",
+                "We’ll prepare the connection, then show you what to add to the program you work in, with a copy button for each step."
+            ) : model.text(
                 "هنوصّل الفريق بإعدادات \(setup.team.primary.label). بعد الربط افتح محادثة جديدة في تطبيق أجنتك، ولو الفريق ما ظهرش أعد فتح التطبيق. الأجنت ممكن يطلب موافقتك على استخدام الفريق.",
                 "We’ll connect the team in \(setup.team.primary.label)’s settings. Start a new chat afterward. If the team does not appear, reopen your agent app. Your agent may ask you to approve team tools."
             )).foregroundStyle(.secondary)
@@ -153,7 +163,7 @@ struct OnboardingView: View {
                 Button(model.text("التالي", "Continue")) { setup.step = .finish }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || !setup.teamReady)
             case .finish:
-                Button(model.text("وصّل الفريق بـ\(setup.team.primary.label)", "Connect team to \(setup.team.primary.label)")) { setup.integrateTeam() }
+                Button(setup.team.primary == .otherTool ? model.text("جهّز خطوات الربط", "Prepare the steps") : model.text("وصّل الفريق بـ\(setup.team.primary.label)", "Connect team to \(setup.team.primary.label)")) { setup.integrateTeam() }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!setup.teamReady || setup.busy)
             }
         }

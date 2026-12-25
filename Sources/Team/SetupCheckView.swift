@@ -9,11 +9,13 @@ struct TeamIssueList: View {
     /// Inside the card of the assistant itself: short, with the buttons below the text.
     var narrow = false
     @State private var editing: AssistantEdit?
+    @State private var guide = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(issues, id: \.self) { TeamIssueRow(issue: $0, setup: model.setup, open: open, narrow: narrow) { editing = $0 } }
+            ForEach(issues, id: \.self) { TeamIssueRow(issue: $0, setup: model.setup, open: open, narrow: narrow, showGuide: { guide = true }) { editing = $0 } }
         }
+        .sheet(isPresented: $guide) { ToolGuideView().environmentObject(model) }
         .assistantEditor($editing)
     }
 }
@@ -24,6 +26,7 @@ private struct TeamIssueRow: View {
     @ObservedObject var setup: SetupCoordinator
     let open: (AppPage) -> Void
     let narrow: Bool
+    let showGuide: () -> Void
     let edit: (AssistantEdit) -> Void
 
     var body: some View {
@@ -86,6 +89,8 @@ private struct TeamIssueRow: View {
         // The check lists each assistant with its own test.
         case .test: model.showSetupCheck ? nil : model.text("جرّب الاتصال", "Test")
         case .update: model.text("حدّث", "Update")
+        case .approveHooks: model.text("افتح \(issue.agent?.label ?? "")", "Open \(issue.agent?.label ?? "")")
+        case .guide: model.text("خطوات الربط", "Show the steps")
         // The sign-in controls below the text have their own button.
         case .signIn, nil: nil
         }
@@ -100,8 +105,7 @@ private struct TeamIssueRow: View {
         case .buildTeam: model.showSetupCheck = false
             if issue.problem == .noTeam { model.restartOnboarding() } else { model.editTeam() }
         case .getPrimary:
-            let page = switch issue.agent { case .codex: "https://openai.com/codex/"; case .gemini: "https://antigravity.google/product/antigravity-cli"; default: "https://claude.com/download" }
-            NSWorkspace.shared.open(URL(string: page)!)
+            NSWorkspace.shared.open((issue.agent ?? .claude).downloadPage)
         case .signInPrimary: if let agent = issue.agent { setup.signInPrimary(agent) }
         case .editAssistant: if let agent = issue.agent { edit(AssistantEdit(agent: agent, toPlan: issue.offersPlan)) }
         case .chooseProject: ProjectPicker.choose(model)
@@ -109,6 +113,8 @@ private struct TeamIssueRow: View {
         case .stopTask: if let agent = issue.agent { model.stopStuckTasks(agent) }
         case .test: model.openSetupCheck()
         case .update: model.showSetupCheck = false; open(.settings); model.updates.check(arabic: model.arabic)
+        case .approveHooks: if let agent = issue.agent { PrimaryOpener.open(agent, model) }
+        case .guide: showGuide()
         case .signIn, nil: break
         }
     }
@@ -145,8 +151,8 @@ struct SetupCheckView: View {
                     // What to do next comes before the list of what is already done.
                     if readiness.complete, model.offersFirstTask { FirstTaskView().padding(16).background(Workshop.yellow.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
                     if readiness.complete, let primary = model.state.team?.primary {
-                        Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.forward.circle")
-                        if primary.takesDelegationRules {
+                        Label(model.text("اقفل المحادثات المفتوحة في \(primary.name(arabic: true)) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.name(arabic: false)) and start a new one, so it picks up the team."), systemImage: "arrow.forward.circle")
+                        if [.claude, .codex, .gemini].contains(primary) {
                             Text(model.text("لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "It should begin with “Sudo Interns is on”.")).font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -223,7 +229,7 @@ private struct ReadinessStepView: View {
         }
     }
 
-    private var primary: String { model.state.team?.primary.label ?? model.text("الأساسي", "your primary") }
+    private var primary: String { model.state.team?.primary.name(arabic: model.arabic) ?? model.text("الأساسي", "your primary") }
 
     private var title: String {
         switch step {
@@ -247,7 +253,7 @@ private struct ReadinessStepView: View {
         case .copies: return model.text("نسخة واحدة ومتسطّبة صح", "One copy, installed correctly")
         case .tools: return model.text("متسطّبة وسليمة", "Installed and intact")
         case .connection:
-            guard model.state.team?.primary.takesDelegationRules == true else { return model.text("متوصل", "Connected") }
+            guard model.state.team?.primary.takesDelegationRules == true else { return model.text("متوصل، والتوزيع بالتعليمات بس", "Connected. It follows instructions only") }
             return model.state.allowDirectEdits == true
                 ? model.text("متوصل، بس إنت سامح له يعدّل من غير توزيع", "Connected, and you let it edit without delegating")
                 : model.text("متوصل، وقواعد توزيع الشغل متركّبة", "Connected, with the delegation rules in place")

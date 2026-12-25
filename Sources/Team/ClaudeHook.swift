@@ -1,102 +1,7 @@
 import Foundation
 
-/// Hooks in the user's Claude Code settings that make the team part of the work.
-/// MCP instructions are only advice, and a model can skip them. These hooks give
-/// Claude Code its orders when a session starts and with every request, hold its
-/// direct edits in an approved project until it has delegated or the user has
-/// agreed, and tell the user after each reply who did the work.
-/// Every failure in here lets the work go on.
-struct ClaudeHook: Sendable {
-    let root: URL
-    var home = FileManager.default.homeDirectoryForCurrentUser
-
-    private static let editTools = "Edit|Write|MultiEdit|NotebookEdit"
-    /// Claude Code event, the argument the engine receives, and the tools it covers.
-    private static let events: [(name: String, argument: String, matcher: String?)] = [
-        ("SessionStart", "session-start", nil), ("UserPromptSubmit", "prompt", nil),
-        ("PreToolUse", "pre-tool-use", editTools), ("PostToolUse", "post-tool-use", editTools), ("Stop", "stop", nil)
-    ]
-
-    // MARK: The user's settings file
-
-    private var file: UserSettingsFile {
-        UserSettingsFile(home.appendingPathComponent(".claude/settings.json"),
-                         unreadable: "Claude Code's settings file could not be read, so it was left as it is. Fix ~/.claude/settings.json and retry.")
-    }
-    private var launcher: String { ClientLauncher(root: root).url.path }
-    private var quotedLauncher: String { "'" + launcher.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-    private func readSettings() throws -> [String: Any] { try file.read() }
-    private func writeSettings(_ settings: [String: Any]) throws { try file.write(settings) }
-
-    private func command(_ argument: String) -> String {
-        // An app deleted by hand must not leave an error on every edit.
-        "[ -x \(quotedLauncher) ] && \(quotedLauncher) hook \(argument) 2>/dev/null || true"
-    }
-
-    private func isOurs(_ handler: [String: Any]) -> Bool {
-        (handler["command"] as? String)?.contains(quotedLauncher + " hook ") == true
-    }
-
-    /// Drops only this app's handlers, and a group or event only when that empties it.
-    private func stripped(_ settings: [String: Any]) -> (settings: [String: Any], found: Bool) {
-        guard var hooks = settings["hooks"] as? [String: Any] else { return (settings, false) }
-        var found = false
-        for (event, value) in hooks {
-            guard let groups = value as? [[String: Any]] else { continue }
-            let kept = groups.compactMap { group -> [String: Any]? in
-                guard let handlers = group["hooks"] as? [[String: Any]] else { return group }
-                let others = handlers.filter { !isOurs($0) }
-                guard others.count != handlers.count else { return group }
-                found = true
-                var group = group
-                group["hooks"] = others
-                return others.isEmpty ? nil : group
-            }
-            hooks[event] = kept.isEmpty && !groups.isEmpty ? nil : kept
-        }
-        guard found else { return (settings, false) }
-        var settings = settings
-        settings["hooks"] = hooks.isEmpty ? nil : hooks
-        return (settings, true)
-    }
-
-    func install() throws {
-        guard try !isInstalled(readSettings()) else { return }
-        var settings = stripped(try readSettings()).settings
-        guard var hooks = (settings["hooks"] ?? [String: Any]()) as? [String: Any] else { throw file.unreadable }
-        for event in Self.events {
-            var group: [String: Any] = ["hooks": [["type": "command", "command": command(event.argument), "timeout": 10] as [String: Any]]]
-            group["matcher"] = event.matcher
-            guard let groups = (hooks[event.name] ?? [Any]()) as? [Any] else { throw file.unreadable }
-            hooks[event.name] = groups + [group]
-        }
-        settings["hooks"] = hooks
-        try writeSettings(settings)
-    }
-
-    var installed: Bool {
-        guard let settings = try? readSettings(), settings["disableAllHooks"] as? Bool != true else { return false }
-        return isInstalled(settings)
-    }
-
-    private func isInstalled(_ settings: [String: Any]) -> Bool {
-        let hooks = settings["hooks"] as? [String: Any] ?? [:]
-        return Self.events.allSatisfy { event in
-            let groups = hooks[event.name] as? [[String: Any]] ?? []
-            return groups.contains { group in
-                group["matcher"] as? String == event.matcher
-                    && (group["hooks"] as? [[String: Any]] ?? []).contains { $0["command"] as? String == command(event.argument) }
-            }
-        }
-    }
-
-    func remove() throws {
-        let result = stripped(try readSettings())
-        if result.found { try writeSettings(result.settings) }
-    }
-}
-
-/// Answers the hook events of one conversation with the primary.
+/// Answers the hook events of one conversation with the primary, in the shape Claude Code
+/// and Codex use. Every failure in here lets the work go on.
 struct ClaudeHookResponder {
     /// Edits this small are quicker to make than to explain to a worker.
     static let smallEditLines = 5
@@ -107,10 +12,14 @@ struct ClaudeHookResponder {
     /// What the user calls it.
     private var lead: String { primary == .claude ? "Claude" : primary.label }
 
-    /// What to print for a hook event, if anything. Nil lets Claude Code carry on.
+    /// What to print for a hook event, if anything. Nil lets the primary carry on.
     func respond(_ event: String, input: Data) -> [String: Any]? {
-        guard let state = try? WorkshopStore(root: configuration.root).load(), let team = state.team, team.primary == primary,
-              let input = try? JSONSerialization.jsonObject(with: input) as? [String: Any] else { return nil }
+        guard let input = try? JSONSerialization.jsonObject(with: input) as? [String: Any] else { return nil }
+        return respond(event, input)
+    }
+
+    func respond(_ event: String, _ input: [String: Any]) -> [String: Any]? {
+        guard let state = try? WorkshopStore(root: configuration.root).load(), let team = state.team, team.primary == primary else { return nil }
         switch event {
         case "session-start": return sessionStarted(state, team, input)
         case "prompt": return promptSubmitted(state, team, input)
@@ -188,13 +97,24 @@ struct ClaudeHookResponder {
     private func promptSubmitted(_ state: WorkshopState, _ team: TeamSettings, _ input: [String: Any]) -> [String: Any]? {
         guard let file = file(input) else { return nil }
         var session = ClaudeSession.load(file) ?? ClaudeSession()
+        // Where no hook can ask the user, the model asked in the chat, and this is the answer.
+        let answered = !primary.asksAboutEdits && (session.held == .asked || session.designHeld == .asked)
+        let held = session.held, designHeld = session.designHeld
         session.beginRequest()
+        if answered {
+            if held == .asked { session.held = .allowed }
+            if designHeld == .asked { session.designHeld = .allowed }
+        }
         session.save(file)
+        let consent = answered ? " You asked the user whether you may edit files yourself, and your edits are open now. If their message agrees, go on. If it does not, leave the files alone and delegate." : ""
         let workers = (try? bridge.projectWorkers()) ?? []
         let design = team.designer.map { designOrder($0) + folder(input).order }
-        guard !workers.isEmpty else { return design.map { ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": "Fawaly is on for this request. " + $0]] } }
+        guard !workers.isEmpty else {
+            let text = design.map { "Fawaly is on for this request. " + $0 + consent } ?? consent.trimmingCharacters(in: .whitespaces)
+            return text.isEmpty ? nil : ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": text]]
+        }
         var text = "Fawaly is on for this request. If it needs file changes or investigation, split it into bounded pieces and hand them to the team with the fawaly_team delegate tool (\(names(workers))) before doing any of it yourself, then review the results." + (workers.count > 1 && state.delegationPolicy?.oneAtATime != true ? " When the pieces do not depend on each other, send them together with delegate_batch, so that several workers run at once." : "") + " Answer questions and make one-line changes directly."
-        text += design.map { " " + $0 } ?? folder(input).order
+        text += (design.map { " " + $0 } ?? folder(input).order) + consent
         return ["hookSpecificOutput": ["hookEventName": "UserPromptSubmit", "additionalContext": text]]
     }
 
@@ -208,9 +128,7 @@ struct ClaudeHookResponder {
 
     /// The approved project an edit belongs to.
     private func project(_ input: [String: Any]) -> String? {
-        let tool = input["tool_input"] as? [String: Any]
-        guard let path = tool?["file_path"] as? String ?? tool?["notebook_path"] as? String, path.hasPrefix("/") else { return nil }
-        return project(at: path)
+        HookEdit.read(input).lazy.compactMap { $0.path.hasPrefix("/") ? project(at: $0.path) : nil }.first
     }
 
     private func project(at path: String) -> String? {
@@ -230,15 +148,12 @@ struct ClaudeHookResponder {
     }
 
     static func isSmall(_ input: [String: Any]) -> Bool {
-        guard let tool = input["tool_input"] as? [String: Any], tool["replace_all"] as? Bool != true,
-              let old = tool["old_string"] as? String, let new = tool["new_string"] as? String else { return false }
-        return [old, new].allSatisfy { $0.split(separator: "\n", omittingEmptySubsequences: false).count <= smallEditLines }
+        let edits = HookEdit.read(input)
+        return edits.count == 1 && edits[0].lines.map { $0 <= smallEditLines } == true
     }
 
     private static func isInterface(_ input: [String: Any]) -> Bool {
-        guard let tool = input["tool_input"] as? [String: Any], let path = tool["file_path"] as? String else { return false }
-        let parts = [tool] + (tool["edits"] as? [[String: Any]] ?? [])
-        return DesignWork.isInterface(path, content: parts.flatMap { part in ["content", "old_string", "new_string"].compactMap { part[$0] as? String } }.joined(separator: "\n"))
+        HookEdit.read(input).contains { DesignWork.isInterface($0.path, content: $0.content) }
     }
 
     private func designed(_ session: ClaudeSession) -> Bool {
@@ -253,7 +168,7 @@ struct ClaudeHookResponder {
         session.designHeld = first ? .refused : .asked
         guard session.save(file) else { return nil }
         if first {
-            return decision("deny", "This is an interface file, and the user's design advisor, \(designer.label), is the reference for UI/UX. Call the fawaly_team delegate tool with kind \"design\", cwd \"\(project)\" and a precise brief: the screen, its purpose, its states and the constraints. After it has answered you can edit here to build on or fix the result. If this is one small change the user spelled out, make the edit again and the user will be asked.")
+            return decision("deny", "This is an interface file, and the user's design advisor, \(designer.label), is the reference for UI/UX. Call the fawaly_team delegate tool with kind \"design\", cwd \"\(project)\" and a precise brief: the screen, its purpose, its states and the constraints. After it has answered you can edit here to build on or fix the result. \(insist)")
         }
         if let problem {
             return decision("ask", state.arabic
@@ -284,14 +199,22 @@ struct ClaudeHookResponder {
                 ? "الفواعلي: \(lead) عايز يعدّل بنفسه من غير ما يوزّع الشغل على الفريق (\(names(workers))). توافق؟"
                 : "Sudo Interns: \(lead) wants to edit this itself instead of delegating to your team (\(names(workers))). Allow it?")
         }
-        return decision("deny", "The user's Fawaly team does the editing in this project. Call the fawaly_team delegate tool with cwd \"\(project)\" and a precise brief (ready: \(names(workers))), then inspect and review the result. After you have delegated, you can edit here to fix or finish the work. If this is one small change the user spelled out, make the edit again and the user will be asked.")
+        return decision("deny", "The user's Fawaly team does the editing in this project. Call the fawaly_team delegate tool with cwd \"\(project)\" and a precise brief (ready: \(names(workers))), then inspect and review the result. After you have delegated, you can edit here to fix or finish the work. \(insist)")
     }
 
+    private var insist: String {
+        "If this is one small change the user spelled out, make the edit again" + (primary.asksAboutEdits ? " and the user will be asked." : ", and you will be told how to ask the user.") + " Do not write the file through a shell command instead."
+    }
+
+    /// Where a hook cannot put a question to the user, the model does it in the chat. The
+    /// user's next message opens the edits.
     private func decision(_ kind: String, _ reason: String) -> [String: Any] {
-        ["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": kind, "permissionDecisionReason": reason]]
+        let asks = kind == "ask" && !primary.asksAboutEdits
+        return ["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": asks ? "deny" : kind,
+                                       "permissionDecisionReason": asks ? "Only the user can allow this. Do not try again and do not use a shell command instead. End your turn by putting this question to the user in the chat, in their language, and wait for the answer: " + reason : reason]]
     }
 
-    /// Counts an edit Claude Code made itself. One that went through after the user was
+    /// Counts an edit the primary made itself. One that went through after the user was
     /// asked means they agreed, so they are not asked again for the same request.
     private func afterEdit(_ team: TeamSettings, _ input: [String: Any]) {
         guard project(input) != nil, let file = file(input), var session = ClaudeSession.load(file) else { return }
@@ -343,7 +266,49 @@ struct ClaudeHookResponder {
     }
 }
 
-/// What one Claude Code conversation has done. Holds no text from it.
+/// One file an edit would change, whatever its tool calls the fields.
+struct HookEdit {
+    var path: String
+    var content: String
+    /// The longer side of a replacement. Nil for a whole file.
+    var lines: Int?
+
+    /// Empty when the tool names no file.
+    static func read(_ input: [String: Any]) -> [HookEdit] {
+        guard let tool = input["tool_input"] as? [String: Any] else { return [] }
+        let folder = input["cwd"] as? String ?? ""
+        func located(_ path: String) -> String { path.hasPrefix("/") || folder.isEmpty ? path : folder + "/" + path }
+        func text(_ part: [String: Any], _ keys: [String]) -> String? { keys.lazy.compactMap { part[$0] as? String }.first }
+        if let patch = text(tool, ["command", "patch", "input", "patchText"]), patch.contains("*** Begin Patch") {
+            return patched(patch).map { HookEdit(path: located($0.path), content: $0.content, lines: $0.lines) }
+        }
+        guard let path = text(tool, ["file_path", "notebook_path", "path", "filePath", "target_file"]) else { return [] }
+        let old = ["old_string", "old_str"], new = ["new_string", "new_str"], whole = ["content", "contents", "file_text", "code_edit"]
+        let parts = [tool] + (tool["edits"] as? [[String: Any]] ?? [])
+        var lines: Int?
+        if let old = text(tool, old), let new = text(tool, new), tool["replace_all"] as? Bool != true {
+            lines = [old, new].map { $0.split(separator: "\n", omittingEmptySubsequences: false).count }.max()
+        }
+        return [HookEdit(path: located(path), content: parts.flatMap { part in [whole, old, new].compactMap { text(part, $0) } }.joined(separator: "\n"), lines: lines)]
+    }
+
+    private static func patched(_ patch: String) -> [HookEdit] {
+        var edits: [HookEdit] = [], removed = 0, added = 0
+        for line in patch.components(separatedBy: "\n") {
+            if let kind = ["*** Update File: ", "*** Add File: ", "*** Delete File: "].first(where: line.hasPrefix) {
+                edits.append(HookEdit(path: String(line.dropFirst(kind.count)).trimmingCharacters(in: .whitespaces), content: "", lines: kind.contains("Update") ? 0 : nil))
+                (removed, added) = (0, 0)
+            } else if let last = edits.indices.last, let sign = line.first, sign == "+" || sign == "-" {
+                edits[last].content += line.dropFirst() + "\n"
+                if sign == "+" { added += 1 } else { removed += 1 }
+                if edits[last].lines != nil { edits[last].lines = max(added, removed) }
+            }
+        }
+        return edits
+    }
+}
+
+/// What one conversation with the primary has done. Holds no text from it.
 struct ClaudeSession: Codable {
     enum Held: String, Codable { case notYet, refused, asked, allowed }
     static let keptDays = 7
@@ -358,13 +323,13 @@ struct ClaudeSession: Codable {
     /// The same for interface files, which wait for the design advisor. Nil in older records.
     var designHeld: Held?
     var interfaceEdits: Int?
-    /// Claude Code was already sent back once to ask the design advisor.
+    /// The primary was already sent back once to ask the design advisor.
     var designReminded: Bool?
 
     static func folder(root: URL) -> URL { root.appendingPathComponent("claude-sessions", isDirectory: true) }
 
     static func file(_ id: String, root: URL) -> URL? {
-        guard id.range(of: "^[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil else { return nil }
+        guard id.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil else { return nil }
         return folder(root: root).appendingPathComponent(id + ".json")
     }
 
@@ -412,7 +377,7 @@ struct ClaudeSession: Codable {
 
 /// Shown in the app, so the user can tell whether the team is really being used.
 struct TeamPulse: Equatable, Sendable {
-    /// Nil until Claude Code has opened a conversation with the team connected.
+    /// Nil until the primary has opened a conversation with the team connected.
     var lastSeen: Date?
     /// Over the past week.
     var delegated = 0

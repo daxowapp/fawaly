@@ -4,6 +4,7 @@ import SQLite3
 public enum Rater: String, Codable, Sendable, CaseIterable {
     case claude, codex, kimi, gemini, human
     case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    case cursor, copilot, devin, zed, otherTool = "other"
 }
 
 public enum AdvisorMode: String, Codable, Sendable, CaseIterable {

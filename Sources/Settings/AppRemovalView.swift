@@ -9,7 +9,7 @@ struct AppRemovalView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("شيل التطبيق من الماك", "Remove the app from this Mac")).font(.headline)
-            Text(model.text("هنفصل الفريق عن Claude Code وCodex وGemini ونشيل التعليمات اللي حطيناها عندهم، وبعدها التطبيق يروح لسلة المهملات ويقفل. باقي إعداداتهم وحساباتك عندهم زي ما هي.", "This disconnects the team from Claude Code, Codex and Gemini and takes back the rules it added there. Then the app moves to the Trash and quits. The rest of their settings and your accounts there stay as they are."))
+            Text(model.text("هنفصل الفريق عن Claude Code وCodex وGemini والمحررات ونشيل التعليمات اللي حطيناها عندهم، وبعدها التطبيق يروح لسلة المهملات ويقفل. باقي إعداداتهم وحساباتك عندهم زي ما هي.", "This disconnects the team from Claude Code, Codex, Gemini and your editors and takes back the rules it added there. Then the app moves to the Trash and quits. The rest of their settings and your accounts there stay as they are."))
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Toggle(model.text("امسح كمان إعداداتي وسجل الشغل والحسابات والمفاتيح اللي في التطبيق", "Also delete my settings, history, and the accounts and keys in the app"), isOn: $withData)
             Text(withData ? model.text("الإعدادات والسجل هيروحوا لسلة المهملات. المفاتيح هتتمسح نهائي، وهتحتاج تدخلها تاني لو رجعت.", "Settings and history move to the Trash. Keys are deleted for good, and you would enter them again if you come back.")
