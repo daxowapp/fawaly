@@ -68,18 +68,18 @@ struct SkillsPage: View {
                         HStack {
                             Text(item.title(model.arabic)).font(.headline)
                             Spacer()
-                            Text(statusLabel(statuses[item.id] ?? .absent)).font(.caption).foregroundStyle((statuses[item.id] == .installed) ? .green : .secondary)
+                            Text(statusLabel(statuses[item.id] ?? .absent)).font(.caption).foregroundStyle((statuses[item.id] == .installed) ? Workshop.success : .secondary)
                         }
                         Text(model.arabic ? item.descriptionAR : item.description).font(.callout)
                         HStack {
-                            Link(item.author, destination: item.sourceURL).tint(.blue)
+                            Link(item.author, destination: item.sourceURL).tint(Workshop.info)
                             Text(item.license)
                             if item.stars > 0 { Label(item.stars.formatted(), systemImage: "star") }
                         }.font(.caption).foregroundStyle(.secondary)
                         Text(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))")).font(.caption2).foregroundStyle(.secondary)
                         if item.hasScripts || item.hasHooks { Label(model.text("يتضمن سكربتات أو Hooks؛ راجعها قبل التثبيت", "Includes scripts or hooks; review before installing"), systemImage: "info.circle").font(.caption).foregroundStyle(Workshop.warning) }
                         HStack {
-                            Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(.blue)
+                            Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(Workshop.info)
                                 .accessibilityLabel(model.text("المصدر والكريدت: ", "Source & credit: ") + item.title(model.arabic))
                             Spacer()
                             Button([.installed, .modified, .external].contains(statuses[item.id] ?? .absent) ? model.text("اختيار نطاق التثبيت…", "Choose installation scope…") : statuses[item.id] == .incomplete ? model.text("راجع وأكمل التثبيت…", "Review and resume…") : model.text("راجع وثبّت…", "Review & install…")) { selecting = item }
@@ -233,7 +233,7 @@ private struct SkillScopeSheet: View {
                 if let directory { Text(directory.path).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight) }
                 Text(text("التثبيت هيتطبق على فولدر المشروع ده بس.", "The installation applies only to this project folder.")).font(.caption).foregroundStyle(.secondary)
             }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+            if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.danger) }
             if [.installed, .modified, .external].contains(existing) {
                 Text(text("المهارة موجودة بالفعل في النطاق ده وملفاتها هتفضل محفوظة. تقدر تختار نطاقًا تاني أو مشروعًا مختلفًا.", "This scope already has this package; existing files are preserved. Choose another scope or project.")).font(.caption).foregroundStyle(Workshop.warning)
             }

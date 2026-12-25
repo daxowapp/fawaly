@@ -20,7 +20,7 @@ struct TeamHealthCard: View {
                 WorkshopCard {
                     if issues.isEmpty {
                         HStack {
-                            Label(model.text("الفريق جاهز ومتوصل", "The team is ready and connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Label(model.text("الفريق جاهز ومتوصل", "The team is ready and connected"), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
                             Spacer()
                             ReadinessButton()
                         }
@@ -69,7 +69,7 @@ struct HealthAlertBanner: View {
             }.padding(.horizontal, 24).padding(.vertical, 10)
         } else if let notice = model.notice {
             HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Workshop.success).accessibilityHidden(true)
                 Text(notice).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button { model.notice = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(model.text("إخفاء", "Dismiss"))
@@ -121,8 +121,8 @@ struct TeamPulseCard: View {
     private var status: (text: String, color: Color) {
         let pulse = model.pulse, name = model.state.team?.primary.label ?? ""
         if pulse.lastSeen == nil { return (model.text("\(name) لسه ما استلمش الأوامر", "\(name) has not picked up the team yet"), Workshop.warning) }
-        if pulse.delegated > 0 { return (model.text("الشغل بيتوزّع", "Work is being handed over"), .green) }
-        if pulse.directEdits > 0 { return (model.text("الشغل مش بيتوزّع", "Work is not being handed over"), .red) }
+        if pulse.delegated > 0 { return (model.text("الشغل بيتوزّع", "Work is being handed over"), Workshop.success) }
+        if pulse.directEdits > 0 { return (model.text("الشغل مش بيتوزّع", "Work is not being handed over"), Workshop.danger) }
         return (model.text("متوصل ومستني أول شغل", "Connected, waiting for its first work"), .secondary)
     }
 }

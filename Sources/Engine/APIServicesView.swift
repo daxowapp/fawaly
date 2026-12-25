@@ -140,7 +140,7 @@ struct APIServiceEditor: View {
             Text(text("زوّده بس لو الموديل بيسمح برد أطول؛ لو أكبر من حد الموديل، الخدمة هترفض الطلب.", "Raise it only if the model allows longer replies; above the model's own limit, the service rejects the request.")).font(.caption).foregroundStyle(.secondary)
             Toggle(text("فعّل المساعد", "Enable assistant"), isOn: $enabled)
             Text(text("الحفظ والاختبار هيبعتوا طلبًا نصيًا قصيرًا للرابط ده ويُحسبوا من حسابك. عند تعيين المساعد لشغل مشروع، السياق والملفات المصرّح بها تتبعت للخدمة. حد الطلبات محلي، مش حد مصاريف بالدولار. السيرفر المحلي ممكن يستخدم موديلات سحابية حسب إعداداته.", "Save & test sends a short text request to this endpoint using your account. Assigned project work sends authorized context and files to the service. The request cap is local, not a dollar spending limit. A local server may use cloud models depending on its configuration.")).font(.caption).foregroundStyle(.secondary)
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.danger).textSelection(.enabled) }
            }
           }
             HStack {

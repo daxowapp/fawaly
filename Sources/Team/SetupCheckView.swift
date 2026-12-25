@@ -210,7 +210,7 @@ private struct ReadinessStepView: View {
         switch status {
         case .checking: ProgressView().controlSize(.small)
         case .waiting: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
-        case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(Workshop.success)
         case .needs(let issues):
             let advice = issues.allSatisfy(\.advisory)
             Image(systemName: advice ? "info.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(advice ? Color.secondary : Workshop.warning)
@@ -271,7 +271,7 @@ private struct AssistantReadinessRow: View {
                 } else if !blocked {
                     if failure == nil, let answered = model.lastAnswer(agent) {
                         Label { Text(model.text("ردّ ", "Answered ") + WorkshopCopy.time(answered, arabic: model.arabic, year: false)) } icon: { Image(systemName: "checkmark.circle.fill") }
-                            .font(.caption).foregroundStyle(.green)
+                            .font(.caption).foregroundStyle(Workshop.success)
                     } else if failure == nil {
                         Text(model.text("لسه ما اتجرّبش", "Not tested yet")).font(.caption).foregroundStyle(.secondary)
                     }

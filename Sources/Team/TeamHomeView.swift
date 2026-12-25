@@ -284,7 +284,7 @@ private struct TeamMemberView: View {
 
     @ViewBuilder private var billing: some View {
         switch model.billing(agent) {
-        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(Workshop.success)
         case "local_endpoint": Label(model.text("على الماك", "On this Mac"), systemImage: "desktopcomputer").foregroundStyle(.secondary)
         default: Label(model.text("بالدفع", "Pay per use"), systemImage: "creditcard.fill").foregroundStyle(Workshop.warning)
         }

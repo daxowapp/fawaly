@@ -410,7 +410,7 @@ struct ProviderSheet: View {
                 .textFieldStyle(.roundedBorder)
             Text(model.text("حفظ الإعدادات مش بيبعت طلب. مفتاح الوصول بيختفي عند إغلاق التطبيق.", "Saving does not send a request. The access key is discarded when the app closes."))
                 .font(.caption).foregroundStyle(.secondary)
-            if let issue { Text(issue).foregroundStyle(.red) }
+            if let issue { Text(issue).foregroundStyle(Workshop.danger) }
             HStack {
                 Button(model.text("إلغاء", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()

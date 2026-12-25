@@ -348,10 +348,10 @@ private struct LedgerEntryRow: View {
 
     private var statusColor: Color {
         switch entry.status {
-        case .running: .blue
+        case .running: Workshop.info
         case .needsReview, .changesRequested: .orange
-        case .completed, .accepted: .green
-        case .rejected, .failed: .red
+        case .completed, .accepted: Workshop.success
+        case .rejected, .failed: Workshop.danger
         case .queued, .cancelled, .handedOver: .secondary
         }
     }
@@ -438,9 +438,9 @@ private struct LedgerEntryRow: View {
 
     private func decisionColor(_ decision: TeamReview.Decision) -> Color {
         switch decision {
-        case .accepted: .green
+        case .accepted: Workshop.success
         case .changesRequested: .orange
-        case .rejected: .red
+        case .rejected: Workshop.danger
         }
     }
 }

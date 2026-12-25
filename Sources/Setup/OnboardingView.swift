@@ -168,10 +168,10 @@ struct ConnectionStatus: View {
     var body: some View {
         HStack {
             if busy { ProgressView().controlSize(.small) }
-            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? .green : .secondary) }
+            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? Workshop.success : .secondary) }
             Text(agent.label).font(.callout.weight(.semibold))
             Spacer()
-            Text(status).font(.caption).foregroundStyle(phase == .connected ? .green : .secondary)
+            Text(status).font(.caption).foregroundStyle(phase == .connected ? Workshop.success : .secondary)
         }
     }
     private var busy: Bool { phase == .preparing || phase == .signingIn || phase == .verifying }

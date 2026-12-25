@@ -116,7 +116,7 @@ private struct ComparisonResultCard: View {
                 ForEach(session.runs, id: \.agent) { run in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(run.agent.label).font(.headline)
-                        Text(status(run)).font(.caption).foregroundStyle(run.succeeded == true ? .green : .secondary)
+                        Text(status(run)).font(.caption).foregroundStyle(run.succeeded == true ? Workshop.success : .secondary)
                         if let answer = run.answer {
                             DisclosureGroup(model.text("تقرير المساعد", "Assistant report")) {
                                 Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).font(.callout).textSelection(.enabled)
