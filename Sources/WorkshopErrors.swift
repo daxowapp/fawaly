@@ -17,6 +17,11 @@ extension WorkshopCopy {
         "Long work could not be saved or loaded.": "ما قدرناش نحفظ الشغل الطويل أو نقراه. جرّب تاني.",
         "Long work was paused, but a part of it is still under way. Try again when it finishes.": "وقّفنا الشغل الطويل، بس فيه جزء منه لسه بيخلص. جرّب تاني لما يخلص.",
         "The saved keys could not be removed from Keychain. Remove them in Keychain Access.": "ما قدرناش نمسح المفاتيح من Keychain. امسحها بنفسك من تطبيق Keychain Access.",
+        "This task can no longer be taken back.": "المهمة دي ما بقاش ينفع نرجع فيها.",
+        "Some of these files changed after this task.": "فيه ملفات من دي اتغيّرت بعد المهمة دي.",
+        "A project file could not be put back. Everything is as it was.": "فيه ملف ما قدرناش نرجّعه، فسيبنا كل حاجة زي ما كانت.",
+        "The project folder could not be read.": "فولدر المشروع ما اتقراش. اتأكد إنه لسه مكانه.",
+        "The saved project versions are being tidied. Retry in a moment.": "بنرتّب النسخ المحفوظة دلوقتي. جرّب تاني بعد لحظة.",
         "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",

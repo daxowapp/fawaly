@@ -10,13 +10,23 @@ struct WorkspaceInventory: Sendable {
 
         init(_ all: [String] = []) { files = Array(all.prefix(WorkspaceInventory.listed)); total = all.count }
     }
-    private struct Stamp: Equatable { let size: Int64, seconds: Int, nanoseconds: Int }
+    struct Stamp: Codable, Hashable, Sendable {
+        let size: Int64, seconds: Int, nanoseconds: Int, mode: UInt16
+
+        init(_ info: stat) {
+            size = Int64(info.st_size)
+            seconds = Int(info.st_mtimespec.tv_sec)
+            nanoseconds = Int(info.st_mtimespec.tv_nsec)
+            mode = UInt16(truncatingIfNeeded: info.st_mode)
+        }
+    }
 
     /// How many names a result and the saved job carry.
     static let listed = 200
     /// Git's own files are protected separately. Installed packages are not project work.
     private static let skipped: Set<String> = [".git", "node_modules"]
-    private var files: [String: Stamp] = [:]
+    private(set) var files: [String: Stamp] = [:]
+    private(set) var folders: Set<String> = []
 
     /// Beyond `limit` files, or with an unreadable folder, the result is unknown instead of a guess.
     init?(_ root: URL, limit: Int = 50_000) {
@@ -29,9 +39,9 @@ struct WorkspaceInventory: Sendable {
                 // lstat never follows a link, so nothing outside the project is read.
                 guard lstat(root.path + "/" + path, &info) == 0 else { continue }
                 if info.st_mode & S_IFMT == S_IFDIR {
-                    if !Self.skipped.contains(name) { folders.append(path + "/") }
+                    if !Self.skipped.contains(name) { folders.append(path + "/"); self.folders.insert(path) }
                 } else {
-                    files[path] = Stamp(size: Int64(info.st_size), seconds: info.st_mtimespec.tv_sec, nanoseconds: info.st_mtimespec.tv_nsec)
+                    files[path] = Stamp(info)
                     if files.count > limit { return nil }
                 }
             }
@@ -40,9 +50,11 @@ struct WorkspaceInventory: Sendable {
 
     func changes(since before: Self) -> Changes { Changes(changed(since: before)) }
 
-    func changed(since before: Self) -> [String] {
-        let written = files.filter { before.files[$0.key] != $0.value }.keys
-        let removed = before.files.keys.filter { files[$0] == nil }
+    func changed(since before: Self) -> [String] { changed(since: before.files) }
+
+    func changed(since before: [String: Stamp]) -> [String] {
+        let written = files.filter { before[$0.key] != $0.value }.keys
+        let removed = before.keys.filter { files[$0] == nil }
         return (written + removed).sorted()
     }
 }

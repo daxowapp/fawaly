@@ -543,13 +543,33 @@ final class AppModel: ObservableObject {
         let updater = RuntimeUpdater(root: engine.root)
         lastUpkeep = now
         upkeepTask = Task { [weak self] in
-            await Task.detached(priority: .utility) { _ = try? WorkHistory(root: updater.root).trim(now: now) }.value
+            await Task.detached(priority: .utility) { 
+                _ = try? WorkHistory(root: updater.root).trim(now: now)
+                Checkpoints(root: updater.root).trim(now: now)
+            }.value
             let due = updater.due(now: now)
             if !due.isEmpty { await VendorList.refresh(root: updater.root) }
             for agent in due { _ = try? await updater.update(agent) }
             self?.upkeepTask = nil
         }
     }
+
+    /// Takes a task back or brings it back, and gives back what it is now.
+    func turn(_ job: UUID, partly: Bool) async throws -> Checkpoints.Record {
+        let points = Checkpoints(root: engine.root)
+        return try await Task.detached(priority: .userInitiated) { try points.turn(job, partly: partly) }.value
+    }
+
+    /// The worker starts at once, and shows up among the running tasks.
+    func send(_ notes: [TaskNote], on job: TeamJob, project: String) {
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary)
+        Task { [weak self] in
+            do { _ = try await bridge.delegate(notes, on: job, project: project) } catch { self?.report(error) }
+            await self?.refreshTeamActivity(force: true)
+        }
+    }
+
+    var checkpoints: Checkpoints { Checkpoints(root: engine.root) }
 
     func problemReport() -> ProblemReport {
         let managed = engine.root.appendingPathComponent("runtimes").path

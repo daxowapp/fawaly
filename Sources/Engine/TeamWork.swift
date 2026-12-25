@@ -94,9 +94,9 @@ extension EngineBridge {
 
     // MARK: One task
 
-    func delegate(brief: String, cwd: String?, provider: String?, timeout: Int?, kind: String? = nil, title: String? = nil) async throws -> Result {
+    func delegate(brief: String, cwd: String?, provider: String?, timeout: Int?, kind: String? = nil, title: String? = nil, byUser: Bool = false) async throws -> Result {
         let state = try WorkshopStore(root: configuration.root).load()
-        try requireConsultation(state, editsProject: cwd != nil)
+        if !byUser { try requireConsultation(state, editsProject: cwd != nil) }
         let limit = try seconds(timeout, state), deadline = Date().addingTimeInterval(Self.longestRequest)
         var agent = try select(provider, kind: kind)
         var order = WorkOrder(brief: brief, title: try Self.title(title, brief), kind: Self.kind(kind),
@@ -339,6 +339,8 @@ extension EngineBridge {
         let stopFile = configuration.stopFile(job.id)
         defer { try? FileManager.default.removeItem(at: stopFile) }
         let before = workspace.flatMap { WorkspaceInventory($0) }
+        // Work goes on without it, such as on a full disk. The task then cannot be taken back.
+        let point = workspace.flatMap { workspace in before.flatMap { try? Checkpoints(root: configuration.root).begin(job.id, workspace, $0, files: order.files) } }
         func result(_ status: String, _ message: String, reviewRequired: Bool) -> Result {
             Result(status: status, provider: agent.providerID, model: model ?? agent.modelLabel, finalMessage: message, reviewRequired: reviewRequired,
                    changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent),
@@ -349,6 +351,7 @@ extension EngineBridge {
                 let all = after.changed(since: before).filter(order.owns), changes = WorkspaceInventory.Changes(all)
                 job.changedFiles = changes.files
                 job.changedFileCount = changes.total
+                point?.finish(after, changed: all)
                 order.touched = Array(Set(order.touched + changes.files)).sorted()
                 let interface = DesignWork.interfaceFiles(changes.files, in: workspace)
                 job.interfaceFiles = interface.isEmpty ? nil : interface

@@ -148,6 +148,10 @@ struct TeamJobLog: Sendable {
             job.finished = now
             job.result = "The worker ended before it reported back. Review any partial workspace changes."
             job.reviewRequired = true
+            if let changes = Checkpoints(root: root).recover(job.id) {
+                job.changedFiles = changes.files
+                job.changedFileCount = changes.total
+            }
             try? save(job)
         }
     }

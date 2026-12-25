@@ -37,6 +37,8 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 - **A log that does not grow for ever.** Tasks, consultations and finished long work stay for 90 days at least, and the newest 5,000 tasks stay however old they are.
 - **Report a problem.** Settings writes a report you can read first. It leaves out your projects, files, tasks, accounts and keys. The app sends nothing itself: you copy it or open it on GitHub.
 - **Remove the app cleanly.** Settings disconnects the team from Claude Code, Codex and Gemini, takes back its hooks and moves the app to the Trash. Your settings and keys go too only if you say so.
+- **See what a task changed, and take it back.** Every finished task that changed files shows them line by line, before and after. One button puts them back as they were, with no need for Git, and another brings the changes back. A file you changed after the task is never overwritten. Earlier versions are kept on your Mac for 30 days.
+- **Write notes on the lines.** Click any changed line and write what you want different. All your notes go in one message to the worker who made the changes.
 
 ## What’s new in 0.9.0
 
@@ -193,6 +195,8 @@ Private modifications do not automatically require a public repository, and the 
 - **سجل مش بيكبر للأبد.** المهام والاستشارات والشغل الطويل اللي خلص بيفضلوا 90 يوم على الأقل، وأحدث 5,000 مهمة بتفضل مهما كانت قديمة.
 - **بلّغ عن مشكلة.** الإعدادات بتكتبلك تقرير تقراه الأول. مفيهوش مشاريعك ولا ملفاتك ولا مهامك ولا حساباتك ولا مفاتيحك. التطبيق نفسه مش بيبعت حاجة: إنت بتنسخه أو تفتحه على GitHub.
 - **شيل التطبيق بنضافة.** الإعدادات بتفصل الفريق عن Claude Code وCodex وGemini، وبتشيل التعليمات اللي حطّتها عندهم، وتودّي التطبيق سلة المهملات. إعداداتك ومفاتيحك ما بتتمسحش إلا لو طلبت.
+- **شوف المهمة غيّرت إيه، وارجع فيها.** أي مهمة خلصت وغيّرت ملفات بتوريك التعديل سطر بسطر قبل وبعد. زرار واحد بيرجّع الملفات زي ما كانت من غير Git، وتقدر ترجّع التعديل تاني. الملف اللي إنت عدّلته بعد المهمة مش بيتلمس. والنسخ القديمة بتفضل على جهازك 30 يوم.
+- **اكتب ملاحظاتك على السطور.** دوس على أي سطر اتغيّر واكتب عايز إيه مختلف، وكل ملاحظاتك بتروح مرة واحدة للعامل اللي عمل التعديل.
 
 ### إيه الجديد في 0.9.0؟
 

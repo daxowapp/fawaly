@@ -318,6 +318,7 @@ private struct LedgerEntryRow: View {
                     resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
                 }
                 if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
+                if case .job(let job) = entry, job.changedFileCount ?? 0 > 0, job.finished != nil { TaskChangesButton(job: job) }
                 if entry.isTeamJob {
                     reviewSection
                 }

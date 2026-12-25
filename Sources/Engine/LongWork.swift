@@ -187,6 +187,10 @@ struct LongWorkStore: Sendable {
             job.status = "interrupted"
             job.finished = Date()
             job.result = "The app or the Mac was closed while this part was under way. The part starts again by itself."
+            if let changes = Checkpoints(root: root).recover(job.id) {
+                job.changedFiles = changes.files
+                job.changedFileCount = changes.total
+            }
             try log.save(job)
         }
     }
