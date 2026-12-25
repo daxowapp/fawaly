@@ -53,7 +53,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 18) {
             if !copyIssues.isEmpty { TeamIssueList(issues: copyIssues) }
             if !setup.found.isEmpty {
-                Label(model.text("لقينا على الماك ده: \(setup.found.map(\.label).joined(separator: "، ")). تقدر تكمّل شغلك من أي واحد فيهم.", "Found on this Mac: \(setup.found.map(\.label).joined(separator: ", ")). You can keep working in any of them."), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
+                Label(model.text("لقينا على الماك ده: \(WorkshopCopy.names(setup.found.map(\.label), arabic: true)). تقدر تكمّل شغلك من أي واحد فيهم.", "Found on this Mac: \(WorkshopCopy.names(setup.found.map(\.label), arabic: false)). You can keep working in any of them."), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
             }
             Label(model.text("اختار الأساسي والمستشار والفواعلي", "Choose your primary, advisor, and workers"), systemImage: "person.3")
             Label(model.text("سجّل الدخول في المتصفح", "Sign in using your browser"), systemImage: "person.crop.circle")
@@ -96,7 +96,7 @@ struct OnboardingView: View {
             Text(model.text("الأساسي هيستخدم حسابه في تطبيقه المعتاد. اربط هنا المستشار والفواعلي اللي اخترتهم.", "Your primary uses its account in its usual app. Connect your chosen advisor and workers here.")).font(.callout).foregroundStyle(.secondary)
             ConnectionList(setup: setup, agents: setup.team.supporters)
             if !setup.missingSupporters.isEmpty {
-                Text(model.text("لسه مش متوصل: \(setup.missingSupporters.map(\.label).joined(separator: "، ")). تقدر تكمّل، بس مش هيستلموا شغل لحد ما تربطهم.", "Not connected yet: \(setup.missingSupporters.map(\.label).joined(separator: ", ")). You can continue, but they get no work until you connect them.")).font(.callout).foregroundStyle(Workshop.warning)
+                Text(model.text("لسه مش متوصل: \(WorkshopCopy.names(setup.missingSupporters.map(\.label), arabic: true)). تقدر تكمّل، بس مش هيستلموا شغل لحد ما تربطهم.", "Not connected yet: \(WorkshopCopy.names(setup.missingSupporters.map(\.label), arabic: false)). You can continue, but they get no work until you connect them.")).font(.callout).foregroundStyle(Workshop.warning)
             }
         }
     }

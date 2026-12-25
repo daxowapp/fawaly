@@ -36,7 +36,10 @@ struct TeamHomeView: View {
     // MARK: Roles
 
     private var primary: some View {
-        WorkshopCard {
+        let issues = (model.health ?? []).filter { $0.agent == team.primary && !$0.advisory }
+        // What it needs has the same button below, or a better one.
+        let offered = issues.contains { [.getPrimary, .approveHooks, .guide].contains($0.action) }
+        return WorkshopCard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
                     icon("crown.fill", size: 46, strong: true)
@@ -47,10 +50,10 @@ struct TeamHomeView: View {
                     }
                     Spacer(minLength: 8)
                     Button(model.text("غيّره", "Change")) { model.editTeam() }.disabled(locked)
-                    if team.primary == .otherTool {
+                    if offered { EmptyView() } else if team.primary == .otherTool {
                         Button(model.text("خطوات الربط", "Show the steps")) { guide = true }.buttonStyle(WorkshopPrimaryButtonStyle())
                     } else {
-                        Button(model.text("افتح \(team.primary.label)", "Open \(team.primary.label)")) { PrimaryOpener.open(team.primary, model) }.buttonStyle(WorkshopPrimaryButtonStyle())
+                        Button(model.text("افتح \(team.primary.label)", "Open \(team.primary.label)")) { PrimaryOpener.open(team.primary, model) }.buttonStyle(WorkshopPrimaryButtonStyle()).fixedSize()
                     }
                 }
                 if team.primary == .claude {
@@ -62,7 +65,6 @@ struct TeamHomeView: View {
                 if team.primary.isLeadOnly {
                     Label(team.primary.honesty(arabic: model.arabic), systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                let issues = (model.health ?? []).filter { $0.agent == team.primary && !$0.advisory }
                 if !issues.isEmpty { Divider(); TeamIssueList(issues: issues, open: open) }
             }
         }

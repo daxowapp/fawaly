@@ -16,11 +16,11 @@ struct ToolGuideView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     step(1, model.text("افتح إعدادات MCP في برنامجك، وضيف السطور دي. لو عندك أدوات تانية هناك، ضيف fawaly_team بس جنبهم.", "Open the MCP settings of your program and add these lines. If other tools are already there, add only fawaly_team next to them."), guide.settings)
-                    step(2, model.text("لو البرنامج بيطلب أمر واحد بدل الإعدادات، استخدم ده.", "If the program asks for one command instead, use this."), guide.command)
+                    step(2, model.text("لو البرنامج بيطلب أمر واحد بدل الإعدادات، استخدم ده.", "If the program asks for one command instead, use this."), guide.command, oneLine: true)
                     step(3, model.text("حط التعليمات دي في ملف القواعد بتاع البرنامج (زي AGENTS.md أو Rules)، عشان يوزّع الشغل من نفسه.", "Put these instructions in the program's rules file, such as AGENTS.md or Rules, so that it hands work out by itself."), ToolGuide.instructions)
                     step(4, model.text("ابدأ محادثة جديدة هناك واطلب أي شغل. أول ما البرنامج يفتح الربط هنقولك هنا.", "Start a new conversation there and ask for something. As soon as the program opens the connection, you see it here."), nil)
                     if let seen {
-                        Label(model.text("آخر برنامج فتح الربط: \(seen.name)، \(when(seen.at))", "Last opened by \(seen.name), \(when(seen.at))"), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
+                        Label(model.text("آخر برنامج فتح الربط: \(WorkshopCopy.names([seen.name], arabic: true))، \(WorkshopCopy.time(seen.at, arabic: true))", "Last opened by \(seen.name), \(WorkshopCopy.time(seen.at, arabic: false))"), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
                     } else {
                         Label(model.text("لسه مفيش برنامج فتح الربط.", "No program has opened the connection yet."), systemImage: "circle.dotted").foregroundStyle(.secondary)
                     }
@@ -42,9 +42,7 @@ struct ToolGuideView: View {
         }
     }
 
-    private func when(_ date: Date) -> String { date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: model.arabic ? "ar" : "en"))) }
-
-    private func step(_ number: Int, _ text: String, _ content: String?) -> some View {
+    private func step(_ number: Int, _ text: String, _ content: String?, oneLine: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(number)").font(.callout.weight(.bold).monospacedDigit())
@@ -59,8 +57,12 @@ struct ToolGuideView: View {
                 }
             }
             if let content {
-                Text(content).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                let code = Text(content).font(.caption.monospaced()).textSelection(.enabled)
+                Group {
+                    // Broken over two lines, an option such as --client reads as two words.
+                    if oneLine { ScrollView(.horizontal) { code.fixedSize().padding(.bottom, 4) } } else { code }
+                }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     .environment(\.layoutDirection, .leftToRight)
             }
         }

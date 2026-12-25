@@ -191,6 +191,15 @@ extension WorkshopCopy {
     static func line(_ facts: [String], arabic: Bool) -> String {
         arabic ? "\u{200F}" + facts.map { "\u{2068}" + $0 + "\u{2069}" }.joined(separator: " · ") : facts.joined(separator: " · ")
     }
+    /// Names inside a sentence, in the order they were given.
+    static func names(_ names: [String], arabic: Bool) -> String {
+        arabic ? names.map { "\u{2068}" + $0 + "\u{2069}" }.joined(separator: "، ") : names.joined(separator: ", ")
+    }
+    /// Something the user looks for or types as it stands: never broken over two lines,
+    /// and never mixed up with the sentence around it.
+    static func whole(_ word: String) -> String {
+        "\u{2066}" + word.replacingOccurrences(of: "/", with: "/\u{2060}").replacingOccurrences(of: "-", with: "-\u{2060}") + "\u{2069}"
+    }
     static func number(_ count: Int) -> String { count.formatted(.number.locale(Locale(identifier: "en_US"))) }
     private static let arabicLetters = UInt32(0x0600)...0x06FF
 }

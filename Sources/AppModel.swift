@@ -473,7 +473,7 @@ final class AppModel: ObservableObject {
                 try await removal.settle()
                 let left = await removal.disconnect()
                 guard left.isEmpty else {
-                    let names = left.map(\.label).joined(separator: arabic ? "، " : ", ")
+                    let names = WorkshopCopy.names(left.map(\.label), arabic: arabic)
                     let rest = left.count == EngineAgent.primaryAgents.count ? "" : arabic ? " والباقي اتفصل." : " The others were disconnected."
                     return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه.\(rest) راجع إعداداتهم وجرّب تاني، أو اربط الفريق من «فحص جاهزية النظام»." + paused : "Could not disconnect: \(names). The app is still here.\(rest) Check their settings and try again, or connect the team again from Check the system." + paused)
                 }

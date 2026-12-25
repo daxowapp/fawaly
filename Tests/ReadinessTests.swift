@@ -109,6 +109,10 @@ private func temporaryRoot() throws -> URL {
     #expect(noTeam.status(.assistants) == .needs([TeamIssue(problem: .noTeam)]) && noTeam.status(.connection) == .waiting && !noTeam.complete)
     #expect(readiness([TeamIssue(problem: .toolMissing, agent: .claude)], team).status(.connection) == .waiting)
     #expect(readiness([TeamIssue(problem: .toolMissing, agent: .kimi)], team).status(.connection) == .ready)
+    let editor = TeamSettings(primary: .cursor, advisor: nil, workers: [.kimi]), gone = readiness([TeamIssue(problem: .primaryMissing, agent: .cursor)], editor)
+    #expect(gone.status(.tools) == .needs([TeamIssue(problem: .primaryMissing, agent: .cursor)]) && gone.status(.connection) == .waiting, "nothing was connected to a program that is not here")
+    #expect(!gone.steps.contains(.signIn) && readiness([], team).steps == Readiness.Step.allCases, "an editor's sign-in cannot be checked")
+    #expect(readiness([TeamIssue(problem: .primaryMissing, agent: .claude)], team).status(.signIn) == .waiting)
     #expect(!readiness([TeamIssue(problem: .noWorkers)], team).complete && !readiness([TeamIssue(problem: .primarySignedOut, agent: .claude)], team).complete)
     #expect(readiness([TeamIssue(problem: .oldCopies)], team).complete)
     for problem in TeamIssue.Problem.allCases { #expect(Readiness.Step.allCases.contains(TeamIssue(problem: problem).step)) }
@@ -151,6 +155,8 @@ private func temporaryRoot() throws -> URL {
     #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
     #expect(WorkshopCopy.line(["Claude Code", "جولتين"], arabic: true) == "\u{200F}\u{2068}Claude Code\u{2069} · \u{2068}جولتين\u{2069}")
+    #expect(WorkshopCopy.names(["Codex", "Zed"], arabic: true) == "\u{2068}Codex\u{2069}، \u{2068}Zed\u{2069}" && WorkshopCopy.names(["Codex", "Zed"], arabic: false) == "Codex, Zed")
+    #expect(TeamIssue(problem: .hooksNeedApproval, agent: .codex).text(arabic: true).hasSuffix("اكتب \u{2066}/\u{2060}hooks\u{2069}."))
     #expect(WorkshopCopy.line(["Claude Code", "2 rounds"], arabic: false) == "Claude Code · 2 rounds" && WorkshopCopy.number(4_000) == "4,000")
 }
 

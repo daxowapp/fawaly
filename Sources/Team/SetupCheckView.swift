@@ -156,7 +156,7 @@ struct SetupCheckView: View {
                             Text(model.text("لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "It should begin with “Sudo Interns is on”.")).font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
+                    ForEach(readiness.steps, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
                 }.frame(maxWidth: .infinity, alignment: .topLeading)
             }
             HStack {
@@ -235,6 +235,7 @@ private struct ReadinessStepView: View {
         switch step {
         case .copies: model.text("نسخة التطبيق", "This app")
         case .tools: model.text("البرامج اللي الفريق بيشتغل بيها", "Tools the team runs on")
+        case .connection where model.state.team?.primary == .otherTool: model.text("الربط بالبرنامج بتاعك", "Connection to your program")
         case .connection: model.text("الربط بـ\(primary)", "Connection to \(primary)")
         case .signIn: model.text("دخول \(primary)", "\(primary) sign-in")
         case .assistants: model.text("المساعدين", "Assistants")
