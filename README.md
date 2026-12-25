@@ -56,6 +56,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 ## What’s new in 0.8.0
 
 - **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
+- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app is open. Home shows how far it is and lets you pause or stop it.
 - **You can see it.** Claude Code says who is ready when a session starts, and who did the work when it stops. Home shows whether Claude Code is connected and what was delegated. Each task lists the files that really changed.
 - **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
 - **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
