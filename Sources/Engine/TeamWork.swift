@@ -25,6 +25,8 @@ struct WorkOrder: Sendable {
     var attempts: [EngineAgent: Int] = [:]
     var touched: [String] = []
     var job: TeamJob?
+    /// It was under way when the app, the Mac or its worker was closed.
+    var interrupted = false
 
     func owns(_ path: String) -> Bool { files.map { $0.contains { path == $0 || path.hasPrefix($0 + "/") } } ?? true }
 
@@ -39,6 +41,9 @@ struct WorkOrder: Sendable {
             text += "\n\nAnother worker started this task and stopped before finishing it."
                 + (touched.isEmpty ? " It left no changed files." : " These files may be half done: \(touched.prefix(50).joined(separator: ", ")). Check them first and keep what is right.")
                 + " Complete the whole task."
+        }
+        else if interrupted {
+            text += "\n\nThis task was started before and interrupted. Some of its files may be half done or already finished. Check them first, keep what is right and complete the rest."
         }
         return text
     }
@@ -236,15 +241,15 @@ extension EngineBridge {
 
     // MARK: Shared parts
 
-    private static func kind(_ kind: String?) -> String? { kind.flatMap(DelegationPolicy.Kind.init)?.rawValue }
+    static func kind(_ kind: String?) -> String? { kind.flatMap(DelegationPolicy.Kind.init)?.rawValue }
 
-    private static func title(_ title: String?, _ brief: String) throws -> String {
+    static func title(_ title: String?, _ brief: String) throws -> String {
         let short = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard short.utf8.count <= 240, !short.contains(where: \.isNewline) else { throw FawalyError.invalid("Use a short, single-line task title.") }
         return short.isEmpty ? String(brief.prefix(180)) : short
     }
 
-    private func seconds(_ timeout: Int?, _ state: WorkshopState) throws -> Int {
+    func seconds(_ timeout: Int?, _ state: WorkshopState) throws -> Int {
         let seconds = timeout ?? (state.delegationPolicy ?? DelegationPolicy()).timeoutSeconds
         guard (1...3600).contains(seconds) else { throw FawalyError.invalid("Invalid worker timeout.") }
         return seconds
@@ -306,7 +311,7 @@ extension EngineBridge {
     }
 
     /// Lets one worker try a task, and keeps the record of it.
-    private func attempt(_ order: WorkOrder, by agent: EngineAgent) async throws -> (WorkOrder, Outcome) {
+    func attempt(_ order: WorkOrder, by agent: EngineAgent) async throws -> (WorkOrder, Outcome) {
         var order = order
         let state = try WorkshopStore(root: configuration.root).load(), log = TeamJobLog(root: configuration.root)
         let workspace = order.workspace, design = isForDesigner(order, state) == agent

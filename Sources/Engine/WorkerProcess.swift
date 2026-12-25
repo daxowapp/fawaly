@@ -65,6 +65,9 @@ enum WorkerProcess {
 
         registry.insert(pid)
         defer { registry.remove(pid) }
+        let record = WorkerContext.processRecord
+        if let record { try? ProcessRecord(pid).save(record) }
+        defer { if let record { try? FileManager.default.removeItem(at: record) } }
         var status: Int32 = 0
         var reaped = false
         defer {
@@ -73,7 +76,8 @@ enum WorkerProcess {
                 while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
             }
         }
-        let clock = ContinuousClock()
+        // The time a Mac spends asleep is not the worker's. This clock stops with it.
+        let clock = SuspendingClock()
         let deadline = clock.now.advanced(by: .seconds(max(1, min(timeout, 3_600))))
         while true {
             let waited = waitpid(pid, &status, WNOHANG)

@@ -207,7 +207,7 @@ struct EngineConfiguration: Sendable {
         return try lockWork("project-" + digest, busy: .invalid(Self.projectInUse))
     }
 
-    private func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
+    func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
         let folder = root.appendingPathComponent("work-locks")
         try Paths.ensurePrivateDirectory(folder)
         let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)

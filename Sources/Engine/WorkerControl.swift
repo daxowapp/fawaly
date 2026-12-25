@@ -5,6 +5,8 @@ enum WorkerContext {
     @TaskLocal static var modelPreference: WorkerModelPreference?
     /// The caller holds the project's lock for several workers at once.
     @TaskLocal static var projectHeld = false
+    /// Where the worker's process is written down, so it can be closed if this one dies first.
+    @TaskLocal static var processRecord: URL?
 }
 
 struct WorkerStopped: LocalizedError {

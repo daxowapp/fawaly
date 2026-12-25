@@ -203,7 +203,10 @@ struct RuntimeInstaller: Sendable {
     /// The one file to take out of a release archive. Publishers may add a folder or a
     /// license next to it. Nothing else is extracted, and the signature is checked after.
     static func executableEntry(_ name: String, listing: String) -> String? {
-        let matches = listing.split(whereSeparator: \.isNewline).map(String.init).filter { $0.split(separator: "/").last.map(String.init) == name && !$0.hasSuffix("/") }
+        let entries: [String] = listing.split(whereSeparator: \.isNewline).map(String.init)
+        let matches = entries.filter { (entry: String) -> Bool in
+            !entry.hasSuffix("/") && (entry as NSString).lastPathComponent == name
+        }
         guard matches.count == 1, let entry = matches.first, !entry.hasPrefix("/"), !entry.hasPrefix("-"), !entry.split(separator: "/").contains("..") else { return nil }
         return entry
     }
