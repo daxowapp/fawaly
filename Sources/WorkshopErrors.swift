@@ -186,5 +186,11 @@ extension WorkshopCopy {
               text.unicodeScalars.contains(where: { arabicLetters.contains($0.value) }) else { return text }
         return "\u{200F}" + text
     }
+    /// Facts on one line. In Arabic each keeps its own direction, so a Latin name or a
+    /// number does not pull its neighbours out of order.
+    static func line(_ facts: [String], arabic: Bool) -> String {
+        arabic ? "\u{200F}" + facts.map { "\u{2068}" + $0 + "\u{2069}" }.joined(separator: " · ") : facts.joined(separator: " · ")
+    }
+    static func number(_ count: Int) -> String { count.formatted(.number.locale(Locale(identifier: "en_US"))) }
     private static let arabicLetters = UInt32(0x0600)...0x06FF
 }

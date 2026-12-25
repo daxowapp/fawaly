@@ -40,6 +40,10 @@ enum AdvisorCopy {
     static func caller(_ caller: Rater, arabic: Bool) -> String {
         caller == .human ? (arabic ? "إنت" : "You") : EngineAgent(rawValue: caller.rawValue)?.label ?? caller.rawValue
     }
+    static func rounds(_ count: Int, arabic: Bool) -> String {
+        guard arabic else { return "\(count) round\(count == 1 ? "" : "s")" }
+        return switch count { case 1: "جولة واحدة"; case 2: "جولتين"; case 3...10: "\(count) جولات"; default: "\(count) جولة" }
+    }
     static func round(_ status: String, arabic: Bool) -> String {
         switch status {
         case "completed": arabic ? "رد" : "Answered"
@@ -146,7 +150,7 @@ struct AdvisorPage: View {
                             Button { if expanded.contains(consult.id) { expanded.remove(consult.id) } else { expanded.insert(consult.id) } } label: { Image(systemName: expanded.contains(consult.id) ? "chevron.up" : "chevron.down") }.buttonStyle(.borderless)
                                 .accessibilityLabel(expanded.contains(consult.id) ? model.text("اقفل تفاصيل الاستشارة", "Hide this consultation") : model.text("افتح تفاصيل الاستشارة", "Show this consultation"))
                         }
-                        Text([AdvisorCopy.caller(consult.caller, arabic: model.arabic), AdvisorCopy.reason(consult.reason, arabic: model.arabic), model.name(consult.provider) + " · " + consult.model, model.text("\(consult.rounds.count) جولة", "\(consult.rounds.count) round(s)"), consult.decision.map { AdvisorCopy.decision($0, arabic: model.arabic) } ?? AdvisorCopy.status(consult.status, arabic: model.arabic)].joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        Text(WorkshopCopy.line([AdvisorCopy.caller(consult.caller, arabic: model.arabic), AdvisorCopy.reason(consult.reason, arabic: model.arabic), model.name(consult.provider), consult.model, AdvisorCopy.rounds(consult.rounds.count, arabic: model.arabic), consult.decision.map { AdvisorCopy.decision($0, arabic: model.arabic) } ?? AdvisorCopy.status(consult.status, arabic: model.arabic)], arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
                         if expanded.contains(consult.id) {
                             ForEach(consult.rounds, id: \.index) { round in
                                 VStack(alignment: .leading, spacing: 4) {

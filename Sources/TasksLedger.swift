@@ -284,8 +284,9 @@ struct TasksLedger: View {
                 .padding(.vertical, 2)
             }
             if hidden > 0 {
+                let shown = WorkshopCopy.number(model.teamJobs.count), saved = WorkshopCopy.number(model.savedJobs)
                 HStack(spacing: 10) {
-                    Text(model.text("ظاهر هنا أحدث \(model.teamJobs.count) مهمة من \(model.savedJobs). البحث بيشمل الكل.", "These are the newest \(model.teamJobs.count) of \(model.savedJobs) tasks. Search covers all of them."))
+                    Text(model.text("ظاهر هنا أحدث \(shown) مهمة من \(saved). البحث بيشمل الكل.", "These are the newest \(shown) of \(saved) tasks. Search covers all of them."))
                         .font(.caption).foregroundStyle(Workshop.quiet)
                     Button(model.text("اعرض الأقدم كمان", "Show the older ones too")) { Task { await readOlder() } }.controlSize(.small).disabled(readingOlder)
                     if readingOlder { WorkshopSpinner(name: model.text("بنقرا السجل", "Reading the history")) }

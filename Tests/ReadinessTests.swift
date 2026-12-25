@@ -150,6 +150,8 @@ private func temporaryRoot() throws -> URL {
     #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات. وده ردها: bad key")
     #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
+    #expect(WorkshopCopy.line(["Claude Code", "جولتين"], arabic: true) == "\u{200F}\u{2068}Claude Code\u{2069} · \u{2068}جولتين\u{2069}")
+    #expect(WorkshopCopy.line(["Claude Code", "2 rounds"], arabic: false) == "Claude Code · 2 rounds" && WorkshopCopy.number(4_000) == "4,000")
 }
 
 @Test func timesFollowTheWorkshopLanguage() {

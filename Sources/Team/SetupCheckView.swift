@@ -206,10 +206,10 @@ private struct ReadinessStepView: View {
         }
     }
 
-    /// An assistant that still needs a key or a sign-in is named above, and has nothing to test.
+    /// An assistant that still needs its tool, a key or a sign-in is named above, and has nothing to test.
     private func blocked(_ status: Readiness.Status, _ agent: EngineAgent) -> Bool {
         guard case .needs(let issues) = status else { return false }
-        return issues.contains { $0.agent == agent && [.signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused].contains($0.problem) }
+        return issues.contains { $0.agent == agent && [.toolMissing, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused].contains($0.problem) }
     }
 
     @ViewBuilder private func icon(_ status: Readiness.Status) -> some View {
