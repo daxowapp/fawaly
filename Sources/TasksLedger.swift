@@ -216,35 +216,46 @@ struct TasksLedger: View {
     @State private var filter = LedgerFilter.all
     @State private var search = ""
 
-    private var baseEntries: [LedgerEntry] {
-        TasksLedgerQuery.entries(work: model.state.work, jobs: model.teamJobs)
-    }
+    /// What the search found. Nil without one.
+    @State private var found: Set<UUID>?
 
-    private var entries: [LedgerEntry] {
-        baseEntries.filter { $0.matches(filter) && TasksLedgerQuery.matches($0, query: search) }
-    }
+    private struct Search: Equatable { let words: String, work: [WorkItem], jobs: [TeamJob] }
 
     var body: some View {
+        let all = TasksLedgerQuery.entries(work: model.state.work, jobs: model.teamJobs)
+        let entries = all.filter { $0.matches(filter) && found?.contains($0.id) != false }
         VStack(alignment: .leading, spacing: 14) {
-            controls
+            controls(all)
             if entries.isEmpty {
-                emptyState
+                emptyState(all)
             } else {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(entries) { entry in LedgerEntryRow(entry: entry) }
                 }
             }
-        }
+        }.task(id: Search(words: search, work: model.state.work, jobs: model.teamJobs)) { await look() }
     }
 
-    private var controls: some View {
+    /// A long log takes a moment to read through, so it never holds up typing.
+    private func look() async {
+        let words = search, work = model.state.work, jobs = model.teamJobs
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { found = nil; return }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        let ids = await Task.detached(priority: .userInitiated) {
+            Set(TasksLedgerQuery.filtered(work: work, jobs: jobs, filter: .all, search: words).map(\.id))
+        }.value
+        if !Task.isCancelled { found = ids }
+    }
+
+    private func controls(_ all: [LedgerEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search).writes(arabic: model.arabic)
                 .textFieldStyle(.roundedBorder)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(LedgerFilter.allCases) { item in
-                        chip(item)
+                        chip(item, all.reduce(0) { $0 + ($1.matches(item) ? 1 : 0) })
                     }
                 }
                 .padding(.vertical, 2)
@@ -252,9 +263,8 @@ struct TasksLedger: View {
         }
     }
 
-    private func chip(_ item: LedgerFilter) -> some View {
+    private func chip(_ item: LedgerFilter, _ count: Int) -> some View {
         let selected = filter == item
-        let count = baseEntries.filter { $0.matches(item) }.count
         return Button { filter = item } label: {
             Text("\(item.label(model.arabic)) \(count)")
                 .font(.callout)
@@ -267,10 +277,10 @@ struct TasksLedger: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder private var emptyState: some View {
+    private func emptyState(_ all: [LedgerEntry]) -> some View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 6) {
-                if baseEntries.isEmpty {
+                if all.isEmpty {
                     Label(model.text("السجل فاضي لسه", "The ledger is empty"), systemImage: "tray")
                         .font(.headline)
                     Text(model.text("نفّذ معاينة محلية أو اطلب من الأساسي يفوّض شغل، وهتلاقي تقرير العامل ومراجعة الأساسي هنا.",

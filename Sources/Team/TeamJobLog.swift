@@ -90,9 +90,12 @@ struct TeamJobLog: Sendable {
 
     func recent(limit: Int? = 50) throws -> [TeamJob] { try load(limit: limit).jobs }
 
-    /// The unfinished jobs, without decoding a history that may be long.
+    /// The same words in the index and in the query, or SQLite reads every row.
+    static let isRunning = "instr(CAST(payload AS TEXT), '\"status\":\"running\"') > 0"
+
+    /// The unfinished jobs, without reading a history that may be long. The app asks every few seconds.
     func running() throws -> [TeamJob] {
-        try load(limit: nil, "WHERE instr(CAST(payload AS TEXT), '\"status\":\"running\"') > 0").jobs.filter { $0.status == "running" }
+        try load(limit: nil, "WHERE " + Self.isRunning).jobs.filter { $0.status == "running" }
     }
 
     func get(_ id: UUID) throws -> TeamJob? { try load(limit: 1, "WHERE id = '\(id.uuidString)'").jobs.first }
@@ -201,7 +204,7 @@ struct TeamJobLog: Sendable {
 
     private func database<T>(_ action: (OpaquePointer) throws -> T) throws -> T {
         try WorkLog(root: root).database { handle in
-            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL); CREATE INDEX IF NOT EXISTS team_jobs_started ON team_jobs(started)", nil, nil, nil) == SQLITE_OK else { throw failure }
+            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL); CREATE INDEX IF NOT EXISTS team_jobs_started ON team_jobs(started); CREATE INDEX IF NOT EXISTS team_jobs_running ON team_jobs(started) WHERE \(Self.isRunning)", nil, nil, nil) == SQLITE_OK else { throw failure }
             return try action(handle)
         }
     }

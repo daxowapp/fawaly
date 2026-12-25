@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import FawalyApp
 
@@ -23,4 +24,30 @@ import Testing
     #expect(removed == 2 + 2 + 2, "two jobs, two long works and their parts")
     let signature = WorkLog(root: root).signature
     #expect(try history.trim(now: now) == 0 && WorkLog(root: root).signature == signature, "nothing is written without a reason")
+}
+
+/// The app asks for the running jobs every few seconds, also while long work saves thousands of them.
+@Test func findingTheRunningJobsDoesNotReadTheWholeHistory() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-running-" + UUID().uuidString)
+    try Paths.ensurePrivateDirectory(root)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = TeamJobLog(root: root)
+    var job = TeamJob(primary: .claude, worker: .kimi, title: "Quoted \"status\":\"running\" in a finished one")
+    job.status = "completed"
+    job.result = #"{"status":"running"}"#
+    try log.save(job)
+    let active = TeamJob(primary: .claude, worker: .minimax, title: "Active")
+    try log.save(active)
+    #expect(try log.running().map(\.id) == [active.id])
+    var ended = active
+    ended.status = "completed"
+    try log.save(ended)
+    #expect(try log.running().isEmpty)
+    try WorkLog(root: root).database { handle in
+        var statement: OpaquePointer?
+        let query = "EXPLAIN QUERY PLAN SELECT payload FROM team_jobs WHERE \(TeamJobLog.isRunning) ORDER BY started DESC"
+        #expect(sqlite3_prepare_v2(handle, query, -1, &statement, nil) == SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        #expect(sqlite3_step(statement) == SQLITE_ROW && String(cString: sqlite3_column_text(statement, 3)).contains("team_jobs_running"))
+    }
 }
