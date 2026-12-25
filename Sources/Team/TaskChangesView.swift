@@ -86,7 +86,7 @@ struct TaskChangesView: View {
         return Button { selected = change.path } label: {
             HStack(spacing: 6) {
                 Image(systemName: sign).font(.caption.weight(.semibold)).foregroundStyle(color).frame(width: 14)
-                Text(change.path).font(.caption.monospaced()).lineLimit(1).truncationMode(.head)
+                Text(change.path).font(.caption.monospaced().weight(selected == change.path ? .bold : .regular)).lineLimit(1).truncationMode(.head)
                 Spacer(minLength: 0)
                 if count > 0 { Text("\(count)").font(.caption2.weight(.semibold)).padding(.horizontal, 6).background(Workshop.info.opacity(0.18), in: Capsule()) }
             }
@@ -94,6 +94,7 @@ struct TaskChangesView: View {
             .background(selected == change.path ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain).environment(\.layoutDirection, .leftToRight).help(change.path)
+        .accessibilityAddTraits(selected == change.path ? .isSelected : [])
         .accessibilityLabel(change.path + ", " + (change.before == nil ? model.text("ملف جديد", "new file") : change.after == nil ? model.text("ملف اتمسح", "deleted file") : model.text("ملف اتعدّل", "changed file")))
     }
 
@@ -101,7 +102,7 @@ struct TaskChangesView: View {
 
     @ViewBuilder private var diff: some View {
         switch content {
-        case nil: WorkshopSpinner()
+        case nil: WorkshopSpinner(name: model.text("بنقارن الملف", "Comparing the file"))
         case .text(let hunks):
             let rows = Self.rows(hunks), width = Self.width(rows)
             GeometryReader { space in
@@ -152,7 +153,7 @@ struct TaskChangesView: View {
                     Spacer(minLength: 0)
                 }
                 .font(.system(size: Self.fontSize, design: .monospaced)).padding(.vertical, 1.5).background(color.opacity(0.12)).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(model.text("دوس عشان تكتب ملاحظة على السطر ده", "Click to write a note on this line"))
+            }.buttonStyle(.plain).accessibilityLabel(spoken(line)).help(model.text("دوس عشان تكتب ملاحظة على السطر ده", "Click to write a note on this line"))
             if let own {
                 Text(own.text).font(.caption).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
@@ -160,6 +161,16 @@ struct TaskChangesView: View {
                     .frame(width: max(200, visible - 90)).padding(.leading, 60).padding(.vertical, 3)
             }
         }
+    }
+
+    private func spoken(_ line: FileDiff.Line) -> String {
+        let number = (line.new ?? line.old).map(String.init) ?? "", text = line.text.trimmingCharacters(in: .whitespaces)
+        let place = switch line.kind {
+        case .added: model.text("سطر \(number) اتضاف", "Line \(number) added")
+        case .removed: model.text("سطر \(number) اتشال", "Line \(number) removed")
+        case .same: model.text("سطر \(number)", "Line \(number)")
+        }
+        return place + ": " + (text.isEmpty ? model.text("فاضي", "empty") : String(text.prefix(2_000)))
     }
 
     private func show() async {
@@ -178,9 +189,8 @@ struct TaskChangesView: View {
 
     private func editor(_ note: TaskNote) -> some View {
         HStack {
-            TextField(model.text("ملاحظتك على السطر ده", "Your note on this line"), text: Binding(get: { writing?.text ?? "" }, set: { writing?.text = $0 }))
+            WorkshopField(model.text("ملاحظتك على السطر ده", "Your note on this line"), text: Binding(get: { writing?.text ?? "" }, set: { writing?.text = $0 }), arabic: model.arabic)
                 .textFieldStyle(.roundedBorder).onSubmit(keep)
-                .writes(arabic: model.arabic)
             Button(model.text("احفظ الملاحظة", "Keep note"), action: keep)
             Button(model.text("إلغاء", "Cancel")) { writing = nil }
         }
@@ -200,7 +210,7 @@ struct TaskChangesView: View {
     private var footer: some View {
         HStack(spacing: 10) {
             Button(actionTitle) { ask() }.disabled(working)
-            if working { WorkshopSpinner() }
+            if working { WorkshopSpinner(name: model.text("لحظات…", "Working…")) }
             if let message { Text(message).font(.caption).foregroundStyle(Workshop.quiet).lineLimit(2) }
             Spacer()
             if record.undone == nil {

@@ -18,9 +18,25 @@ struct WorkshopBar: View {
 }
 
 /// The system's spinner keeps the ink of the appearance it was made in, so another one is made for the new one.
+/// It is read aloud only with a name, for a place with no text beside it.
 struct WorkshopSpinner: View {
+    var name = ""
     @Environment(\.colorScheme) private var scheme
-    var body: some View { ProgressView().controlSize(.small).id(scheme) }
+    var body: some View { ProgressView().controlSize(.small).id(scheme).accessibilityLabel(name).accessibilityHidden(name.isEmpty) }
+}
+
+/// The placeholder is gone once something is written, so the field keeps its name for VoiceOver.
+struct WorkshopField: View {
+    let name: String
+    @Binding var text: String
+    var arabic = false
+    var axis = Axis.horizontal
+
+    init(_ name: String, text: Binding<String>, arabic: Bool = false, axis: Axis = .horizontal) {
+        self.name = name; _text = text; self.arabic = arabic; self.axis = axis
+    }
+
+    var body: some View { TextField(name, text: $text, axis: axis).writes(arabic: arabic).accessibilityLabel(name) }
 }
 
 extension View {

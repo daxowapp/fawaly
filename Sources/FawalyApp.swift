@@ -63,7 +63,7 @@ struct WorkshopWindow: View {
             VStack(spacing: 10) {
                 HStack {
                     HStack(spacing: 9) {
-                        Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow)
+                        Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow).accessibilityHidden(true)
                         Text(model.text("الفواعلي", "Fawaly")).font(Workshop.heading(26, ar: model.arabic))
                     }
                     Spacer()
@@ -108,7 +108,7 @@ struct WorkshopWindow: View {
                 }
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "mug.fill").foregroundStyle(Workshop.yellow).font(.title2)
+                    Image(systemName: "mug.fill").foregroundStyle(Workshop.yellow).font(.title2).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(model.text("القهوة علينا. الشغل عليهم.", "Coffee’s on us. Work’s on them.")).font(.caption.weight(.semibold))
                         Text(model.text("مفاتيحك على الماك. المهام للخدمات اللي تختارها.", "Keys on your Mac. Tasks go to your chosen services.")).font(.caption2).foregroundStyle(.secondary)
@@ -116,6 +116,8 @@ struct WorkshopWindow: View {
                 }.padding(18)
             }
             .frame(width: 220).frame(maxHeight: .infinity).background(.bar)
+            // Each side is read to its end, not line by line across both.
+            .accessibilityElement(children: .contain)
                 Divider()
                 VStack(spacing: 0) {
                     if current.section.pages.count > 1 { tabs }
@@ -146,6 +148,7 @@ struct WorkshopWindow: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
+                .accessibilityElement(children: .contain)
             }
         }
         .task {
@@ -261,9 +264,10 @@ struct ProviderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("خدمة نصية متوافقة", "Compatible text service")).font(.headline)
-            TextField("HTTPS …/chat/completions", text: $endpoint).textFieldStyle(.roundedBorder)
-            TextField(model.text("معرّف الموديل", "Model ID"), text: $modelID).textFieldStyle(.roundedBorder)
+            TextField("HTTPS …/chat/completions", text: $endpoint).textFieldStyle(.roundedBorder).accessibilityLabel(model.text("رابط الخدمة", "Service address"))
+            WorkshopField(model.text("معرّف الموديل", "Model ID"), text: $modelID).textFieldStyle(.roundedBorder)
             SecureField(model.text("مفتاح اختياري للجلسة دي", "Optional key for this session"), text: $key)
+                .accessibilityLabel(model.text("مفتاح اختياري للجلسة دي", "Optional key for this session"))
                 .textFieldStyle(.roundedBorder)
             Text(model.text("حفظ الإعدادات مش بيبعت طلب. مفتاح الوصول بيختفي عند إغلاق التطبيق.", "Saving does not send a request. The access key is discarded when the app closes."))
                 .font(.caption).foregroundStyle(.secondary)

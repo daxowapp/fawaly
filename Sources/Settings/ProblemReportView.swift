@@ -17,9 +17,8 @@ struct ProblemReportView: View {
             }
             Text(model.text("التطبيق مش بيبعت أي حاجة لوحده. اكتب اللي حصل، وراجع التقرير اللي تحت، وبعدين انسخه أو افتحه على GitHub.", "The app sends nothing by itself. Write what happened, look at the report below, then copy it or open it on GitHub."))
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            TextField(model.text("إيه اللي حصل؟ وكنت بتعمل إيه؟", "What happened, and what were you doing?"), text: $words, axis: .vertical)
+            WorkshopField(model.text("إيه اللي حصل؟ وكنت بتعمل إيه؟", "What happened, and what were you doing?"), text: $words, arabic: model.arabic, axis: .vertical)
                 .lineLimit(3...6).textFieldStyle(.roundedBorder)
-                .writes(arabic: model.arabic)
             ScrollView {
                 Text(report.text(words)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)

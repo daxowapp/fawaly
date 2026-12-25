@@ -15,7 +15,7 @@ struct LongWorkHost: Sendable {
     func ensureRunning(now: Date = Date()) -> Bool {
         guard let open = try? LongWorkStore(root: configuration.root).open(), !open.isEmpty else { return false }
         guard let lock = try? configuration.lockLongWork() else { return true }
-        close(lock)
+        release(lock: lock)
         if let last = try? lastStart.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
            (0..<Self.patience).contains(now.timeIntervalSince(last)) { return false }
         let launcher = ClientLauncher(root: configuration.root).url

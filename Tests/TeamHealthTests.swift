@@ -149,8 +149,8 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let own = try configuration.lockAssistant(.kimi)
     log.recoverInterrupted(configuration)
     #expect(try log.recent().allSatisfy { $0.status == "running" }, "its worker still holds its lock")
-    own.forEach { close($0) }
-    let other = try configuration.lockAssistant(.zai); defer { other.forEach { close($0) } }
+    own.forEach { release(lock: $0) }
+    let other = try configuration.lockAssistant(.zai); defer { other.forEach { release(lock: $0) } }
     log.recoverInterrupted(configuration)
     let jobs = try log.recent()
     #expect(jobs.first { $0.id == lost.id }?.status == "interrupted" && jobs.first { $0.id == lost.id }?.reviewRequired == true)

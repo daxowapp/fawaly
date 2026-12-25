@@ -33,7 +33,7 @@ struct ComparisonPage: View {
                             ForEach(model.nativeAgents, id: \.self) { Text($0.label).tag($0) }
                         }
                     }
-                    TextField(model.text("الشغل المطلوب، الملفات المسموحة، والاختبارات", "Task, allowed files, and acceptance checks"), text: $brief, axis: .vertical).writes(arabic: model.arabic)
+                    WorkshopField(model.text("الشغل المطلوب، الملفات المسموحة، والاختبارات", "Task, allowed files, and acceptance checks"), text: $brief, arabic: model.arabic, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(4...8)
                     Text(model.text("كل محاولة بتتحسب على حساب المساعد المختار: اشتراكه، أو رصيده لو بالدفع حسب الاستخدام. التنفيذ بالتتابع؛ الملفات والنتائج محفوظة للمراجعة.", "Each attempt counts against the selected assistant’s account: its subscription, or its balance if it bills per use. Attempts run in sequence; files and results are kept for review.")).font(.caption).foregroundStyle(.secondary)
                     HStack {
@@ -143,7 +143,7 @@ private struct ComparisonResultCard: View {
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
                 }
                 if !running {
-                    TextField(model.text("نتيجة مراجعتك واختباراتك قبل اختيار الفائز", "Your inspection and test evidence before choosing a winner"), text: $note, axis: .vertical).writes(arabic: model.arabic).textFieldStyle(.roundedBorder)
+                    WorkshopField(model.text("نتيجة مراجعتك واختباراتك قبل اختيار الفائز", "Your inspection and test evidence before choosing a winner"), text: $note, arabic: model.arabic, axis: .vertical).textFieldStyle(.roundedBorder)
                 }
                 if let winner = session.winner {
                     Label(model.text("اختيارك: \(winner.label)", "Your choice: \(winner.label)"), systemImage: "trophy.fill").foregroundStyle(Workshop.yellow)

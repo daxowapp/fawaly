@@ -39,14 +39,18 @@ private struct TeamIssueRow: View {
                 if issue.problem == .primarySignedOut, !setup.primarySigningIn {
                     Button(model.text("بستخدم تطبيق سطح المكتب بس", "I only use the desktop app")) { model.useDesktopPrimary() }.disabled(setup.busy)
                 }
-                if let title { Button(title, action: act).disabled(model.busy || model.movingApp || setup.busy) }
+                if let title {
+                    // Several of these can share a name, so what each one settles is read with it.
+                    Button(title, action: act).disabled(model.busy || model.movingApp || setup.busy)
+                        .accessibilityHint(issue.text(arabic: model.arabic))
+                }
             }
             if issue.problem == .oldCopies {
                 ForEach(model.placement.leftovers, id: \.url) { copy in
                     Text(copy.version + " · " + copy.url.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
-            if issue.action == .signIn, let agent = issue.agent { ConnectionList(setup: setup, agents: [agent], onlyActions: narrow) }
+            if issue.action == .signIn, let agent = issue.agent { ConnectionList(setup: setup, agents: [agent], named: true, narrow: narrow) }
             if issue.action == .signInPrimary { primarySignIn }
         }
     }
@@ -196,13 +200,13 @@ private struct ReadinessStepView: View {
             Group {
                 if case .needs(let issues) = status { TeamIssueList(issues: issues, open: open) }
                 if step == .assistants, status != .waiting, status != .checking {
-                    ForEach(assistants, id: \.self) { AssistantReadinessRow(agent: $0, blocked: blocked(status, $0)) }
+                    ForEach(assistants.filter { !blocked(status, $0) }, id: \.self) { AssistantReadinessRow(agent: $0) }
                 }
             }.padding(.leading, 28)
         }
     }
 
-    /// An assistant that still needs a key or a sign-in has nothing to test.
+    /// An assistant that still needs a key or a sign-in is named above, and has nothing to test.
     private func blocked(_ status: Readiness.Status, _ agent: EngineAgent) -> Bool {
         guard case .needs(let issues) = status else { return false }
         return issues.contains { $0.agent == agent && [.signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused].contains($0.problem) }
@@ -258,7 +262,6 @@ private struct ReadinessStepView: View {
 private struct AssistantReadinessRow: View {
     @EnvironmentObject private var model: AppModel
     let agent: EngineAgent
-    let blocked: Bool
     @State private var confirming = false
 
     var body: some View {
@@ -270,7 +273,7 @@ private struct AssistantReadinessRow: View {
                 if model.assistantTests[agent] == .running {
                     WorkshopSpinner()
                     Text(model.text("بنجرّبه…", "Testing…")).font(.caption)
-                } else if !blocked {
+                } else {
                     if failure == nil, let answered = model.lastAnswer(agent) {
                         Label { Text(model.text("ردّ ", "Answered ") + WorkshopCopy.time(answered, arabic: model.arabic, year: false)) } icon: { Image(systemName: "checkmark.circle.fill") }
                             .font(.caption).foregroundStyle(Workshop.success)

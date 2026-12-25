@@ -313,14 +313,18 @@ struct LongWorkStatus: Identifiable, Equatable, Sendable {
 
     func summary(arabic: Bool) -> String {
         var parts = [arabic ? "خلص \(progress.done) من \(progress.total)" : "\(progress.done) of \(progress.total) done"]
-        if progress.running > 0 { parts.append(arabic ? "\(progress.running) شغالين دلوقتي" : "\(progress.running) under way") }
-        if progress.failed > 0 { parts.append(arabic ? "\(progress.failed) ما نفعوش" : "\(progress.failed) did not work out") }
-        if progress.skipped > 0 { parts.append(arabic ? "\(progress.skipped) اتوقفوا" : "\(progress.skipped) stopped") }
+        if progress.running > 0 { parts.append(arabic ? Self.people(progress.running, "شغّال", "شغالين") + " دلوقتي" : "\(progress.running) under way") }
+        if progress.failed > 0 { parts.append(arabic ? Self.people(progress.failed, "ما نفعش", "ما نفعوش") : "\(progress.failed) did not work out") }
+        if progress.skipped > 0 { parts.append(arabic ? Self.people(progress.skipped, "اتوقف", "اتوقفوا") : "\(progress.skipped) stopped") }
         if work.state == .running, work.waiting == nil, let seconds = progress.secondsLeft, seconds >= 60 {
             let time = Self.duration(seconds, arabic: arabic)
             parts.append(arabic ? "فاضل حوالي \(time)" : "about \(time) left")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private static func people(_ count: Int, _ one: String, _ many: String) -> String {
+        switch count { case 1: "واحد " + one; case 2: "اتنين " + many; default: "\(count) " + many }
     }
 
     private static func duration(_ seconds: Int, arabic: Bool) -> String {

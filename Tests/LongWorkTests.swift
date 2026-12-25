@@ -307,6 +307,10 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     for (seconds, words) in [(60, "دقيقة"), (120, "دقيقتين"), (300, "5 دقايق"), (1_800, "30 دقيقة"), (7_200, "ساعتين"), (25_200, "7 ساعات"), (72_000, "20 ساعة"), (172_800, "يومين"), (432_000, "5 أيام")] {
         #expect(summary(seconds).hasSuffix("فاضل حوالي " + words), "\(summary(seconds))")
     }
+    for (count, words) in [(1, "واحد شغّال دلوقتي · واحد ما نفعش · واحد اتوقف"), (2, "اتنين شغالين دلوقتي · اتنين ما نفعوش · اتنين اتوقفوا"), (3, "3 شغالين دلوقتي · 3 ما نفعوش · 3 اتوقفوا")] {
+        let progress = LongWorkProgress(total: 9, done: 0, running: count, failed: count, skipped: count)
+        #expect(LongWorkStatus(work: LongWork(title: "t", primary: .claude, workspace: nil, timeout: 60), progress: progress).summary(arabic: true) == "خلص 0 من 9 · " + words)
+    }
     let wait = LongWait(reason: .limits, until: Date().addingTimeInterval(60))
     #expect(!wait.text(arabic: true).contains("M") && wait.text(arabic: true).contains("حوالي"))
 }

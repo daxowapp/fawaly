@@ -65,7 +65,7 @@ struct Checkpoints: Sendable {
         fileprivate init(_ store: Checkpoints, _ job: UUID, _ project: URL, _ before: WorkspaceInventory, _ unsaved: Set<String>, _ lock: Int32) {
             self.store = store; self.job = job; self.project = project; self.before = before; self.unsaved = unsaved; self.lock = lock
         }
-        deinit { close(lock) }
+        deinit { release(lock: lock) }
 
         /// A task whose changes could not be kept is still a finished task.
         func finish(_ after: WorkspaceInventory, changed: [String]) {
@@ -82,7 +82,7 @@ struct Checkpoints: Sendable {
         let open = Opened(project: project.path, owned: owned, files: now.files, folders: now.folders, unsaved: unsaved)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        do { try encoder.encode(open).write(to: opened(job), options: .atomic) } catch { close(lock); throw error }
+        do { try encoder.encode(open).write(to: opened(job), options: .atomic) } catch { release(lock: lock); throw error }
         return Point(self, job, project, now, unsaved, lock)
     }
 
@@ -111,7 +111,7 @@ struct Checkpoints: Sendable {
     func recover(_ job: UUID) -> WorkspaceInventory.Changes? {
         guard let data = try? Data(contentsOf: opened(job)), let open = try? PropertyListDecoder().decode(Opened.self, from: data),
               let lock = try? hold(LOCK_SH) else { return nil }
-        defer { close(lock) }
+        defer { release(lock: lock) }
         let project = URL(fileURLWithPath: open.project)
         guard let after = WorkspaceInventory(project) else { return nil }
         let changed = after.changed(since: open.files).filter { path in open.owned.map { $0.contains { path == $0 || path.hasPrefix($0 + "/") } } ?? true }
@@ -168,9 +168,9 @@ struct Checkpoints: Sendable {
         guard var record = load(job) else { throw FawalyError.invalid("This task can no longer be taken back.") }
         let project = URL(fileURLWithPath: record.project)
         let holder = try EngineConfiguration(root: root).lockProject(project)
-        defer { close(holder) }
+        defer { release(lock: holder) }
         let lock = try hold(LOCK_SH)
-        defer { close(lock) }
+        defer { release(lock: lock) }
         guard let now = WorkspaceInventory(project) else { throw FawalyError.invalid("The project folder could not be read.") }
         let plan = plan(record, now), back = record.undone == nil
         guard partly || plan.complete else { throw FawalyError.invalid("Some of these files changed after this task.") }
@@ -286,7 +286,7 @@ struct Checkpoints: Sendable {
     /// Forgets tasks older than a month and every copy no task needs. Not while one runs.
     func trim(now: Date = Date()) {
         guard FileManager.default.fileExists(atPath: folder.path), let lock = try? hold(LOCK_EX) else { return }
-        defer { close(lock) }
+        defer { release(lock: lock) }
         let files = FileManager.default, oldest = now.addingTimeInterval(-Double(Self.days) * 86_400)
         var needed: Set<String> = []
         for name in (try? files.contentsOfDirectory(atPath: folder.appendingPathComponent("tasks").path)) ?? [] {

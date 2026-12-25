@@ -82,7 +82,7 @@ struct ComparisonStore: Sendable {
             let lockURL = root.appendingPathComponent("comparisons/" + candidate.id.uuidString + "/owner.lock")
             let fd = open(lockURL.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
             guard fd >= 0 else { continue }
-            defer { close(fd) }
+            defer { release(lock: fd) }
             guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { continue }
             // The previous owner may have finished after the discovery read.
             guard var session = try read(candidate.id), session.runs.contains(where: { $0.status == "running" || $0.status == "waiting" }) else { continue }
@@ -133,7 +133,7 @@ struct ComparisonRunner: Sendable {
             if owner >= 0 { close(owner) }
             throw FawalyError.invalid("The comparison could not acquire its session lock.")
         }
-        defer { close(owner) }
+        defer { release(lock: owner) }
         var session = ComparisonSession(id: copies.id, project: project.path, commit: copies.commit, brief: brief, runs: agents.map { .init(agent: $0) })
         let store = ComparisonStore(root: configuration.root)
         try store.save(session)

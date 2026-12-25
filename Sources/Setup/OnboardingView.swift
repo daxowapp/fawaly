@@ -168,7 +168,7 @@ struct ConnectionStatus: View {
     var body: some View {
         HStack {
             if busy { WorkshopSpinner() }
-            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? Workshop.success : .secondary) }
+            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? Workshop.success : .secondary).accessibilityHidden(true) }
             Text(agent.label).font(.callout.weight(.semibold))
             Spacer()
             Text(status).font(.caption).foregroundStyle(phase == .connected ? Workshop.success : .secondary)
@@ -195,15 +195,17 @@ struct ConnectionList: View {
     @ObservedObject var setup: SetupCoordinator
     let agents: [EngineAgent]
     /// The place it is shown in already names the assistant and says what it needs.
-    var onlyActions = false
+    var named = false
+    /// Without the links to its service, where there is little room.
+    var narrow = false
     @State private var editing: AssistantEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             ForEach(agents, id: \.self) { agent in
                 VStack(alignment: .leading, spacing: 8) {
-                    if !onlyActions || setup.activeAgent == agent { ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available) }
-                    if !onlyActions { ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion) }
+                    if !named || setup.activeAgent == agent { ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available) }
+                    if !narrow { ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion) }
                     if case .failed(let issue) = setup.phases[agent] {
                         Text(model.text("الربط ما اكتملش. جرّب تاني، أو ارجع لتجهيز الخدمات.", "Connection was not completed. Try again, or return to service preparation."))
                             .font(.caption).foregroundStyle(Workshop.warning)
@@ -238,7 +240,7 @@ struct ConnectionList: View {
                         }
                     }
                 }
-                if !onlyActions { Divider() }
+                if !named { Divider() }
             }
         }
         .disabled(model.busy)

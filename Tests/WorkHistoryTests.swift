@@ -26,6 +26,28 @@ import Testing
     #expect(try history.trim(now: now) == 0 && WorkLog(root: root).signature == signature, "nothing is written without a reason")
 }
 
+@Test func aLongLogSaysHowMuchItHoldsAndSearchReachesTheOldest() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-long-log-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = TeamJobLog(root: root), extra = 5, total = TeamActivitySnapshot.mostJobs + extra
+    #expect(try log.count() == 0)
+    try log.save(TeamJob(primary: .claude, worker: .kimi, title: "0", status: "completed", started: Date(timeIntervalSince1970: 0)))
+    // One write for the rest, because a thousand separate ones take seconds.
+    try WorkLog(root: root).database { handle in
+        let copies = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < \(total - 1)), old AS (SELECT id, CAST(payload AS TEXT) AS text FROM team_jobs) "
+            + "INSERT INTO team_jobs SELECT printf('00000000-0000-4000-8000-%012d', i), i, CAST(replace(replace(text, id, printf('00000000-0000-4000-8000-%012d', i)), '\"title\":\"0\"', '\"title\":\"' || i || '\"') AS BLOB) FROM n, old"
+        #expect(sqlite3_exec(handle, copies, nil, nil, nil) == SQLITE_OK)
+    }
+    let logs = try #require(TeamActivitySnapshot.read(root: root, known: nil).logs)
+    #expect(logs.jobs.count == TeamActivitySnapshot.mostJobs && logs.saved == total)
+    #expect(!logs.jobs.contains { $0.title == "0" })
+    var newest = logs.jobs
+    newest[0].result = "Changed since"
+    let all = TasksLedgerQuery.joined(newest, try log.load(limit: nil).jobs)
+    #expect(all.count == total && all.contains { $0.title == "0" })
+    #expect(all.first { $0.id == newest[0].id }?.result == "Changed since", "the copy the window already had is the newer one")
+}
+
 /// The app asks for the running jobs every few seconds, also while long work saves thousands of them.
 @Test func findingTheRunningJobsDoesNotReadTheWholeHistory() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-running-" + UUID().uuidString)

@@ -139,7 +139,7 @@ extension EngineBridge {
         // The primary and the team are checked before anything starts.
         if case .nobody = choose(orders[0], state) { _ = try select(nil, kind: orders[0].kind) }
         let project = try workspace.map(configuration.lockProject)
-        defer { project.map { _ = close($0) } }
+        defer { project.map { release(lock: $0) } }
         let before = workspace.flatMap { WorkspaceInventory($0) }
         let together = inOrder || state.delegationPolicy?.oneAtATime == true ? 1 : parts.count
         var report = orders.enumerated().map { BatchResult.Part(number: $0 + 1, title: $1.title) }

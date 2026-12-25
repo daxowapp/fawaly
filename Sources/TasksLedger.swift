@@ -193,6 +193,13 @@ enum TasksLedgerQuery {
         }
     }
 
+    /// The newest jobs with the older ones. A job can be in both, and the newer copy is right.
+    static func joined(_ newest: [TeamJob], _ older: [TeamJob]) -> [TeamJob] {
+        guard !older.isEmpty else { return newest }
+        let known = Set(newest.map(\.id))
+        return newest + older.filter { !known.contains($0.id) }
+    }
+
     static func filtered(work: [WorkItem], jobs: [TeamJob], filter: LedgerFilter, search: String) -> [LedgerEntry] {
         entries(work: work, jobs: jobs).filter { $0.matches(filter) && matches($0, query: search) }
     }
@@ -219,10 +226,17 @@ struct TasksLedger: View {
     /// What the search found. Nil without one.
     @State private var found: Set<UUID>?
 
-    private struct Search: Equatable { let words: String, work: [WorkItem], jobs: [TeamJob] }
+    /// Read only when the user asks for them or searches, because there can be thousands.
+    @State private var older: [TeamJob]?
+    @State private var readingOlder = false
+
+    private struct Search: Equatable { let words: String, work: [WorkItem], jobs: [TeamJob], older: Int? }
+
+    private var jobs: [TeamJob] { TasksLedgerQuery.joined(model.teamJobs, older ?? []) }
+    private var hidden: Int { older == nil && model.teamJobs.count >= TeamActivitySnapshot.mostJobs ? max(0, model.savedJobs - model.teamJobs.count) : 0 }
 
     var body: some View {
-        let all = TasksLedgerQuery.entries(work: model.state.work, jobs: model.teamJobs)
+        let all = TasksLedgerQuery.entries(work: model.state.work, jobs: jobs)
         let entries = all.filter { $0.matches(filter) && found?.contains($0.id) != false }
         VStack(alignment: .leading, spacing: 14) {
             controls(all)
@@ -233,15 +247,24 @@ struct TasksLedger: View {
                     ForEach(entries) { entry in LedgerEntryRow(entry: entry) }
                 }
             }
-        }.task(id: Search(words: search, work: model.state.work, jobs: model.teamJobs)) { await look() }
+        }.task(id: Search(words: search, work: model.state.work, jobs: model.teamJobs, older: older?.count)) { await look() }
+    }
+
+    private func readOlder() async {
+        guard hidden > 0, !readingOlder else { return }
+        readingOlder = true
+        older = await model.everyJob()
+        readingOlder = false
     }
 
     /// A long log takes a moment to read through, so it never holds up typing.
     private func look() async {
-        let words = search, work = model.state.work, jobs = model.teamJobs
-        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { found = nil; return }
+        guard !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { found = nil; return }
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return }
+        await readOlder()
+        guard !Task.isCancelled else { return }
+        let words = search, work = model.state.work, jobs = jobs
         let ids = await Task.detached(priority: .userInitiated) {
             Set(TasksLedgerQuery.filtered(work: work, jobs: jobs, filter: .all, search: words).map(\.id))
         }.value
@@ -250,7 +273,7 @@ struct TasksLedger: View {
 
     private func controls(_ all: [LedgerEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search).writes(arabic: model.arabic)
+            WorkshopField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search, arabic: model.arabic)
                 .textFieldStyle(.roundedBorder)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -259,6 +282,14 @@ struct TasksLedger: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+            if hidden > 0 {
+                HStack(spacing: 10) {
+                    Text(model.text("ظاهر هنا أحدث \(model.teamJobs.count) مهمة من \(model.savedJobs). البحث بيشمل الكل.", "These are the newest \(model.teamJobs.count) of \(model.savedJobs) tasks. Search covers all of them."))
+                        .font(.caption).foregroundStyle(Workshop.quiet)
+                    Button(model.text("اعرض الأقدم كمان", "Show the older ones too")) { Task { await readOlder() } }.controlSize(.small).disabled(readingOlder)
+                    if readingOlder { WorkshopSpinner(name: model.text("بنقرا السجل", "Reading the history")) }
+                }
             }
         }
     }

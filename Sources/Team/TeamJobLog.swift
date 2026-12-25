@@ -125,6 +125,16 @@ struct TeamJobLog: Sendable {
         }
     }
 
+    func count() throws -> Int {
+        try database { handle in
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, "SELECT COUNT(*) FROM team_jobs", -1, &statement, nil) == SQLITE_OK else { throw failure }
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw failure }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+    }
+
     static let failuresInARow = 3
 
     /// Whether an assistant's latest tasks all failed today, with no answer from it since.
@@ -143,7 +153,7 @@ struct TeamJobLog: Sendable {
         func open() -> [TeamJob] { ((try? running()) ?? []).filter { $0.started < settled } }
         for agent in Set(open().map(\.worker)) {
             guard let locks = try? configuration.lockAssistant(agent) else { continue }
-            defer { locks.forEach { close($0) } }
+            defer { locks.forEach { release(lock: $0) } }
             // Read again, because it may have finished just before the lock was taken.
             for job in open() where job.worker == agent { interrupt(job) }
         }
@@ -220,6 +230,8 @@ struct TeamActivitySnapshot: Sendable {
     static let mostJobs = 1_000
     struct Logs: Sendable {
         let jobs: [TeamJob]
+        /// How many are kept, with the ones too old for `jobs`.
+        let saved: Int
         let consults: [ConsultRecord]
         let unreadable: Int
         let longWork: [LongWorkStatus]
@@ -239,13 +251,13 @@ struct TeamActivitySnapshot: Sendable {
         let before = WorkLog(root: root).signature
         if let known, before == known { return snapshot }
         do {
-            let jobs = try TeamJobLog(root: root).load(limit: mostJobs)
+            let log = TeamJobLog(root: root), jobs = try log.load(limit: mostJobs), saved = try log.count()
             let consults = try ConsultLog(root: root).load(), long = try LongWorkStatus.current(root: root)
             // The two reads use separate connections. A commit between them, or
             // between the first check and the reads, changes the file, so the
             // signature is kept only when it is the same before and after.
             let after = WorkLog(root: root).signature
-            snapshot.logs = Logs(jobs: jobs.jobs, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable, longWork: long,
+            snapshot.logs = Logs(jobs: jobs.jobs, saved: saved, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable, longWork: long,
                                  signature: before == after ? after : nil)
         } catch { snapshot.failure = error.localizedDescription }
         return snapshot

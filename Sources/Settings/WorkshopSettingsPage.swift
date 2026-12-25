@@ -36,7 +36,7 @@ struct WorkshopSettingsPage: View {
                         HStack {
                             Button(model.text("جرّب تنبيه", "Send test notification")) { testNotification() }
                                 .disabled(sendingTestNotification)
-                            if sendingTestNotification { WorkshopSpinner() }
+                            if sendingTestNotification { WorkshopSpinner(name: model.text("بنبعت التنبيه", "Sending the notification")) }
                         }
                     }
                     if let notificationFeedback { Text(notificationFeedback).font(.caption).foregroundStyle(.secondary) }
@@ -57,7 +57,7 @@ struct WorkshopSettingsPage: View {
                     HStack {
                         Button(model.text("راجع الحسابات دلوقتي", "Check accounts now")) { Task { await model.checkAccountsNow() } }
                             .disabled(model.checkingAccounts || model.showOnboarding || model.teamJobs.contains(where: { $0.status == "running" }))
-                        if model.checkingAccounts { WorkshopSpinner() }
+                        if model.checkingAccounts { WorkshopSpinner(name: model.text("بنراجع الحسابات", "Checking accounts")) }
                     }
                     if let summary = model.accountCheckSummary { Text(summary).font(.caption) }
                 }

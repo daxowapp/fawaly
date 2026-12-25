@@ -159,7 +159,7 @@ struct DeveloperDailyPage: View {
     @ViewBuilder private var refreshControls: some View {
         Label(model.text("فكرة مفيدة لوردية النهارده", "One useful idea for today's shift"), systemImage: "newspaper").font(.headline)
         Spacer(minLength: 0)
-        if daily.working { WorkshopSpinner().accessibilityLabel(model.text("بنحدّث الأخبار", "Refreshing news")) }
+        if daily.working { WorkshopSpinner(name: model.text("بنحدّث الأخبار", "Refreshing news")) }
         Button(model.text("تحديث الأخبار", "Refresh news")) { refreshID += 1 }.disabled(daily.working)
     }
     private var topicFilter: some View {
@@ -169,7 +169,7 @@ struct DeveloperDailyPage: View {
         }.frame(maxWidth: 250)
     }
     private var searchField: some View {
-        TextField(model.text("ابحث في العناوين والمصادر", "Search headlines and sources"), text: $search).writes(arabic: model.arabic).textFieldStyle(.roundedBorder).frame(minWidth: 150)
+        WorkshopField(model.text("ابحث في العناوين والمصادر", "Search headlines and sources"), text: $search, arabic: model.arabic).textFieldStyle(.roundedBorder).frame(minWidth: 150)
     }
     @ViewBuilder private func metadata(_ article: DailyArticle) -> some View {
         Text(article.source?.name ?? model.text("الناشر", "Publisher")).font(.caption.weight(.semibold))

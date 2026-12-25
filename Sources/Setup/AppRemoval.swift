@@ -12,7 +12,7 @@ struct AppRemoval: Sendable {
         for work in try works.open() { try works.move(work.id, from: [.running], to: .paused) }
         let clock = ContinuousClock(), deadline = clock.now.advanced(by: patience)
         while true {
-            if let lock = try configuration.lockLongWork() { close(lock); break }
+            if let lock = try configuration.lockLongWork() { release(lock: lock); break }
             guard clock.now < deadline else { throw FawalyError.invalid(Self.working) }
             try await Task.sleep(for: .milliseconds(250))
         }

@@ -54,7 +54,7 @@ private struct ToolFixture {
     let locks = try EngineConfiguration(root: fixture.root).lockAssistant(.kimi)
     #expect(try await fixture.updater("new").update(.kimi) == .busy)
     #expect(fixture.content == "old" && fixture.updater("new").due().isEmpty && fixture.folders.isEmpty)
-    locks.forEach { close($0) }
+    locks.forEach { release(lock: $0) }
     #expect(try await fixture.updater("new").update(.kimi) == .updated)
 }
 

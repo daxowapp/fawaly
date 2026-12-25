@@ -84,6 +84,6 @@ private struct RemovalFixture {
     let locks = try configuration.lockAssistant(.kimi)
     await #expect(throws: FawalyError.self) { try await removal.settle(patience: .zero) }
     #expect(try works.work(work.id)?.state == .paused, "it goes on when the user resumes it")
-    locks.forEach { close($0) }
+    locks.forEach { release(lock: $0) }
     try await removal.settle(patience: .zero)
 }

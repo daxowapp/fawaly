@@ -14,9 +14,9 @@ final class WorkActivityLease {
             guard try !ComparisonStore(root: root).recent().contains(where: {
                 $0.runs.contains { ["running", "waiting"].contains($0.status) }
             }) else { throw FawalyError.invalid("A comparison is still active. Wait for it to finish.") }
-        } catch { close(descriptor); descriptor = -1; throw error }
+        } catch { release(lock: descriptor); descriptor = -1; throw error }
     }
-    deinit { if descriptor >= 0 { close(descriptor) } }
+    deinit { if descriptor >= 0 { release(lock: descriptor) } }
 }
 
 @MainActor

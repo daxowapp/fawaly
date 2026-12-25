@@ -99,7 +99,7 @@ struct APIServiceEditor: View {
                 if let signInFeedback { Text(signInFeedback).font(.caption) }
             }
             if !byPlan {
-                TextField(text("رابط الطلب الكامل", "Full request endpoint"), text: $endpoint).textFieldStyle(.roundedBorder).environment(\.layoutDirection, .leftToRight)
+                WorkshopField(text("رابط الطلب الكامل", "Full request endpoint"), text: $endpoint).textFieldStyle(.roundedBorder)
             }
             if [.openAIAPI, .anthropicAPI].contains(agent) {
                 Picker(text("صيغة الخدمة", "API format"), selection: $format) {
@@ -107,16 +107,16 @@ struct APIServiceEditor: View {
                     Text("Anthropic-compatible").tag(APIAssistant.Format.anthropic)
                 }
             }
-            TextField(text("معرّف الموديل", "Model ID"), text: $model).textFieldStyle(.roundedBorder).environment(\.layoutDirection, .leftToRight)
+            WorkshopField(text("معرّف الموديل", "Model ID"), text: $model).textFieldStyle(.roundedBorder)
             if !availableModels.isEmpty {
-                TextField(text("ابحث باسم الموديل أو الشركة", "Search model or provider"), text: $modelSearch).writes(arabic: arabic).textFieldStyle(.roundedBorder)
+                WorkshopField(text("ابحث باسم الموديل أو الشركة", "Search model or provider"), text: $modelSearch, arabic: arabic).textFieldStyle(.roundedBorder)
                 Picker(text("الموديلات المتاحة", "Available models"), selection: $model) {
                     Text(text("اختار موديل…", "Choose a model…")).tag("")
                     ForEach(displayedModels, id: \.self) { Text($0).tag($0) }
                 }
                 Text(text("\(displayedModels.count) موديل في القائمة", "\(displayedModels.count) models listed")).font(.caption).foregroundStyle(.secondary)
             }
-            SecureField(keyPlaceholder, text: $key).textFieldStyle(.roundedBorder).focused($typingKey)
+            SecureField(keyPlaceholder, text: $key).accessibilityLabel(keyPlaceholder).textFieldStyle(.roundedBorder).focused($typingKey)
             if format == .openAI {
                 Button(text("اقرأ الموديلات المتاحة", "Load available models")) { loadModels() }
                 Text(text("قراءة القائمة مش مهمة للموديل. للمساعد المحلي افتح Ollama أو LM Studio وحمّل موديل الأول.", "Listing models is not a generation task. For local assistants, open Ollama or LM Studio and load a model first.")).font(.caption).foregroundStyle(.secondary)
@@ -148,7 +148,7 @@ struct APIServiceEditor: View {
                     Button(text("إزالة الربط والمفتاح", "Remove connection & key"), role: .destructive) { remove() }.disabled(working)
                 }
                 Spacer()
-                if working { WorkshopSpinner() }
+                if working { WorkshopSpinner(name: text("لحظات…", "Working…")) }
                 Button(text("حفظ واختبار", "Save & test")) { saveAndTest() }.disabled(working || model.isEmpty || needsPlanKey && key.isEmpty)
                 if authorizedKey { Button(text("احفظ الربط", "Save connection")) { saveAuthorizedConnection() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working || model.isEmpty) }
                 if localSettingsOnly { Button(text("احفظ الإعدادات", "Save settings")) { saveLocalSettings() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working) }
@@ -220,7 +220,7 @@ struct APIServiceEditor: View {
             let value = try profile()
             try ClientLauncher(root: root).refuseSecondCopy(Bundle.main.executableURL)
             let locks = try EngineConfiguration(root: root).lockAssistant(agent)
-            defer { locks.forEach { close($0) } }
+            defer { locks.forEach { release(lock: $0) } }
             try APIAssistantKeychain.save(key, for: value)
             try APIAssistantStore(root: root).save(value)
             key = ""; changed(true); dismiss()
@@ -243,7 +243,7 @@ struct APIServiceEditor: View {
                 // A plan runs as a worker, which cannot start while its assistant is locked.
                 if profile.usesPlan { try await testPlan(profile, credential) }
                 let locks = try EngineConfiguration(root: root).lockAssistant(agent)
-                defer { locks.forEach { close($0) } }
+                defer { locks.forEach { release(lock: $0) } }
                 if !profile.usesPlan {
                     var worker = APIWorker(root: root)
                     worker.credential = { _ in credential }
@@ -266,7 +266,7 @@ struct APIServiceEditor: View {
     private func remove() {
         do {
             let locks = try EngineConfiguration(root: root).lockAssistant(agent)
-            defer { locks.forEach { close($0) } }
+            defer { locks.forEach { release(lock: $0) } }
             if let old = try APIAssistantStore(root: root).load(agent) { try APIAssistantKeychain.remove(old) }
             try APIAssistantStore(root: root).remove(agent)
             key = ""; changed(false); dismiss()
@@ -276,7 +276,7 @@ struct APIServiceEditor: View {
         guard localSettingsOnly else { return }
         do {
             let locks = try EngineConfiguration(root: root).lockAssistant(agent)
-            defer { locks.forEach { close($0) } }
+            defer { locks.forEach { release(lock: $0) } }
             try APIAssistantStore(root: root).save(profile())
             changed(true); dismiss()
         } catch { issue = WorkshopCopy.problem(error, arabic: arabic) }

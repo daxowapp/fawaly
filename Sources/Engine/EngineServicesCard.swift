@@ -72,7 +72,7 @@ private struct EngineConnections: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Image(systemName: ready(profile) ? "checkmark.circle.fill" : "pause.circle")
-                                .foregroundStyle(ready(profile) ? Workshop.success : Workshop.warning)
+                                .foregroundStyle(ready(profile) ? Workshop.success : Workshop.warning).accessibilityHidden(true)
                             Text(profile.agent.label).font(.callout.weight(.semibold))
                             Spacer()
                             Text(!profile.enabled ? model.text("متوقف مؤقتًا", "Paused") : ready(profile)

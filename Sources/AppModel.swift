@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     nonisolated static let connected = "connected-text"
 
     @Published private(set) var state = WorkshopState()
+    /// The newest jobs. The log can hold more, and `savedJobs` counts them all.
     @Published private(set) var teamJobs: [TeamJob] = []
+    @Published private(set) var savedJobs = 0
     @Published private(set) var consults: [ConsultRecord] = []
     @Published private(set) var longWork: [LongWorkStatus] = []
     @Published private(set) var nativeAgents: [EngineAgent] = []
@@ -148,10 +150,11 @@ final class AppModel: ObservableObject {
         do {
             try consultLog.expireOpen(now: Date())
             let records = try consultLog.load()
-            let jobs = try TeamJobLog(root: engine.root).load(limit: TeamActivitySnapshot.mostJobs)
+            let log = TeamJobLog(root: engine.root), jobs = try log.load(limit: TeamActivitySnapshot.mostJobs)
             consults = records.records
             consultsRevision += 1
             teamJobs = jobs.jobs
+            savedJobs = try log.count()
             noteUnreadable(jobs.unreadable + records.unreadable)
         } catch { report(error) }
     }
@@ -186,6 +189,7 @@ final class AppModel: ObservableObject {
                 failed: ["failed", "cancelled"].contains(job.status), arabic: language) }
         }
         if logs.jobs != teamJobs { teamJobs = logs.jobs }
+        if logs.saved != savedJobs { savedJobs = logs.saved }
         if logs.longWork != longWork { announce(logs.longWork); longWork = logs.longWork }
         // A consultation saved here while the read was running is newer than
         // the snapshot; keep it and read again on the next check.
@@ -194,6 +198,12 @@ final class AppModel: ObservableObject {
             activitySignature = logs.signature
         } else { activitySignature = nil }
         noteUnreadable(logs.unreadable)
+    }
+
+    /// The whole log, also what is too old for `teamJobs`.
+    func everyJob() async -> [TeamJob] {
+        let root = engine.root
+        return await Task.detached(priority: .userInitiated) { try? TeamJobLog(root: root).load(limit: nil).jobs }.value ?? []
     }
 
     /// It reads the whole week, so not at every change.

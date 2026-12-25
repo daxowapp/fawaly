@@ -76,7 +76,7 @@ struct LongWorkRunner: Sendable {
         var mine = false
         repeat {
             guard let lock = try configuration.lockLongWork() else { return mine }
-            defer { close(lock) }
+            defer { release(lock: lock) }
             mine = true
             ProcessRecord.closeLeftovers(in: configuration.longProcesses)
             try store.recover()
@@ -89,7 +89,7 @@ struct LongWorkRunner: Sendable {
     /// True when it ended early to make room for a newer version of the app.
     private func serve() async throws -> Bool {
         var active: [Key: Active] = [:], projects: [String: Int32] = [:], ticking = false, offline = false, leaving = false
-        defer { projects.values.forEach { close($0) }; keepAwake(false) }
+        defer { projects.values.forEach { release(lock: $0) }; keepAwake(false) }
         return try await withThrowingTaskGroup(of: Event.self) { group in
             defer { group.cancelAll() }
             while true {
@@ -141,7 +141,7 @@ struct LongWorkRunner: Sendable {
                     try store.save(done.part, of: key.work)
                 }
                 for path in projects.keys where !active.values.contains(where: { $0.work.workspace == path }) {
-                    projects.removeValue(forKey: path).map { _ = close($0) }
+                    projects.removeValue(forKey: path).map { release(lock: $0) }
                 }
             }
         }

@@ -246,7 +246,7 @@ struct RelayView: View {
                     }
                     if found.isEmpty, model.health?.contains(where: \.needsUser) == true { ReadinessButton() }
                 }
-            } else { WorkshopSpinner() }
+            } else { WorkshopSpinner(name: model.text("بنشوف مين يقدر يستلم", "Finding who can take it")) }
         }
         .padding(18).frame(width: 430, alignment: .topLeading)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)

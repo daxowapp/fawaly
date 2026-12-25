@@ -22,9 +22,9 @@ struct ConsultationComposer: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 12) {
                 Text(model.text("استشارة جديدة", "New consultation")).font(.headline)
-                TextField(model.text("سؤالك", "Your question"), text: $question, axis: .vertical).writes(arabic: model.arabic)
+                WorkshopField(model.text("سؤالك", "Your question"), text: $question, arabic: model.arabic, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...5)
-                TextField(model.text("سياق اختياري", "Optional context"), text: $context, axis: .vertical).writes(arabic: model.arabic)
+                WorkshopField(model.text("سياق اختياري", "Optional context"), text: $context, arabic: model.arabic, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...7)
                 HStack {
                     Picker(model.text("المستشار", "Advisor"), selection: $provider) {
@@ -90,13 +90,13 @@ struct ConsultationActions: View {
         VStack(alignment: .leading, spacing: 8) {
             if record.rounds.count < model.roster.advisors.maxRounds && model.roster.advisors.mode != .off {
                 HStack {
-                    TextField(model.text("متابعة", "Follow-up"), text: $followUp).writes(arabic: model.arabic)
+                    WorkshopField(model.text("متابعة", "Follow-up"), text: $followUp, arabic: model.arabic)
                     Button(model.text("جولة تانية", "Another round")) {
                         if record.provider == AppModel.preview { sendFollowUp() } else { destination = model.state.provider?.url; confirm = true }
                     }.disabled(model.busy || followUp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            TextField(model.text("ملخص القرار (اختياري)", "Decision summary (optional)"), text: $summary).writes(arabic: model.arabic)
+            WorkshopField(model.text("ملخص القرار (اختياري)", "Decision summary (optional)"), text: $summary, arabic: model.arabic)
             HStack {
                 ForEach(ConsultDecision.allCases, id: \.self) { decision in
                     Button(AdvisorCopy.decision(decision, arabic: model.arabic)) {

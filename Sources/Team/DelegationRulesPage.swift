@@ -45,8 +45,8 @@ struct DelegationRulesPage<Header: View>: View {
                     if let primary = model.state.team?.primary, primary.takesDelegationRules { enforcementCard(primary) }
                     if geometry.size.width >= 760 {
                         HStack(alignment: .top, spacing: 16) {
-                            advisorCard.frame(width: 280)
-                            workerCard.frame(maxWidth: .infinity)
+                            advisorCard.frame(width: 280).accessibilityElement(children: .contain)
+                            workerCard.frame(maxWidth: .infinity).accessibilityElement(children: .contain)
                         }
                     } else {
                         VStack(spacing: 16) { advisorCard; workerCard }

@@ -37,6 +37,9 @@ enum AdvisorCopy {
         case .noDecision: arabic ? "ما اتسجّلش قرار" : "No decision recorded"
         }
     }
+    static func caller(_ caller: Rater, arabic: Bool) -> String {
+        caller == .human ? (arabic ? "إنت" : "You") : EngineAgent(rawValue: caller.rawValue)?.label ?? caller.rawValue
+    }
     static func round(_ status: String, arabic: Bool) -> String {
         switch status {
         case "completed": arabic ? "رد" : "Answered"
@@ -111,18 +114,19 @@ struct AdvisorPage: View {
                 Text(model.text("اختار مستشار شغّال من القائمة قبل ما تبدأ الاستشارة.", "Choose an enabled advisor from this list when you start a consultation.")).font(.caption).foregroundStyle(.secondary)
                 if settings.seats.isEmpty { Text(model.text("لسه مفيش مستشار.", "No advisor yet.")).foregroundStyle(.secondary) }
                 ForEach(Array(settings.seats.enumerated()), id: \.offset) { index, seat in
+                    let name = model.name(seat.provider)
                     HStack(spacing: 10) {
                         Text(String(format: "%02d", index + 1)).font(.caption.monospaced()).foregroundStyle(.secondary)
                         WorkerAvatar(id: seat.provider, size: 28)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(model.name(seat.provider)).font(.headline)
+                            Text(name).font(.headline)
                             Text(seat.model + (model.roster.providers[seat.provider]?.billing == .metered ? model.text(" · مدفوع — بالطلب بس", " · metered — explicit only") : "")).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle(model.text("شغّال", "On"), isOn: Binding(get: { seat.enabled }, set: { on in run { try await model.updateAdvisors { if $0.seats.indices.contains(index) { $0.seats[index].enabled = on } } } })).toggleStyle(.switch).labelsHidden()
-                        Button { run { try await model.updateAdvisors { if index > 0, $0.seats.indices.contains(index) { $0.seats.swapAt(index, index - 1) } } } } label: { Image(systemName: "chevron.up") }.disabled(index == 0).accessibilityLabel(model.text("قدّمه", "Move up"))
-                        Button { run { try await model.updateAdvisors { if $0.seats.indices.contains(index + 1) { $0.seats.swapAt(index, index + 1) } } } } label: { Image(systemName: "chevron.down") }.disabled(index == settings.seats.count - 1).accessibilityLabel(model.text("أخّره", "Move down"))
-                        Button(role: .destructive) { run { try await model.updateAdvisors { if $0.seats.indices.contains(index) { $0.seats.remove(at: index) } } } } label: { Image(systemName: "trash") }.accessibilityLabel(model.text("شيله", "Remove"))
+                        Toggle(model.text("\(name) شغّال", "\(name) is on"), isOn: Binding(get: { seat.enabled }, set: { on in run { try await model.updateAdvisors { if $0.seats.indices.contains(index) { $0.seats[index].enabled = on } } } })).toggleStyle(.switch).labelsHidden()
+                        Button { run { try await model.updateAdvisors { if index > 0, $0.seats.indices.contains(index) { $0.seats.swapAt(index, index - 1) } } } } label: { Image(systemName: "chevron.up") }.disabled(index == 0).accessibilityLabel(model.text("قدّم \(name)", "Move \(name) up"))
+                        Button { run { try await model.updateAdvisors { if $0.seats.indices.contains(index + 1) { $0.seats.swapAt(index, index + 1) } } } } label: { Image(systemName: "chevron.down") }.disabled(index == settings.seats.count - 1).accessibilityLabel(model.text("أخّر \(name)", "Move \(name) down"))
+                        Button(role: .destructive) { run { try await model.updateAdvisors { if $0.seats.indices.contains(index) { $0.seats.remove(at: index) } } } } label: { Image(systemName: "trash") }.accessibilityLabel(model.text("شيل \(name)", "Remove \(name)"))
                     }.buttonStyle(.borderless)
                 }
             }
@@ -140,8 +144,9 @@ struct AdvisorPage: View {
                             Text(consult.question).font(.subheadline).lineLimit(expanded.contains(consult.id) ? nil : 2)
                             Spacer()
                             Button { if expanded.contains(consult.id) { expanded.remove(consult.id) } else { expanded.insert(consult.id) } } label: { Image(systemName: expanded.contains(consult.id) ? "chevron.up" : "chevron.down") }.buttonStyle(.borderless)
+                                .accessibilityLabel(expanded.contains(consult.id) ? model.text("اقفل تفاصيل الاستشارة", "Hide this consultation") : model.text("افتح تفاصيل الاستشارة", "Show this consultation"))
                         }
-                        Text([consult.caller.rawValue, AdvisorCopy.reason(consult.reason, arabic: model.arabic), model.name(consult.provider) + " · " + consult.model, model.text("\(consult.rounds.count) جولة", "\(consult.rounds.count) round(s)"), consult.decision.map { AdvisorCopy.decision($0, arabic: model.arabic) } ?? AdvisorCopy.status(consult.status, arabic: model.arabic)].joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        Text([AdvisorCopy.caller(consult.caller, arabic: model.arabic), AdvisorCopy.reason(consult.reason, arabic: model.arabic), model.name(consult.provider) + " · " + consult.model, model.text("\(consult.rounds.count) جولة", "\(consult.rounds.count) round(s)"), consult.decision.map { AdvisorCopy.decision($0, arabic: model.arabic) } ?? AdvisorCopy.status(consult.status, arabic: model.arabic)].joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                         if expanded.contains(consult.id) {
                             ForEach(consult.rounds, id: \.index) { round in
                                 VStack(alignment: .leading, spacing: 4) {
@@ -180,9 +185,9 @@ struct AdvisorSeatSheet: View {
                             HStack {
                                 WorkerAvatar(id: id, size: 30); Text(model.name(id)).font(.headline); Spacer()
                                 Text(model.roster.providers[id]?.billing == .metered ? model.text("مدفوع — بالطلب بس", "Metered — explicit only") : model.roster.providers[id]?.billing == .local ? model.text("محلي", "Local") : model.text("اشتراك", "Subscription")).font(.caption).foregroundStyle(.secondary)
-                                Image(systemName: provider == id ? "checkmark.circle.fill" : "circle").foregroundStyle(provider == id ? Workshop.yellow : .secondary)
+                                Image(systemName: provider == id ? "checkmark.circle.fill" : "circle").foregroundStyle(provider == id ? Workshop.yellow : .secondary).accessibilityHidden(true)
                             }.padding(10).contentShape(Rectangle()).background(Workshop.card, in: RoundedRectangle(cornerRadius: 12))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityAddTraits(provider == id ? .isSelected : [])
                     }
                     if !provider.isEmpty {
                         if needsSetup(provider) || models.isEmpty {

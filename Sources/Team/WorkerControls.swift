@@ -7,7 +7,7 @@ struct RunningWorkerControls: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            WorkshopSpinner()
+            WorkshopSpinner(name: model.text("شغّال", "Working"))
             Text(job.started, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Workshop.quiet)
             Spacer()
             Button(role: .destructive) {
@@ -67,7 +67,7 @@ private struct CrewRow: View {
                     .padding(.horizontal, 9).padding(.vertical, 3).background(member.color.opacity(0.15), in: Capsule())
             }
             Group {
-                Text(member.text(arabic: model.arabic)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(isWorking ? Color.primary : Workshop.quiet)
                 if let limits = model.limits[member.agent]?.line(arabic: model.arabic) { Text(limits).font(.caption).foregroundStyle(Workshop.quiet) }
                 if case .working(let job) = member.doing {

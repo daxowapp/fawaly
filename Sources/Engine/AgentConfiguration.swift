@@ -197,7 +197,7 @@ struct EngineConfiguration: Sendable {
     func lockWorker(_ agent: EngineAgent, workspace: URL?) throws -> [Int32] {
         let own = try lockWork("agent-" + agent.rawValue, busy: .busy("This assistant is already in use. Retry when its current task finishes."))
         do { return try [own] + (workspace.map { [try lockProject($0)] } ?? []) }
-        catch { close(own); throw error }
+        catch { release(lock: own); throw error }
     }
 
     func lockProject(_ workspace: URL) throws -> Int32 {
@@ -221,13 +221,13 @@ struct EngineConfiguration: Sendable {
     func lockAssistant(_ agent: EngineAgent) throws -> [Int32] {
         let access = try lockWorkerAccess()
         do { return try [access] + lockWorker(agent, workspace: nil) }
-        catch { close(access); throw error }
+        catch { release(lock: access); throw error }
     }
 
     func isWorking(_ agent: EngineAgent) -> Bool {
         let fd = open(root.appendingPathComponent("work-locks/agent-" + agent.rawValue + ".lock").path, O_NOFOLLOW | O_RDWR | O_CLOEXEC)
         guard fd >= 0 else { return false }
-        defer { close(fd) }
+        defer { release(lock: fd) }
         return flock(fd, LOCK_EX | LOCK_NB) != 0
     }
 
@@ -248,11 +248,18 @@ struct EngineConfiguration: Sendable {
         try Paths.ensurePrivateDirectory(root)
         let fd = open(root.appendingPathComponent("workspaces.lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw FawalyError.invalid("The list of approved projects could not be opened.") }
-        defer { close(fd) }
+        defer { release(lock: fd) }
         var current = try readWorkspaces()
         change(&current)
         try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
     }
+}
+
+/// A program that starts at this moment holds a copy of every open file until it runs, and
+/// with it a lock that was only closed. So the lock is given back first.
+func release(lock: Int32) {
+    flock(lock, LOCK_UN)
+    close(lock)
 }
 
 enum EngineKeychain {

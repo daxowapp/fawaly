@@ -19,7 +19,7 @@ struct AppRemovalView: View {
             HStack {
                 Button(model.text("إلغاء", "Cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                if model.movingApp { WorkshopSpinner() }
+                if model.movingApp { WorkshopSpinner(name: model.text("بنشيل التطبيق", "Removing the app")) }
                 Button(model.text("شيل التطبيق", "Remove the app"), role: .destructive) {
                     problem = nil
                     model.removeApp(withData: withData) { problem = $0 }

@@ -101,13 +101,13 @@ struct AgentWorker: Sendable {
             throw FawalyError.invalid("Nested Fawaly delegation is disabled.")
         }
         let lock = try configuration.lockWorkerAccess()
-        defer { close(lock) }
+        defer { release(lock: lock) }
         let authorizedWorkspace = try workspace.map { directory in
             if managedSnapshot { try validateManagedSnapshot(directory, agent: agent); return directory }
             return try configuration.approvedWorkspace(directory.path)
         }
         let workerLocks = try configuration.lockWorker(agent, workspace: WorkerContext.projectHeld ? nil : authorizedWorkspace)
-        defer { workerLocks.forEach { close($0) } }
+        defer { workerLocks.forEach { release(lock: $0) } }
         let prompt = ProjectSkillsContext.enrich(prompt, workspace: authorizedWorkspace)
         var plan: PlanCredential?
         if !agent.isNative {

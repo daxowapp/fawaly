@@ -86,7 +86,7 @@ struct RuntimeUpdater: Sendable {
         while true {
             do {
                 let locks = try EngineConfiguration(root: root).lockAssistant(agent)
-                defer { locks.forEach { close($0) } }
+                defer { locks.forEach { release(lock: $0) } }
                 // One step, so there is never a moment without the tool.
                 guard rename(program.path, target.path) == 0 else { throw FawalyError.invalid("The service folder could not be prepared.") }
                 note(agent) { $0 = Record(installed: checksum, checked: Date()) }

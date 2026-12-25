@@ -26,7 +26,6 @@ struct AssistantModelPicker: View {
         } label: { Text(model.text("موديل \(agent.label)", "\(agent.label) model")) }
             .labelsHidden().controlSize(.small).fixedSize()
             .disabled(!model.nativeAgents.contains(agent) || model.busy)
-            .accessibilityLabel(model.text("موديل \(agent.label)", "\(agent.label) model"))
             .task(id: agent.rawValue + model.billing(agent)) {
                 known = []
                 guard model.nativeAgents.contains(agent) else { return }

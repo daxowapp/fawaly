@@ -86,6 +86,7 @@ struct TeamHomeView: View {
         .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Workshop.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(agent == nil ? 0.22 : 0.09), style: StrokeStyle(lineWidth: 1, dash: agent == nil ? [5, 4] : [])))
+        .accessibilityElement(children: .contain)
     }
 
     private var workers: some View {
