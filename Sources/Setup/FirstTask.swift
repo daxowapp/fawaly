@@ -25,7 +25,8 @@ struct FirstTask: Sendable {
         let page = project.appendingPathComponent("index.html")
         guard result.status == "completed", let job = try TeamJobLog(root: bridge.configuration.root).get(result.jobId) else { throw FawalyError.invalid(result.finalMessage) }
         // A worker can say it is done without having made anything.
-        guard job.changedFiles?.contains("index.html") == true, FileManager.default.fileExists(atPath: page.path) else {
+        // And the app opens it, so it has to be the page itself, not a link to something else.
+        guard job.changedFiles?.contains("index.html") == true, (try? page.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
             throw FawalyError.invalid("The worker answered but did not make the page. Try again.")
         }
         return Made(job: job, page: page)

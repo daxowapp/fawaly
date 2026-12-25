@@ -78,6 +78,18 @@ private struct Practice {
     await #expect(throws: FawalyError.self) { try await FirstTask(home: practice.home).run(practice.bridge { _, _ in throw FawalyError.invalid("broken") }, arabic: false) }
 }
 
+@Test func aFirstTaskThatLeavesALinkInPlaceOfThePageIsNotOpened() async throws {
+    let practice = try Practice(); defer { practice.remove() }
+    let other = practice.home.appendingPathComponent("other.html")
+    try Data("other".utf8).write(to: other)
+    await #expect(throws: FawalyError.self) {
+        try await FirstTask(home: practice.home).run(practice.bridge { _, folder in
+            try FileManager.default.createSymbolicLink(at: folder!.appendingPathComponent("index.html"), withDestinationURL: other)
+            return "I made a page."
+        }, arabic: false)
+    }
+}
+
 @Test func theRelayFollowsTheRealChoiceAndSendsNothing() throws {
     let practice = try Practice(designer: .gemini); defer { practice.remove() }
     let bridge = practice.bridge { _, _ in Issue.record("nothing may be sent"); return "" }

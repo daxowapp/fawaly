@@ -244,6 +244,8 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 
     let clash = try await call("delegate_long", ["cwd": fixture.project.path, "tasks": [task(1), ["brief": "b", "files": ["OUT"]]]])
     #expect(clash.failed && clash.text.contains("Parts 1 and 2 would both change"))
+    let huge = try await call("delegate_long", ["cwd": fixture.project.path, "instructions": String(repeating: "i", count: 30_000), "tasks": [["brief": String(repeating: "x", count: 80_000)]]])
+    #expect(huge.failed && huge.text.contains("under 100 KB"), "said now, not by every worker in turn")
     #expect(try fixture.store.recent().isEmpty)
 
     let started = try await call("delegate_long", ["title": "Many texts", "instructions": "Translate it.", "cwd": fixture.project.path, "tasks": (1...25).map(task)])

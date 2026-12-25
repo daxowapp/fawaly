@@ -49,6 +49,10 @@ extension EngineBridge {
         guard (instructions ?? "").utf8.count <= 32 * 1_024 else { throw FawalyError.invalid("Keep the shared instructions under 32 KB.") }
         let work = try existing ?? LongWork(title: Self.title(title, parts[0].brief), primary: client, workspace: workspace?.path,
                                             instructions: instructions ?? "", timeout: seconds(timeout, state), inOrder: inOrder)
+        // One that is too long for a worker would only be found out hours later, by every worker in turn.
+        guard parts.allSatisfy({ $0.brief.utf8.count + work.instructions.utf8.count <= 100 * 1_024 }) else {
+            throw FawalyError.invalid("Keep each task with the shared instructions under 100 KB. Put longer texts in project files.")
+        }
         let before = try existing.map { try works.parts($0.id) } ?? []
         guard before.count + parts.count <= LongWorkStore.mostParts else { throw FawalyError.invalid("Long work has at most \(LongWorkStore.mostParts) parts.") }
         let all = before.map { BatchPart(brief: "", files: $0.files) } + parts
