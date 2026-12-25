@@ -7,14 +7,34 @@ import Security
 enum EngineAgent: String, CaseIterable, Codable, Sendable {
     case codex, claude, kimi, gemini
     case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    /// Programs that only lead a team. They take no work, so `allCases` leaves them out.
+    case cursor, copilot, devin, zed, otherTool = "other"
 
     static let nativeAgents: [EngineAgent] = [.codex, .claude, .kimi, .gemini]
+    static let allCases = nativeAgents + [.zai, .minimax, .deepseek, .geminiAPI, .openrouter, .anthropicAPI, .openAIAPI, .ollama, .lmstudio]
+    static let leadOnly: [EngineAgent] = [.cursor, .copilot, .devin, .zed, .otherTool]
+    var isLeadOnly: Bool { Self.leadOnly.contains(self) }
     var isNative: Bool { Self.nativeAgents.contains(self) }
     var billingLabel: String { isNative ? "subscription" : [.ollama, .lmstudio].contains(self) ? "local_endpoint" : "provider_account" }
 
-    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini]
-    /// Primaries whose hooks can hold an edit until the team has the work.
-    var takesDelegationRules: Bool { self == .claude || self == .gemini }
+    static let primaryAgents: [EngineAgent] = [.codex, .claude, .gemini] + leadOnly
+    /// Primaries whose hooks can hold an edit until the team has the work. The others only
+    /// get instructions, and a model can skip those.
+    var takesDelegationRules: Bool { Self.primaryAgents.contains(self) && ![.zed, .otherTool].contains(self) }
+    /// Whether a hook can put a question to the user about one edit. In the others the edit
+    /// is refused, and the model asks in the chat.
+    var asksAboutEdits: Bool { [.claude, .gemini, .copilot].contains(self) }
+    /// Seconds a tool call may take before the program stops waiting for its answer. Nil
+    /// where this app sets a longer limit itself, or the program waits long enough.
+    var patience: Int? {
+        switch self {
+        // Zed waits ten minutes at most, whatever its settings ask for.
+        case .zed: 580
+        // Most programs built on the official MCP libraries stop after a minute.
+        case .devin, .otherTool: 50
+        default: nil
+        }
+    }
     /// The program's name on the user's Mac.
     var command: String { self == .gemini ? "agy" : rawValue }
 
@@ -34,6 +54,11 @@ enum EngineAgent: String, CaseIterable, Codable, Sendable {
         case .openAIAPI: "OpenAI-compatible API"
         case .ollama: "Ollama"
         case .lmstudio: "LM Studio"
+        case .cursor: "Cursor (Grok Build)"
+        case .copilot: "VS Code (Copilot)"
+        case .devin: "Devin Desktop (Windsurf)"
+        case .zed: "Zed"
+        case .otherTool: "MCP app"
         }
     }
     var caller: Rater {
@@ -100,7 +125,7 @@ struct EngineConfiguration: Sendable {
                   let values = try? auth.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { return false }
             return values.isRegularFile == true && (values.fileSize ?? 0) > 0
         case .claude:
-            return hasNativeSignIn(.claude) || (try? EngineKeychain.claudeToken()) != nil
+            return hasNativeSignIn(.claude)
         case .kimi:
             return hasNativeSignIn(.kimi) && KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
         case .gemini: return hasNativeSignIn(.gemini)
@@ -197,7 +222,7 @@ struct EngineConfiguration: Sendable {
     func lockWorker(_ agent: EngineAgent, workspace: URL?) throws -> [Int32] {
         let own = try lockWork("agent-" + agent.rawValue, busy: .busy("This assistant is already in use. Retry when its current task finishes."))
         do { return try [own] + (workspace.map { [try lockProject($0)] } ?? []) }
-        catch { close(own); throw error }
+        catch { release(lock: own); throw error }
     }
 
     func lockProject(_ workspace: URL) throws -> Int32 {
@@ -207,7 +232,7 @@ struct EngineConfiguration: Sendable {
         return try lockWork("project-" + digest, busy: .invalid(Self.projectInUse))
     }
 
-    private func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
+    func lockWork(_ name: String, busy: FawalyError) throws -> Int32 {
         let folder = root.appendingPathComponent("work-locks")
         try Paths.ensurePrivateDirectory(folder)
         let fd = open(folder.appendingPathComponent(name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
@@ -221,13 +246,13 @@ struct EngineConfiguration: Sendable {
     func lockAssistant(_ agent: EngineAgent) throws -> [Int32] {
         let access = try lockWorkerAccess()
         do { return try [access] + lockWorker(agent, workspace: nil) }
-        catch { close(access); throw error }
+        catch { release(lock: access); throw error }
     }
 
     func isWorking(_ agent: EngineAgent) -> Bool {
         let fd = open(root.appendingPathComponent("work-locks/agent-" + agent.rawValue + ".lock").path, O_NOFOLLOW | O_RDWR | O_CLOEXEC)
         guard fd >= 0 else { return false }
-        defer { close(fd) }
+        defer { release(lock: fd) }
         return flock(fd, LOCK_EX | LOCK_NB) != 0
     }
 
@@ -248,11 +273,18 @@ struct EngineConfiguration: Sendable {
         try Paths.ensurePrivateDirectory(root)
         let fd = open(root.appendingPathComponent("workspaces.lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw FawalyError.invalid("The list of approved projects could not be opened.") }
-        defer { close(fd) }
+        defer { release(lock: fd) }
         var current = try readWorkspaces()
         change(&current)
         try JSONEncoder().encode(current.sorted()).write(to: workspaces, options: .atomic)
     }
+}
+
+/// A program that starts at this moment holds a copy of every open file until it runs, and
+/// with it a lock that was only closed. So the lock is given back first.
+func release(lock: Int32) {
+    flock(lock, LOCK_UN)
+    close(lock)
 }
 
 enum EngineKeychain {
@@ -270,39 +302,22 @@ enum EngineKeychain {
         return URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath()
     }
 
-    static func claudeToken() throws -> String? {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        request[kSecUseAuthenticationContext as String] = context
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let bytes = item as? Data, let token = String(data: bytes, encoding: .utf8) else {
-            throw FawalyError.invalid("Fawaly could not read its Claude Code token from Keychain.")
-        }
-        return token
-    }
-
-    static func saveClaudeToken(_ value: String) throws {
-        let token = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty, token.utf8.count <= 8_192, !token.contains(where: \.isWhitespace) else {
-            throw FawalyError.invalid("Paste the single token printed by Claude Code’s setup-token command.")
-        }
-        let changes = [kSecValueData as String: Data(token.utf8)]
-        var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(changes) { _, new in new } as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw FawalyError.invalid("Fawaly could not save the token in Keychain.") }
-    }
-
+    /// Early versions could keep a Claude Code token. Nothing reads one any more, and one
+    /// that is left is deleted.
     static func forgetClaudeToken() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw FawalyError.invalid("Fawaly could not remove its token from Keychain.")
+        }
+    }
+
+    /// Every key and token this app ever saved, also those of services removed since.
+    static func forgetEverything() throws {
+        for service in [".engine", ".api"] {
+            let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppIdentity.bundle + service]
+            var status = errSecSuccess
+            for _ in 0..<100 where status == errSecSuccess { status = SecItemDelete(all as CFDictionary) }
+            guard status == errSecItemNotFound else { throw FawalyError.invalid("The saved keys could not be removed from Keychain. Remove them in Keychain Access.") }
         }
     }
 }

@@ -9,7 +9,6 @@ extension AppPage {
         case .advisor: "advisor-v2"
         case .skills: "skills-v2"
         case .daily: "daily-v2"
-        case .shift: "composer-v2"
         case .rules: "shift"
         case .hires: "discovery"
         case .contractors, .worklog, .usage, .settings, .contest: rawValue
@@ -250,11 +249,6 @@ struct WorkshopGlyph: View {
             for y in [10.0, 15.0, 20.0, 24.0] {
                 line(root, [.init(x: y < 18 ? 18 : 7, y: y), .init(x: 22, y: y)])
             }
-        case .shift:
-            rect(root, 4, 5, 18, 24)
-            let pencil = moved(0, -2 * b)
-            line(pencil, [.init(x: 14, y: 21), .init(x: 25, y: 6), .init(x: 29, y: 9), .init(x: 18, y: 24), .init(x: 13, y: 26), .init(x: 14, y: 21)], close: true)
-            line(root, [.init(x: 8, y: 10), .init(x: 14, y: 10)])
         case .contest:
             let wobble = 10 * sin(3 * .pi * phase) * (1 - phase)
             let cupContext = moved(rotate: phase > 0 && phase < 1 ? wobble : 0, around: CGPoint(x: 16, y: 28))

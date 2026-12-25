@@ -44,8 +44,9 @@ struct SkillsPage: View {
                     Text(model.text("سكيلز على مقاس مشروعك", "Skills for your project")).font(.headline)
                     Text(model.text("اختار لكل مهارة: تثبيت لكل المشاريع على الماك، أو لمشروع تحدده. تعليماتك وإعدادات الفواعلي الحالية تفضل محفوظة. افتح محادثة جديدة في أجنتك بعد التثبيت.", "For each skill, choose all local projects or a specific project folder. Existing instructions and Fawaly settings stay intact. Start a new agent chat after installation.")).font(.callout)
                     Picker(model.text("اعرض حالة التثبيت في", "Show installation state for"), selection: $scope) {
-                        Text(model.text("المشروع المختار", "Selected project")).tag(SkillInstallScope.project)
-                        Text(model.text("كل المشاريع", "All projects")).tag(SkillInstallScope.allProjects)
+                        ForEach([SkillInstallScope.project, .allProjects].segments(arabic: model.arabic), id: \.self) {
+                            Text($0 == .project ? model.text("المشروع المختار", "Selected project") : model.text("كل المشاريع", "All projects")).tag($0)
+                        }
                     }.pickerStyle(.segmented).disabled(active != nil)
                     if scope == .project { HStack {
                         Label(directory?.lastPathComponent ?? model.text("اختار مشروعًا الأول", "Choose a project first"), systemImage: "folder")
@@ -54,10 +55,10 @@ struct SkillsPage: View {
                     }
                     if let directory { Text(directory.path).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight) }
                     } else { Text(model.text("حسابك على الماك · Codex وClaude Code. ملاحظات كل مشروع تفضل منفصلة.", "Your Mac account · Codex and Claude Code. Each project's notes remain separate.")).font(.caption).foregroundStyle(.secondary) }
-                    TextField(model.text("ابحث عن Skill أو صاحبها", "Search skills or authors"), text: $query).textFieldStyle(.roundedBorder)
+                    WorkshopField(model.text("ابحث عن Skill أو صاحبها", "Search skills or authors"), text: $query, arabic: model.arabic).textFieldStyle(.roundedBorder)
                     Toggle(model.text("اعرض المتسطّبة والموجودة بس", "Show installed and detected only"), isOn: $installedOnly)
                     if let active {
-                        HStack { ProgressView().controlSize(.small); Text(active).font(.caption); Spacer(); Button(model.text("إلغاء", "Cancel")) { operation?.cancel() } }
+                        HStack { WorkshopSpinner(); Text(active).font(.caption); Spacer(); Button(model.text("إلغاء", "Cancel")) { operation?.cancel() } }
                     }
                     if let feedback { Label(feedback, systemImage: "info.circle").font(.caption) }
                 }
@@ -68,18 +69,18 @@ struct SkillsPage: View {
                         HStack {
                             Text(item.title(model.arabic)).font(.headline)
                             Spacer()
-                            Text(statusLabel(statuses[item.id] ?? .absent)).font(.caption).foregroundStyle((statuses[item.id] == .installed) ? .green : .secondary)
+                            Text(statusLabel(statuses[item.id] ?? .absent)).font(.caption).foregroundStyle((statuses[item.id] == .installed) ? Workshop.success : .secondary)
                         }
                         Text(model.arabic ? item.descriptionAR : item.description).font(.callout)
                         HStack {
-                            Link(item.author, destination: item.sourceURL).tint(.blue)
+                            Link(item.author, destination: item.sourceURL).tint(Workshop.info)
                             Text(item.license)
                             if item.stars > 0 { Label(item.stars.formatted(), systemImage: "star") }
                         }.font(.caption).foregroundStyle(.secondary)
                         Text(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))")).font(.caption2).foregroundStyle(.secondary)
                         if item.hasScripts || item.hasHooks { Label(model.text("يتضمن سكربتات أو Hooks؛ راجعها قبل التثبيت", "Includes scripts or hooks; review before installing"), systemImage: "info.circle").font(.caption).foregroundStyle(Workshop.warning) }
                         HStack {
-                            Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(.blue)
+                            Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(Workshop.info)
                                 .accessibilityLabel(model.text("المصدر والكريدت: ", "Source & credit: ") + item.title(model.arabic))
                             Spacer()
                             Button([.installed, .modified, .external].contains(statuses[item.id] ?? .absent) ? model.text("اختيار نطاق التثبيت…", "Choose installation scope…") : statuses[item.id] == .incomplete ? model.text("راجع وأكمل التثبيت…", "Review and resume…") : model.text("راجع وثبّت…", "Review & install…")) { selecting = item }
@@ -233,7 +234,7 @@ private struct SkillScopeSheet: View {
                 if let directory { Text(directory.path).font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight) }
                 Text(text("التثبيت هيتطبق على فولدر المشروع ده بس.", "The installation applies only to this project folder.")).font(.caption).foregroundStyle(.secondary)
             }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+            if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.danger) }
             if [.installed, .modified, .external].contains(existing) {
                 Text(text("المهارة موجودة بالفعل في النطاق ده وملفاتها هتفضل محفوظة. تقدر تختار نطاقًا تاني أو مشروعًا مختلفًا.", "This scope already has this package; existing files are preserved. Choose another scope or project.")).font(.caption).foregroundStyle(Workshop.warning)
             }

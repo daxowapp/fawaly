@@ -25,6 +25,10 @@ struct WorkOrder: Sendable {
     var attempts: [EngineAgent: Int] = [:]
     var touched: [String] = []
     var job: TeamJob?
+    /// It was under way when the app, the Mac or its worker was closed.
+    var interrupted = false
+    /// The user sent it from the app, so there is no primary to review it.
+    var byUser = false
 
     func owns(_ path: String) -> Bool { files.map { $0.contains { path == $0 || path.hasPrefix($0 + "/") } } ?? true }
 
@@ -39,6 +43,8 @@ struct WorkOrder: Sendable {
             text += "\n\nAnother worker started this task and stopped before finishing it."
                 + (touched.isEmpty ? " It left no changed files." : " These files may be half done: \(touched.prefix(50).joined(separator: ", ")). Check them first and keep what is right.")
                 + " Complete the whole task."
+        } else if interrupted {
+            text += "\n\nThis task was started before and interrupted. Some of its files may be half done or already finished. Check them first, keep what is right and complete the rest."
         }
         return text
     }
@@ -90,13 +96,14 @@ extension EngineBridge {
 
     // MARK: One task
 
-    func delegate(brief: String, cwd: String?, provider: String?, timeout: Int?, kind: String? = nil, title: String? = nil) async throws -> Result {
+    func delegate(brief: String, cwd: String?, provider: String?, timeout: Int?, kind: String? = nil, title: String? = nil, byUser: Bool = false) async throws -> Result {
         let state = try WorkshopStore(root: configuration.root).load()
-        try requireConsultation(state, editsProject: cwd != nil)
+        if !byUser { try requireConsultation(state, editsProject: cwd != nil) }
         let limit = try seconds(timeout, state), deadline = Date().addingTimeInterval(Self.longestRequest)
         var agent = try select(provider, kind: kind)
         var order = WorkOrder(brief: brief, title: try Self.title(title, brief), kind: Self.kind(kind),
                               workspace: try cwd.map(configuration.approvedWorkspace), timeout: limit)
+        order.byUser = byUser
         while true {
             order.timeout = min(limit, max(1, Int(deadline.timeIntervalSinceNow)))
             let (tried, outcome) = try await attempt(order, by: agent)
@@ -132,7 +139,7 @@ extension EngineBridge {
         // The primary and the team are checked before anything starts.
         if case .nobody = choose(orders[0], state) { _ = try select(nil, kind: orders[0].kind) }
         let project = try workspace.map(configuration.lockProject)
-        defer { project.map { _ = close($0) } }
+        defer { project.map { release(lock: $0) } }
         let before = workspace.flatMap { WorkspaceInventory($0) }
         let together = inOrder || state.delegationPolicy?.oneAtATime == true ? 1 : parts.count
         var report = orders.enumerated().map { BatchResult.Part(number: $0 + 1, title: $1.title) }
@@ -200,7 +207,8 @@ extension EngineBridge {
     }
 
     /// The paths each part may change, relative to the project. No path belongs to two parts.
-    static func scopes(_ parts: [BatchPart], _ workspace: URL?) throws -> [[String]] {
+    /// Parts that run one after the other may share one.
+    static func scopes(_ parts: [BatchPart], _ workspace: URL?, shared: Bool = false) throws -> [[String]] {
         guard let workspace else {
             guard parts.allSatisfy({ $0.files?.isEmpty != false }) else { throw FawalyError.invalid("Pass cwd when a part may change files.") }
             return parts.map { _ in [] }
@@ -218,33 +226,41 @@ extension EngineBridge {
                 return path
             }
         }
+        if shared { return scopes }
+        func clash(_ a: Int, _ b: Int, _ path: String) -> FawalyError {
+            .invalid("Parts \(min(a, b) + 1) and \(max(a, b) + 1) would both change \(path). Give each file to one part.")
+        }
+        // The Mac's own file system does not tell upper and lower case apart.
+        var owners: [String: Int] = [:]
         for (index, scope) in scopes.enumerated() {
-            for other in scopes.indices where other > index {
-                for a in scope { for b in scopes[other] where overlap(a, b) {
-                    throw FawalyError.invalid("Parts \(index + 1) and \(other + 1) would both change \(a.count > b.count ? a : b). Give each file to one part.")
-                } }
+            for path in scope {
+                if let other = owners[path.lowercased()], other != index { throw clash(index, other, path) }
+                owners[path.lowercased()] = index
+            }
+        }
+        for (index, scope) in scopes.enumerated() {
+            for path in scope {
+                var folder = path.lowercased()
+                while let slash = folder.lastIndex(of: "/") {
+                    folder = String(folder[..<slash])
+                    if let other = owners[folder], other != index { throw clash(index, other, path) }
+                }
             }
         }
         return scopes
     }
 
-    /// The Mac's own file system does not tell upper and lower case apart.
-    private static func overlap(_ a: String, _ b: String) -> Bool {
-        let a = a.lowercased() + "/", b = b.lowercased() + "/"
-        return a.hasPrefix(b) || b.hasPrefix(a)
-    }
-
     // MARK: Shared parts
 
-    private static func kind(_ kind: String?) -> String? { kind.flatMap(DelegationPolicy.Kind.init)?.rawValue }
+    static func kind(_ kind: String?) -> String? { kind.flatMap(DelegationPolicy.Kind.init)?.rawValue }
 
-    private static func title(_ title: String?, _ brief: String) throws -> String {
+    static func title(_ title: String?, _ brief: String) throws -> String {
         let short = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard short.utf8.count <= 240, !short.contains(where: \.isNewline) else { throw FawalyError.invalid("Use a short, single-line task title.") }
         return short.isEmpty ? String(brief.prefix(180)) : short
     }
 
-    private func seconds(_ timeout: Int?, _ state: WorkshopState) throws -> Int {
+    func seconds(_ timeout: Int?, _ state: WorkshopState) throws -> Int {
         let seconds = timeout ?? (state.delegationPolicy ?? DelegationPolicy()).timeoutSeconds
         guard (1...3600).contains(seconds) else { throw FawalyError.invalid("Invalid worker timeout.") }
         return seconds
@@ -306,15 +322,16 @@ extension EngineBridge {
     }
 
     /// Lets one worker try a task, and keeps the record of it.
-    private func attempt(_ order: WorkOrder, by agent: EngineAgent) async throws -> (WorkOrder, Outcome) {
+    func attempt(_ order: WorkOrder, by agent: EngineAgent) async throws -> (WorkOrder, Outcome) {
         var order = order
         let state = try WorkshopStore(root: configuration.root).load(), log = TeamJobLog(root: configuration.root)
-        let workspace = order.workspace, design = isForDesigner(order, state) == agent
+        let workspace = order.workspace, design = isForDesigner(order, state) == agent, reviewed = workspace != nil && !order.byUser
         let model = try state.workerModels?[agent.rawValue] ?? (agent.isNative ? nil : APIAssistantStore(root: configuration.root).load(agent)?.model)
         var job = TeamJob(primary: client, worker: agent, title: order.title)
         job.timeout = order.timeout
         job.kind = order.kind
         job.part = order.part
+        job.byUser = order.byUser ? true : nil
         job.takenFrom = order.job?.worker
         try log.save(job)
         if var previous = order.job {
@@ -326,6 +343,8 @@ extension EngineBridge {
         let stopFile = configuration.stopFile(job.id)
         defer { try? FileManager.default.removeItem(at: stopFile) }
         let before = workspace.flatMap { WorkspaceInventory($0) }
+        // Work goes on without it, such as on a full disk. The task then cannot be taken back.
+        let point = workspace.flatMap { workspace in before.flatMap { try? Checkpoints(root: configuration.root).begin(job.id, workspace, $0, files: order.files) } }
         func result(_ status: String, _ message: String, reviewRequired: Bool) -> Result {
             Result(status: status, provider: agent.providerID, model: model ?? agent.modelLabel, finalMessage: message, reviewRequired: reviewRequired,
                    changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent),
@@ -336,6 +355,7 @@ extension EngineBridge {
                 let all = after.changed(since: before).filter(order.owns), changes = WorkspaceInventory.Changes(all)
                 job.changedFiles = changes.files
                 job.changedFileCount = changes.total
+                point?.finish(after, changed: all)
                 order.touched = Array(Set(order.touched + changes.files)).sorted()
                 let interface = DesignWork.interfaceFiles(changes.files, in: workspace)
                 job.interfaceFiles = interface.isEmpty ? nil : interface
@@ -354,17 +374,17 @@ extension EngineBridge {
                     try await configuration.notingCooldown(agent) { try await worker(agent, prompt, workspace, timeout) }
                 }
             }
-            let status = workspace == nil ? "completed" : "needs_handoff"
-            try finish(status, answer, reviewRequired: workspace != nil)
+            let status = reviewed ? "needs_handoff" : "completed"
+            try finish(status, answer, reviewRequired: reviewed)
             order.job = job
-            return (order, .done(result(status, answer, reviewRequired: workspace != nil)))
+            return (order, .done(result(status, answer, reviewRequired: reviewed)))
         } catch is WorkerStopped {
-            let status = workspace == nil ? "cancelled" : "needs_handoff", message = "Stopped by the user. Review any partial changes before continuing."
-            try finish(status, message, reviewRequired: workspace != nil)
+            let status = reviewed ? "needs_handoff" : "cancelled", message = "Stopped by the user. Review any partial changes before continuing."
+            try finish(status, message, reviewRequired: reviewed)
             order.job = job
-            return (order, .stopped(result(status, message, reviewRequired: workspace != nil)))
+            return (order, .stopped(result(status, message, reviewRequired: reviewed)))
         } catch is CancellationError {
-            try finish(workspace == nil ? "cancelled" : "needs_handoff", "Request stopped. Review any partial workspace changes.", reviewRequired: workspace != nil)
+            try finish(reviewed ? "needs_handoff" : "cancelled", "Request stopped. Review any partial workspace changes.", reviewRequired: reviewed)
             throw CancellationError()
         } catch let error as FawalyError where error.isBusy {
             // It never started. Whoever holds the assistant will be done sooner or later.
@@ -372,8 +392,8 @@ extension EngineBridge {
             try await Task.sleep(for: .seconds(1))
             return (order, .unfinished(result("failed", error.localizedDescription, reviewRequired: false), error))
         } catch {
-            let status = workspace == nil ? "failed" : "needs_handoff"
-            try finish(status, error.localizedDescription, reviewRequired: workspace != nil, failed: true)
+            let status = reviewed ? "needs_handoff" : "failed"
+            try finish(status, error.localizedDescription, reviewRequired: reviewed, failed: true)
             order.job = job
             order.handovers.append(Handover(provider: agent.providerID, reason: error.localizedDescription))
             order.attempts[agent, default: 0] += 1
@@ -381,7 +401,7 @@ extension EngineBridge {
             if configuration.cooldown(agent)?.refused != true || order.attempts[agent]! > 1 { order.tried.insert(agent) }
             // Nobody else can work in a project that is taken.
             if error.localizedDescription == EngineConfiguration.projectInUse { order.tried.formUnion(EngineAgent.allCases) }
-            return (order, .unfinished(result(status, error.localizedDescription, reviewRequired: workspace != nil), error))
+            return (order, .unfinished(result(status, error.localizedDescription, reviewRequired: reviewed), error))
         }
     }
 }

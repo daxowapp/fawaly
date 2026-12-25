@@ -13,6 +13,8 @@ struct WorkshopSettingsPage: View {
     @State private var catalog: SignedCatalog?
     @State private var launchAtLogin = WorkshopLoginItem.enabled
     @State private var showLicenses = false
+    @State private var problemReport: ProblemReport?
+    @State private var showRemoval = false
     private var preferences: WorkshopPreferences { model.state.preferences ?? WorkshopPreferences() }
 
     var body: some View {
@@ -21,12 +23,12 @@ struct WorkshopSettingsPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("على ذوقك", "Make it yours")).font(.headline)
                     Picker(model.text("لغة الورشة", "Workshop language"), selection: Binding(get: { model.arabic }, set: model.setArabic)) {
-                        Text("العربية").tag(true); Text("English").tag(false)
+                        ForEach([true, false].segments(arabic: model.arabic), id: \.self) { Text($0 ? "العربية" : "English").tag($0) }
                     }.pickerStyle(.segmented)
                     Picker(model.text("شكل الورشة", "Appearance"), selection: Binding(get: { preferences.appearance ?? "system" }, set: { value in save { $0.appearance = value == "system" ? nil : value } })) {
-                        Text(model.text("زي النظام", "System")).tag("system")
-                        Text(model.text("فاتح", "Light")).tag("light")
-                        Text(model.text("داكن", "Dark")).tag("dark")
+                        ForEach(["system", "light", "dark"].segments(arabic: model.arabic), id: \.self) {
+                            Text($0 == "system" ? model.text("زي النظام", "System") : $0 == "light" ? model.text("فاتح", "Light") : model.text("داكن", "Dark")).tag($0)
+                        }
                     }.pickerStyle(.segmented)
                     Toggle(model.text("نبّهني لما العامل يخلص", "Notify me when a worker finishes"), isOn: Binding(get: { preferences.notifications }, set: setNotifications))
                         .disabled(requestingNotifications || sendingTestNotification)
@@ -34,7 +36,7 @@ struct WorkshopSettingsPage: View {
                         HStack {
                             Button(model.text("جرّب تنبيه", "Send test notification")) { testNotification() }
                                 .disabled(sendingTestNotification)
-                            if sendingTestNotification { ProgressView().controlSize(.small) }
+                            if sendingTestNotification { WorkshopSpinner(name: model.text("بنبعت التنبيه", "Sending the notification")) }
                         }
                     }
                     if let notificationFeedback { Text(notificationFeedback).font(.caption).foregroundStyle(.secondary) }
@@ -44,6 +46,7 @@ struct WorkshopSettingsPage: View {
                             ForEach(0..<24) { hour in Text(String(format: "%02d:00", hour)).tag(hour) }
                         }
                     }
+                    Toggle(model.text("خلّي الماك صاحي وهو في الشاحن لحد ما الشغل الطويل يخلص", "Keep my Mac awake on power until long work is finished"), isOn: Binding(get: { preferences.keepAwake ?? true }, set: { value in save { $0.keepAwake = value } }))
                     Toggle(model.text("افتح الفواعلي مع تسجيل الدخول للماك", "Open Fawaly when I log in to my Mac"), isOn: Binding(get: { launchAtLogin }, set: { enabled in
                         do { try WorkshopLoginItem.setEnabled(enabled); launchAtLogin = WorkshopLoginItem.enabled } catch { model.report(error) }
                     }))
@@ -54,7 +57,7 @@ struct WorkshopSettingsPage: View {
                     HStack {
                         Button(model.text("راجع الحسابات دلوقتي", "Check accounts now")) { Task { await model.checkAccountsNow() } }
                             .disabled(model.checkingAccounts || model.showOnboarding || model.teamJobs.contains(where: { $0.status == "running" }))
-                        if model.checkingAccounts { ProgressView().controlSize(.small) }
+                        if model.checkingAccounts { WorkshopSpinner(name: model.text("بنراجع الحسابات", "Checking accounts")) }
                     }
                     if let summary = model.accountCheckSummary { Text(summary).font(.caption) }
                 }
@@ -95,10 +98,9 @@ struct WorkshopSettingsPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("الورشة على الماك ده", "Your workshop on this Mac")).font(.headline)
                     Text(model.text("الشغل وسجله محفوظين محليًا. عند تنفيذ مهمة، السياق والملفات اللي سمحت بيها ممكن تتبعت لمزوّد المساعد المختار.", "Work and history are saved locally. During a task, authorized context and files may be sent to the selected assistant’s provider.")).font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
-                        Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
-                        ReadinessButton()
+                    ViewThatFits(in: .horizontal) {
+                        HStack { workshopButtons; helpButtons }
+                        VStack(alignment: .leading) { HStack { workshopButtons }; HStack { helpButtons } }
                     }
                     DisclosureGroup(model.text("تفاصيل التخزين", "Storage details")) {
                         Text(model.dataDirectory.path).font(.caption.monospaced()).textSelection(.enabled)
@@ -108,6 +110,7 @@ struct WorkshopSettingsPage: View {
                     Text(model.text("النسخة الرسمية مجانية وهتفضل مجانية. اشتراكات واستخدام خدمات الذكاء الاصطناعي منفصلة.", "The official app is free and will remain free. AI service subscriptions and usage are separate.")).font(.caption)
                     Link(model.text("الكود المصدر — AGPL-3.0-or-later", "Source code — AGPL-3.0-or-later"), destination: URL(string: "https://github.com/daxowapp/fawaly")!)
                     Button(model.text("اقرأ تراخيص البرامج", "Read software licenses")) { showLicenses = true }
+                    Button(model.text("شيل التطبيق من الماك…", "Remove the app from this Mac…")) { showRemoval = true }.disabled(model.busy || model.movingApp)
                     Link(model.text("سياسة الخصوصية الأصلية", "Original privacy policy"), destination: URL(string: "https://daxow.com/fawaly/privacy")!)
                 }
             }
@@ -125,6 +128,10 @@ struct WorkshopSettingsPage: View {
         }
         .onAppear { do { catalog = try SignedCatalog.load(root: model.dataDirectory) } catch { model.report(error) } }
         .sheet(isPresented: $showLicenses) { WorkshopLicenses(arabic: model.arabic) }
+        .sheet(isPresented: $showRemoval) { AppRemovalView() }
+        .sheet(isPresented: Binding(get: { problemReport != nil }, set: { if !$0 { problemReport = nil } })) {
+            if let problemReport { ProblemReportView(report: problemReport) }
+        }
         .confirmationDialog(model.text("استيراد الإعدادات؟", "Import these preferences?"), isPresented: Binding(get: { pendingBackup != nil }, set: { if !$0 { pendingBackup = nil } })) {
             Button(model.text("استيراد", "Import")) {
                 guard let backup = pendingBackup else { return }
@@ -135,6 +142,14 @@ struct WorkshopSettingsPage: View {
         } message: {
             Text(model.text("هتتغيّر اللغة وسياسة المستشار وترتيب العمال المرتبطين حاليًا وموديلات المساعدين وموعد الفحص. راجع النسخة قبل التأكيد.", "This changes language, advisor policy, the order of currently assigned workers, assistant models, and check time."))
         }
+    }
+    @ViewBuilder private var workshopButtons: some View {
+        Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
+        Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
+    }
+    @ViewBuilder private var helpButtons: some View {
+        ReadinessButton()
+        Button(model.text("بلّغ عن مشكلة…", "Report a problem…")) { problemReport = model.problemReport() }
     }
     private func save(_ update: (inout WorkshopPreferences) -> Void) {
         var value = preferences; update(&value)

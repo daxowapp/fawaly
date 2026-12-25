@@ -9,13 +9,13 @@ import Darwin
     let engine = EngineConfiguration(root: root)
     let worker = try engine.lockWorkerAccess()
     #expect(throws: FawalyError.self) { _ = try WorkActivityLease(root: root) }
-    close(worker)
+    release(lock: worker)
     var update: WorkActivityLease? = try WorkActivityLease(root: root)
     #expect(update != nil)
     #expect(throws: FawalyError.self) { _ = try engine.lockWorkerAccess() }
     update = nil
     let retry = try engine.lockWorkerAccess()
-    close(retry)
+    release(lock: retry)
 }
 
 @Test func updateLeaseProtectsComparisonBetweenWorkerRuns() throws {
@@ -28,7 +28,7 @@ import Darwin
     #expect(owner >= 0)
     #expect(flock(owner, LOCK_EX | LOCK_NB) == 0)
     #expect(throws: FawalyError.self) { _ = try WorkActivityLease(root: root) }
-    close(owner)
+    release(lock: owner)
     let update = try WorkActivityLease(root: root)
     #expect(try store.recent().first?.runs.first?.status == "cancelled")
     withExtendedLifetime(update) {}
@@ -41,15 +41,32 @@ import Darwin
     defer { [root, project].forEach { try? FileManager.default.removeItem(at: $0) } }
     let engine = EngineConfiguration(root: root)
     let task = try [engine.lockWorkerAccess()] + engine.lockWorker(.zai, workspace: nil)
-    try engine.lockAssistant(.deepseek).forEach { close($0) }
+    try engine.lockAssistant(.deepseek).forEach { release(lock: $0) }
     #expect(try engine.allowWorkspace(project.path).path == project.resolvingSymlinksInPath().path)
     do { _ = try engine.lockAssistant(.zai); Issue.record("Its own task must finish first") }
     catch { #expect(WorkshopCopy.problem(error, arabic: true).contains("المساعد ده شغّال")) }
     try engine.denyWorkspace(project.path)
     #expect(throws: FawalyError.self) { try engine.approvedWorkspace(project.path) }
-    task.forEach { close($0) }
+    task.forEach { release(lock: $0) }
     let update = try engine.lockJob()
     #expect(throws: FawalyError.self) { try engine.lockAssistant(.zai) }
-    close(update)
-    try engine.lockAssistant(.zai).forEach { close($0) }
+    release(lock: update)
+    try engine.lockAssistant(.zai).forEach { release(lock: $0) }
+}
+
+/// A program that starts while a lock is given back holds a copy of its file for a moment,
+/// as `dup` does here.
+@Test func aLockGivenBackIsFreeEvenWhileAStartingProgramStillHoldsItsFile() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let engine = EngineConfiguration(root: root)
+    let settings = try engine.lockJob(), copy = dup(settings)
+    defer { close(copy) }
+    release(lock: settings)
+    release(lock: try engine.lockWorkerAccess())
+    let assistant = try engine.lockWorker(.zai, workspace: nil), copies = assistant.map { dup($0) }
+    defer { copies.forEach { close($0) } }
+    #expect(engine.isWorking(.zai))
+    assistant.forEach { release(lock: $0) }
+    #expect(!engine.isWorking(.zai))
 }

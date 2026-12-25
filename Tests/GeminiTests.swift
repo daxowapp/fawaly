@@ -8,6 +8,7 @@ private struct GeminiFixture {
     var home: URL { base.appendingPathComponent("home") }
     var project: URL { base.appendingPathComponent("project") }
     var link: GeminiLink { GeminiLink(root: root, home: home) }
+    var servers: ServerFile { ServerFile(.gemini, home: home)! }
     func config(_ name: String) -> URL { home.appendingPathComponent(".gemini/config/" + name) }
 
     init(designer: EngineAgent? = nil) throws {
@@ -32,7 +33,7 @@ private struct GeminiFixture {
 @Test func geminiRunsAsAWorkerWithNoWayAroundItsLimits() throws {
     let fixture = try GeminiFixture(); defer { fixture.remove() }
     let invocation = try AgentWorker.invocation(.gemini, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: fixture.base, workspace: fixture.project,
-                                                codexHome: fixture.root, token: nil, model: "gemini-4-neon")
+                                                codexHome: fixture.root, model: "gemini-4-neon")
     #expect(invocation.environment["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true" && invocation.environment["GEMINI_API_KEY"] == nil)
     #expect(invocation.environment["DELEGATE_WORKER_DEPTH"] == "1")
     #expect(invocation.arguments.contains("--no-server") && !invocation.arguments.contains("--dangerously-skip-permissions"))
@@ -91,12 +92,12 @@ private struct GeminiFixture {
     try Paths.ensurePrivateDirectory(fixture.config("x").deletingLastPathComponent())
     try Data(#"{"mcpServers":{"mine":{"command":"/bin/mine"}},"other":1}"#.utf8).write(to: fixture.config("mcp_config.json"))
     try Data(#"{"lint":{"Stop":[{"command":"lint"}]}}"#.utf8).write(to: fixture.config("hooks.json"))
-    try fixture.link.register("/launcher", ["mcp", "--client", "gemini"])
+    try fixture.servers.register("/launcher", ["mcp", "--client", "gemini"])
     try fixture.link.install()
     #expect(fixture.link.installed)
     let servers = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.config("mcp_config.json"))) as? [String: Any])
     #expect(servers["other"] as? Int == 1 && (servers["mcpServers"] as? [String: Any])?["mine"] != nil)
-    #expect(try fixture.link.server()?["timeoutSeconds"] as? Int == -1, "a worker's task may take longer than three minutes")
+    #expect(try fixture.servers.server()?["timeoutSeconds"] as? Int == -1, "a worker's task may take longer than three minutes")
     let hooks = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.config("hooks.json"))) as? [String: Any])
     #expect(hooks["lint"] != nil && Set((hooks["fawaly_team"] as? [String: Any] ?? [:]).keys) == ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"])
     try Data("{broken".utf8).write(to: fixture.config("hooks.json"))
@@ -158,7 +159,7 @@ private struct GeminiFixture {
 
 @Test func aGeminiWorkerCannotChangeWhatTheUsersOwnSessionsRun() throws {
     let fixture = try GeminiFixture(); defer { fixture.remove() }
-    let invocation = try AgentWorker.invocation(.gemini, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: fixture.base, workspace: fixture.project, codexHome: fixture.root, token: nil)
+    let invocation = try AgentWorker.invocation(.gemini, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: fixture.base, workspace: fixture.project, codexHome: fixture.root)
     let gemini = GeminiWorker.home(fixture.home)
     try Paths.ensurePrivateDirectory(gemini.appendingPathComponent("config"))
     let profile = AgentWorker.sandboxProfile(invocation: invocation, directory: fixture.base, workspace: fixture.project, codexHome: gemini,

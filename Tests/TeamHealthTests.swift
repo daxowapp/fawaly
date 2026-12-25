@@ -59,7 +59,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let unenforced = TeamIssue(problem: .delegationNotEnforced, agent: .claude)
     #expect(try await health.check().contains(unenforced))
     #expect(try await !health.repair(unattended: true).issues.contains(unenforced))
-    #expect(ClaudeHook(root: root, home: home).installed)
+    #expect(HookFile(.claude, root: root, home: home)?.installed == true)
 }
 
 @Test func onlyTheReleaseExecutableIsTakenFromAnArchive() {
@@ -121,7 +121,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let configuration = EngineConfiguration(root: root)
     #expect(configuration.runner(.zai) == .claude && configuration.billingLabel(.zai) == "subscription")
     #expect(configuration.runner(.minimax) == nil && configuration.billingLabel(.minimax) == "provider_account")
-    let invocation = try AgentWorker.invocation(.claude, executable: root, directory: root, workspace: nil, codexHome: root, token: nil,
+    let invocation = try AgentWorker.invocation(.claude, executable: root, directory: root, workspace: nil, codexHome: root,
                                                 model: plan.model, plan: .init(plan, key: "plan-key"))
     #expect(invocation.environment["ANTHROPIC_BASE_URL"] == "https://api.z.ai/api/anthropic")
     #expect(invocation.environment["ANTHROPIC_AUTH_TOKEN"] == "plan-key")
@@ -149,8 +149,8 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let own = try configuration.lockAssistant(.kimi)
     log.recoverInterrupted(configuration)
     #expect(try log.recent().allSatisfy { $0.status == "running" }, "its worker still holds its lock")
-    own.forEach { close($0) }
-    let other = try configuration.lockAssistant(.zai); defer { other.forEach { close($0) } }
+    own.forEach { release(lock: $0) }
+    let other = try configuration.lockAssistant(.zai); defer { other.forEach { release(lock: $0) } }
     log.recoverInterrupted(configuration)
     let jobs = try log.recent()
     #expect(jobs.first { $0.id == lost.id }?.status == "interrupted" && jobs.first { $0.id == lost.id }?.reviewRequired == true)

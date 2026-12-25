@@ -12,8 +12,11 @@ final class AppModel: ObservableObject {
     nonisolated static let connected = "connected-text"
 
     @Published private(set) var state = WorkshopState()
+    /// The newest jobs. The log can hold more, and `savedJobs` counts them all.
     @Published private(set) var teamJobs: [TeamJob] = []
+    @Published private(set) var savedJobs = 0
     @Published private(set) var consults: [ConsultRecord] = []
+    @Published private(set) var longWork: [LongWorkStatus] = []
     @Published private(set) var nativeAgents: [EngineAgent] = []
     @Published private(set) var loaded = false
     @Published private(set) var busy = false
@@ -26,7 +29,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var repairingTeam = false
     @Published private(set) var repairStep: TeamIssue?
     @Published private(set) var pulse = TeamPulse()
+    @Published private(set) var week = WeekReport()
+    @Published private(set) var firstTask: FirstTask.State?
+    private var lastWeek = Date.distantPast
     @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
+    @Published private(set) var limits: [EngineAgent: PlanLimits] = [:]
+    @Published private(set) var readingLimits = false
+    private var lastLimits = Date.distantPast
     @Published private(set) var placement = AppPlacement()
     /// The setup check, shown when something needs the user.
     @Published var showSetupCheck = false
@@ -55,6 +64,11 @@ final class AppModel: ObservableObject {
     private var lastActivityFailure: String?
     private var reportedUnreadable = false
     private var consultsRevision = 0
+    /// Everything under way belongs to long work, so closing the app interrupts nothing.
+    var onlyLongWorkRuns: Bool {
+        let running = teamJobs.filter { $0.status == "running" }
+        return !running.isEmpty && running.count == activeWorkCount && running.allSatisfy { job in longWork.contains { $0.id == job.part?.batch } }
+    }
     var activeWorkCount: Int { teamJobs.filter { $0.status == "running" }.count + activeComparisons + (skillActivity.active == nil ? 0 : 1) }
 
     @Published var problem: String?
@@ -72,6 +86,8 @@ final class AppModel: ObservableObject {
         accountCheckCounts.map { text("اتراجع تسجيل الدخول المحلي: \($0.connected) من \($0.checked) حسابات متاحة.", "Local sign-in checked: \($0.connected) of \($0.checked) accounts available.") }
     }
     private var apiKey = ""
+    private var upkeepTask: Task<Void, Never>?
+    private var lastUpkeep: Date?
     private let store: WorkshopStore
     private let consultLog: ConsultLog
     private let engine: EngineConfiguration
@@ -113,6 +129,10 @@ final class AppModel: ObservableObject {
     func load() {
         refreshEngine()
         do {
+            if let made = try store.repair() {
+                notice = text("ملف الإعدادات كان تالف، فرجّعنا آخر نسخة سليمة منه (\(made.formatted(date: .abbreviated, time: .shortened))). راجع فريقك وإعداداتك.",
+                              "The settings file was damaged, so its latest good copy was restored (\(made.formatted(date: .abbreviated, time: .shortened))). Check your team and settings.")
+            }
             state = try store.load()
             loaded = true
             showOnboarding = state.onboardingVersion != 2
@@ -130,10 +150,11 @@ final class AppModel: ObservableObject {
         do {
             try consultLog.expireOpen(now: Date())
             let records = try consultLog.load()
-            let jobs = try TeamJobLog(root: engine.root).load(limit: nil)
+            let log = TeamJobLog(root: engine.root), jobs = try log.load(limit: TeamActivitySnapshot.mostJobs)
             consults = records.records
             consultsRevision += 1
             teamJobs = jobs.jobs
+            savedJobs = try log.count()
             noteUnreadable(jobs.unreadable + records.unreadable)
         } catch { report(error) }
     }
@@ -157,7 +178,10 @@ final class AppModel: ObservableObject {
         await refreshCooldowns()
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
-        for job in logs.jobs where job.finished != nil && job.handedTo == nil {
+        // Long work ends a part every few seconds, so only the others are news at once.
+        let ended = { (jobs: [TeamJob]) in Set(jobs.filter { $0.finished != nil && $0.part == nil }.map(\.id)) }
+        await refreshWeek(now: Date(), atOnce: ended(logs.jobs) != ended(teamJobs))
+        for job in logs.jobs where job.finished != nil && job.handedTo == nil && !logs.longWork.contains(where: { $0.id == job.part?.batch }) {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
             let language = arabic
@@ -165,6 +189,8 @@ final class AppModel: ObservableObject {
                 failed: ["failed", "cancelled"].contains(job.status), arabic: language) }
         }
         if logs.jobs != teamJobs { teamJobs = logs.jobs }
+        if logs.saved != savedJobs { savedJobs = logs.saved }
+        if logs.longWork != longWork { announce(logs.longWork); longWork = logs.longWork }
         // A consultation saved here while the read was running is newer than
         // the snapshot; keep it and read again on the next check.
         if revision == consultsRevision {
@@ -172,6 +198,78 @@ final class AppModel: ObservableObject {
             activitySignature = logs.signature
         } else { activitySignature = nil }
         noteUnreadable(logs.unreadable)
+    }
+
+    /// The whole log, also what is too old for `teamJobs`.
+    func everyJob() async -> [TeamJob] {
+        let root = engine.root
+        return await Task.detached(priority: .userInitiated) { try? TeamJobLog(root: root).load(limit: nil).jobs }.value ?? []
+    }
+
+    /// It reads the whole week, so not at every change.
+    private func refreshWeek(now: Date, atOnce: Bool) async {
+        guard atOnce || now.timeIntervalSince(lastWeek) > 60 else { return }
+        lastWeek = now
+        let root = engine.root
+        if let latest = await Task.detached(priority: .utility, operation: { WeekReport.read(root: root, now: now) }).value, latest != week { week = latest }
+    }
+
+    /// Everything that waits for the user, from the whole app.
+    var needs: [NeedsYou] { NeedsYou.list(issues: health ?? [], longWork: longWork, jobs: teamJobs, settled: state.settled ?? []) }
+
+    /// The user has dealt with it, or decided to leave it as it is.
+    func settle(_ id: String) {
+        do { try change { $0.settled = Array((($0.settled ?? []).filter { $0 != id } + [id]).suffix(200)) } } catch { report(error) }
+    }
+
+    /// Offered until a worker has finished something, so an old team is never asked to practise.
+    var offersFirstTask: Bool {
+        guard state.team != nil, health != nil else { return false }
+        return firstTask != nil || !teamJobs.contains { $0.finished != nil && $0.failed != true && ["completed", "needs_handoff", "reviewed", "changes_requested"].contains($0.status) }
+    }
+
+    func startFirstTask() {
+        if case .running = firstTask { return }
+        firstTask = .running(since: Date())
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary), arabic = arabic
+        Task { [weak self] in
+            do { let made = try await FirstTask().run(bridge, arabic: arabic); self?.firstTask = .made(made) }
+            catch { self?.firstTask = .failed(WorkshopCopy.problem(error, arabic: arabic)) }
+            await self?.refreshTeamActivity(force: true)
+        }
+    }
+    func closeFirstTask() { firstTask = nil }
+
+    /// Who gets a task of this kind now, who gets it when that one stops, and so on. The
+    /// same choice a real task gets, but nothing is sent.
+    func relay(_ kind: DelegationPolicy.Kind) async -> [EngineAgent] {
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary)
+        return await Task.detached(priority: .userInitiated) { bridge.relay(kind).workers }.value
+    }
+
+    /// Hundreds of parts are one piece of news: that all of it ended, or that it needs the user.
+    private func announce(_ now: [LongWorkStatus]) {
+        guard state.preferences?.notifications == true else { return }
+        for status in now {
+            let before = longWork.first { $0.id == status.id }
+            let ended = status.work.state == .finished && before != nil && before?.work.state != .finished
+            let stuck = status.work.state == .running && status.work.waiting?.needsUser == true && before?.work.waiting?.needsUser != true
+            guard ended || stuck else { continue }
+            let language = arabic
+            Task { await WorkshopNotifications.longWork(status, arabic: language) }
+        }
+    }
+
+    func changeLongWork(_ id: UUID, _ action: EngineBridge.LongAction) {
+        do { try EngineBridge(configuration: engine, client: state.team?.primary).change(id, action) } catch { report(error) }
+        Task { await refreshTeamActivity(force: true) }
+    }
+
+    /// The user lets the workers back into the project their long work is waiting for.
+    func allowLongWork(_ work: LongWork) {
+        guard let path = work.workspace else { return }
+        do { _ = try engine.allowWorkspace(path) } catch { report(error) }
+        Task { await checkTeamHealth() }
     }
 
     /// Everyone on the team and what each is doing now.
@@ -194,6 +292,22 @@ final class AppModel: ObservableObject {
         // The team's notes say who is resting, so they are read again with it.
         if resting(latest) != resting(cooldowns) { lastWatch = .distantPast }
         cooldowns = latest
+    }
+
+    /// The team's subscriptions, the primary's first.
+    var plans: [EngineAgent] { state.team.map { [$0.primary] + $0.supporters }?.filter { engine.billingLabel($0) == "subscription" } ?? [] }
+
+    func billsPerUse(_ agent: EngineAgent) -> Bool { engine.billingLabel(agent) == "provider_account" }
+
+    /// Asks the providers that have an official way, every ten minutes at most.
+    func refreshLimits(now: Date = Date()) async {
+        let agents = plans.filter(PlanLimits.readable.contains)
+        guard loaded, !readingLimits, !agents.isEmpty, now.timeIntervalSince(lastLimits) >= 600 || agents.contains(where: { limits[$0] == nil }) && now.timeIntervalSince(lastLimits) >= 60 else { return }
+        lastLimits = now
+        readingLimits = true
+        defer { readingLimits = false }
+        let reader = PlanLimitsReader(configuration: engine)
+        for agent in agents { if let found = await reader.read(agent) { limits[agent] = found } }
     }
 
     private func refreshPulse() async {
@@ -241,6 +355,7 @@ final class AppModel: ObservableObject {
         guard now.timeIntervalSince(lastWatch) >= seconds, loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, !movingApp,
               state.team != nil, let checker = teamHealth else { return }
         lastWatch = now
+        Task { await refreshLimits() }
         let idle = !teamJobs.contains { $0.status == "running" }
         if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
         await recheckSignedOut()
@@ -346,6 +461,29 @@ final class AppModel: ObservableObject {
         let copies = placement.leftovers
         moveApp { try await AppInstaller.remove(copies) }
     }
+    /// Takes the app off this Mac. If something stands in the way, `failed` gets the reason
+    /// and the app stays, so that the user can settle it and try again.
+    func removeApp(withData: Bool, failed: @escaping @MainActor (String) -> Void) {
+        guard let application = Bundle.main.executableURL else { return }
+        moveApp { [root = engine.root, arabic] in
+            let removal = AppRemoval(link: ClientLink(root: root, application: application))
+            let paused = (try? LongWorkStore(root: root).open().isEmpty) == false
+                ? (arabic ? " الشغل الطويل واقف مؤقتًا، وتقدر تكمّله من الرئيسية." : " Long work is paused. You can resume it on Home.") : ""
+            do {
+                try await removal.settle()
+                let left = await removal.disconnect()
+                guard left.isEmpty else {
+                    let names = WorkshopCopy.names(left.map(\.label), arabic: arabic)
+                    let rest = left.count == EngineAgent.primaryAgents.count ? "" : arabic ? " والباقي اتفصل." : " The others were disconnected."
+                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه.\(rest) راجع إعداداتهم وجرّب تاني، أو اربط الفريق من «فحص جاهزية النظام»." + paused : "Could not disconnect: \(names). The app is still here.\(rest) Check their settings and try again, or connect the team again from Check the system." + paused)
+                }
+                if withData { await removal.signOut { try await NativeSignIn(configuration: EngineConfiguration(root: root)).signOut($0) } }
+                if WorkshopLoginItem.enabled { try? WorkshopLoginItem.setEnabled(false) }
+                try AppInstaller.removeRunningCopy(data: withData ? root : nil)
+            } catch { failed(WorkshopCopy.problem(error, arabic: arabic) + paused) }
+        }
+    }
+
     private func moveApp(_ action: @escaping @MainActor () async throws -> Void) {
         guard !movingApp, !busy, !setup.busy else { return }
         movingApp = true
@@ -460,14 +598,64 @@ final class AppModel: ObservableObject {
                 }
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
+                if self.longWork.contains(where: { $0.work.state == .running }) {
+                    let host = LongWorkHost(configuration: self.engine)
+                    await Task.detached(priority: .utility) { _ = host.ensureRunning() }.value
+                }
                 await self.checkAccountsIfDue()
                 await self.keepOneCopy()
                 await self.watchTeam()
+                self.upkeep()
                 self.updates.look()
                 if let version = self.updates.available { self.offerUpdate(version) }
                 await self.preferencesSync.poll(state: self.state, idle: !self.busy && !self.setup.busy && !self.showOnboarding && !self.checkingAccounts && self.activeWorkCount == 0)
             }
         }
+    }
+
+    /// Away from everything else. A tool that could not be updated still works, and a log
+    /// that could not be tidied is tidied the next time.
+    private func upkeep(now: Date = Date()) {
+        guard upkeepTask == nil, !movingApp, !busy, !setup.busy, !showOnboarding, lastUpkeep.map({ now.timeIntervalSince($0) > 3_600 }) ?? true else { return }
+        let updater = RuntimeUpdater(root: engine.root)
+        lastUpkeep = now
+        upkeepTask = Task { [weak self] in
+            await Task.detached(priority: .utility) { 
+                _ = try? WorkHistory(root: updater.root).trim(now: now)
+                Checkpoints(root: updater.root).trim(now: now)
+            }.value
+            let due = updater.due(now: now)
+            if !due.isEmpty { await VendorList.refresh(root: updater.root) }
+            for agent in due { _ = try? await updater.update(agent) }
+            self?.upkeepTask = nil
+        }
+    }
+
+    /// Takes a task back or brings it back, and gives back what it is now.
+    func turn(_ job: UUID, partly: Bool) async throws -> Checkpoints.Record {
+        let points = Checkpoints(root: engine.root)
+        let record = try await Task.detached(priority: .userInitiated) { try points.turn(job, partly: partly) }.value
+        settle(NeedsYou.id(ofTask: job))
+        return record
+    }
+
+    /// The worker starts at once, and shows up among the running tasks.
+    func send(_ notes: [TaskNote], on job: TeamJob, project: String) {
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary)
+        Task { [weak self] in
+            do { _ = try await bridge.delegate(notes, on: job, project: project) } catch { self?.report(error) }
+            await self?.refreshTeamActivity(force: true)
+        }
+    }
+
+    var checkpoints: Checkpoints { Checkpoints(root: engine.root) }
+
+    func problemReport() -> ProblemReport {
+        let managed = engine.root.appendingPathComponent("runtimes").path
+        let tools = EngineAgent.nativeAgents.reduce(into: [EngineAgent: Bool]()) { found, agent in
+            if let tool = agent.executable(root: engine.root) { found[agent] = tool.path.hasPrefix(managed) }
+        }
+        return ProblemReport(state: state, issues: health ?? [], jobs: teamJobs, longWork: longWork, tools: tools)
     }
 
     func refreshClientLauncher() {
@@ -735,26 +923,10 @@ final class AppModel: ObservableObject {
         apiKey = ""
     }
 
-    func addTask(title: String, details: String) throws {
-        try TextAdvisor.validate(question: title, context: details)
-        try change { $0.work.insert(WorkItem(title: title, details: details), at: 0) }
-    }
-
+    /// Left from the queue that older versions had.
     func removeTask(_ id: UUID) throws {
         guard !busy else { return }
         try change { $0.work.removeAll { $0.id == id && $0.completed == nil } }
-    }
-
-    func runTask(_ id: UUID, provider: String, destination: URL? = nil) async throws {
-        guard !busy, let item = state.work.first(where: { $0.id == id && $0.completed == nil }) else { return }
-        busy = true
-        defer { busy = false }
-        let result = try await respond(provider: provider, question: item.title, context: item.details, previous: [], purpose: .task, destination: destination)
-        try change {
-            guard let index = $0.work.firstIndex(where: { $0.id == id }) else { return }
-            $0.work[index].completed = Date()
-            $0.work[index].result = ConsultRound.cap(result).0
-        }
     }
 
     func consult(
@@ -790,7 +962,7 @@ final class AppModel: ObservableObject {
         }
         busy = true
         defer { busy = false }
-        let result = try await respond(provider: provider, question: question, context: context, previous: record.rounds, purpose: .consultation, destination: destination)
+        let result = try await respond(provider: provider, question: question, context: context, previous: record.rounds, destination: destination)
         let finished = Date()
         record.rounds.append(ConsultRound(index: record.rounds.count + 1, prompt: question, advice: result,
                                          status: "completed", startedAt: started, finishedAt: finished))
@@ -821,19 +993,17 @@ final class AppModel: ObservableObject {
     }
 
     private func respond(
-        provider: String, question: String, context: String, previous: [ConsultRound], purpose: TextAdvisor.Purpose, destination: URL?
+        provider: String, question: String, context: String, previous: [ConsultRound], destination: URL?
     ) async throws -> String {
         if provider == Self.preview { return TextAdvisor.demo(question: question, context: context, arabic: arabic) }
         if let agent = EngineAgent(provider: provider) {
-                let prompt = purpose == .consultation
-                ? EngineBridge.consultationPrompt(question: question, context: context, previous: previous)
-                : "Respond to this text task.\n\n\(question)\n\n\(context)"
+            let prompt = EngineBridge.consultationPrompt(question: question, context: context, previous: previous)
             return try await AgentWorker(configuration: engine).run(agent, prompt: prompt, timeout: state.advisors.timeoutMinutes * 60)
         }
         guard provider == Self.connected, let endpoint = state.provider, endpoint.url == destination else {
             throw FawalyError.invalid(text("عنوان الخدمة اتغيّر. راجعه قبل الإرسال.", "The service destination changed. Review it before sending."))
         }
         return try await TextAdvisor.send(endpoint: endpoint, key: apiKey, question: question, context: context,
-                                          previous: previous, purpose: purpose, timeout: Double(state.advisors.timeoutMinutes * 60))
+                                          previous: previous, timeout: Double(state.advisors.timeoutMinutes * 60))
     }
 }

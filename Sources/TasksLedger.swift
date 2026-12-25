@@ -146,7 +146,8 @@ enum LedgerEntry: Identifiable, Equatable, Sendable {
     /// Finished team jobs the primary has not reviewed yet; the UI shows an
     /// explicit no-review note instead of pretending a review exists.
     var showsMissingReviewNotice: Bool {
-        isTeamJob && finished != nil && reviews.isEmpty && status != .handedOver
+        if case .job(let job) = self, job.byUser == true { return false }
+        return isTeamJob && finished != nil && reviews.isEmpty && status != .handedOver
     }
 
     var searchableText: String {
@@ -192,6 +193,13 @@ enum TasksLedgerQuery {
         }
     }
 
+    /// The newest jobs with the older ones. A job can be in both, and the newer copy is right.
+    static func joined(_ newest: [TeamJob], _ older: [TeamJob]) -> [TeamJob] {
+        guard !older.isEmpty else { return newest }
+        let known = Set(newest.map(\.id))
+        return newest + older.filter { !known.contains($0.id) }
+    }
+
     static func filtered(work: [WorkItem], jobs: [TeamJob], filter: LedgerFilter, search: String) -> [LedgerEntry] {
         entries(work: work, jobs: jobs).filter { $0.matches(filter) && matches($0, query: search) }
     }
@@ -215,45 +223,80 @@ struct TasksLedger: View {
     @State private var filter = LedgerFilter.all
     @State private var search = ""
 
-    private var baseEntries: [LedgerEntry] {
-        TasksLedgerQuery.entries(work: model.state.work, jobs: model.teamJobs)
-    }
+    /// What the search found. Nil without one.
+    @State private var found: Set<UUID>?
 
-    private var entries: [LedgerEntry] {
-        baseEntries.filter { $0.matches(filter) && TasksLedgerQuery.matches($0, query: search) }
-    }
+    /// Read only when the user asks for them or searches, because there can be thousands.
+    @State private var older: [TeamJob]?
+    @State private var readingOlder = false
+
+    private struct Search: Equatable { let words: String, work: [WorkItem], jobs: [TeamJob], older: Int? }
+
+    private var jobs: [TeamJob] { TasksLedgerQuery.joined(model.teamJobs, older ?? []) }
+    private var hidden: Int { older == nil && model.teamJobs.count >= TeamActivitySnapshot.mostJobs ? max(0, model.savedJobs - model.teamJobs.count) : 0 }
 
     var body: some View {
+        let all = TasksLedgerQuery.entries(work: model.state.work, jobs: jobs)
+        let entries = all.filter { $0.matches(filter) && found?.contains($0.id) != false }
         VStack(alignment: .leading, spacing: 14) {
-            controls
+            controls(all)
             if entries.isEmpty {
-                emptyState
+                emptyState(all)
             } else {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(entries) { entry in LedgerEntryRow(entry: entry) }
                 }
             }
-        }
+        }.task(id: Search(words: search, work: model.state.work, jobs: model.teamJobs, older: older?.count)) { await look() }
     }
 
-    private var controls: some View {
+    private func readOlder() async {
+        guard hidden > 0, !readingOlder else { return }
+        readingOlder = true
+        older = await model.everyJob()
+        readingOlder = false
+    }
+
+    /// A long log takes a moment to read through, so it never holds up typing.
+    private func look() async {
+        guard !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { found = nil; return }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        await readOlder()
+        guard !Task.isCancelled else { return }
+        let words = search, work = model.state.work, jobs = jobs
+        let ids = await Task.detached(priority: .userInitiated) {
+            Set(TasksLedgerQuery.filtered(work: work, jobs: jobs, filter: .all, search: words).map(\.id))
+        }.value
+        if !Task.isCancelled { found = ids }
+    }
+
+    private func controls(_ all: [LedgerEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search)
+            WorkshopField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search, arabic: model.arabic)
                 .textFieldStyle(.roundedBorder)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(LedgerFilter.allCases) { item in
-                        chip(item)
+                        chip(item, all.reduce(0) { $0 + ($1.matches(item) ? 1 : 0) })
                     }
                 }
                 .padding(.vertical, 2)
             }
+            if hidden > 0 {
+                let shown = WorkshopCopy.number(model.teamJobs.count), saved = WorkshopCopy.number(model.savedJobs)
+                HStack(spacing: 10) {
+                    Text(model.text("ظاهر هنا أحدث \(shown) مهمة من \(saved). البحث بيشمل الكل.", "These are the newest \(shown) of \(saved) tasks. Search covers all of them."))
+                        .font(.caption).foregroundStyle(Workshop.quiet)
+                    Button(model.text("اعرض الأقدم كمان", "Show the older ones too")) { Task { await readOlder() } }.controlSize(.small).disabled(readingOlder)
+                    if readingOlder { WorkshopSpinner(name: model.text("بنقرا السجل", "Reading the history")) }
+                }
+            }
         }
     }
 
-    private func chip(_ item: LedgerFilter) -> some View {
+    private func chip(_ item: LedgerFilter, _ count: Int) -> some View {
         let selected = filter == item
-        let count = baseEntries.filter { $0.matches(item) }.count
         return Button { filter = item } label: {
             Text("\(item.label(model.arabic)) \(count)")
                 .font(.callout)
@@ -266,10 +309,10 @@ struct TasksLedger: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder private var emptyState: some View {
+    private func emptyState(_ all: [LedgerEntry]) -> some View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 6) {
-                if baseEntries.isEmpty {
+                if all.isEmpty {
                     Label(model.text("السجل فاضي لسه", "The ledger is empty"), systemImage: "tray")
                         .font(.headline)
                     Text(model.text("نفّذ معاينة محلية أو اطلب من الأساسي يفوّض شغل، وهتلاقي تقرير العامل ومراجعة الأساسي هنا.",
@@ -310,6 +353,10 @@ private struct LedgerEntryRow: View {
                 if !entry.detail.isEmpty {
                     Text(entry.detail).font(.callout).foregroundStyle(.secondary)
                 }
+                if case .work(let item) = entry, item.completed == nil {
+                    Text(model.text("دي من الطابور القديم. اكتب شغلك للأساسي في محادثته.", "This is from the old queue. Give your work to your primary in its chat.")).font(.caption).foregroundStyle(Workshop.quiet)
+                    Button(model.text("شيلها", "Remove")) { do { try model.removeTask(item.id) } catch { model.report(error) } }.controlSize(.small)
+                }
                 if let worker = entry.workerLabel {
                     Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)
                     if case .job(let job) = entry, let note = job.note(arabic: model.arabic) { Text(note).font(.caption.weight(.medium)) }
@@ -318,6 +365,7 @@ private struct LedgerEntryRow: View {
                     resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
                 }
                 if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
+                if case .job(let job) = entry, job.changedFileCount ?? 0 > 0, job.finished != nil { TaskChangesButton(job: job) }
                 if entry.isTeamJob {
                     reviewSection
                 }
@@ -348,10 +396,10 @@ private struct LedgerEntryRow: View {
 
     private var statusColor: Color {
         switch entry.status {
-        case .running: .blue
-        case .needsReview, .changesRequested: .orange
-        case .completed, .accepted: .green
-        case .rejected, .failed: .red
+        case .running: Workshop.info
+        case .needsReview, .changesRequested: Workshop.warning
+        case .completed, .accepted: Workshop.success
+        case .rejected, .failed: Workshop.danger
         case .queued, .cancelled, .handedOver: .secondary
         }
     }
@@ -367,7 +415,7 @@ private struct LedgerEntryRow: View {
     @ViewBuilder private func changesSection(_ files: [String], total: Int) -> some View {
         if total == 0 {
             Label(model.text("العامل ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.orange)
+                .font(.callout).foregroundStyle(Workshop.warning)
         } else {
             DisclosureGroup(model.text("الملفات المتغيرة: \(total)", "Changed files: \(total)")) {
                 Text(files.joined(separator: "\n") + (total > files.count ? "\n… +\(total - files.count)" : ""))
@@ -438,9 +486,9 @@ private struct LedgerEntryRow: View {
 
     private func decisionColor(_ decision: TeamReview.Decision) -> Color {
         switch decision {
-        case .accepted: .green
-        case .changesRequested: .orange
-        case .rejected: .red
+        case .accepted: Workshop.success
+        case .changesRequested: Workshop.warning
+        case .rejected: Workshop.danger
         }
     }
 }

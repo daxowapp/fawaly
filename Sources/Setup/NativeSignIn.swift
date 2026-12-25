@@ -95,7 +95,7 @@ struct NativeSignIn: Sendable {
 
     func signOut(_ agent: EngineAgent) async throws {
         let locks = try configuration.lockAssistant(agent)
-        defer { locks.forEach { close($0) } }
+        defer { locks.forEach { release(lock: $0) } }
         if agent == .kimi {
             try configuration.prepareAuthDirectory(.kimi)
             // Remove this app's complete native profile, including any provider keys

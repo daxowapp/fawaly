@@ -94,9 +94,11 @@ struct EngineBridge: Sendable {
         /// Every folder the user lets workers change.
         let approvedProjects: [String]
         let active: [String]
+        /// Work that goes on without a conversation, open or ended in the last days.
+        let longWork: [LongWorkReport]
         let language: String
         let schema = "delegate-relay.availability.v1"
-        let version = "rebuilt-0.9.0"
+        let version = "rebuilt-" + AppIdentity.version
     }
 
     func status() throws -> Status {
@@ -119,7 +121,7 @@ struct EngineBridge: Sendable {
             } ?? []
         }
         return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path, approvedProjects: try configuration.approvedWorkspaces(),
-                      active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, language: state.arabic ? "ar" : "en")
+                      active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, longWork: try currentLongWork(), language: state.arabic ? "ar" : "en")
     }
 
     func consult(question: String, context: String, reason: ConsultReason, provider: String?, continuing id: UUID? = nil) async throws -> ConsultRecord {
@@ -270,6 +272,21 @@ struct EngineBridge: Sendable {
             throw FawalyError.invalid("Connect the other CLI in Fawaly Services before delegating.")
         }
         return agent
+    }
+
+    /// Who would get a task of this kind now, then who takes over from each of them, and why
+    /// it goes no further. It asks nobody anything.
+    func relay(_ kind: DelegationPolicy.Kind) -> (workers: [EngineAgent], end: String) {
+        var workers: [EngineAgent] = []
+        while workers.count < EngineAgent.allCases.count {
+            do {
+                let next = try select(nil, kind: kind.rawValue, tried: Set(workers))
+                // Nobody takes over from the design advisor.
+                if workers.contains(next) { break }
+                workers.append(next)
+            } catch { return (workers, workers.isEmpty ? error.localizedDescription : "") }
+        }
+        return (workers, "")
     }
 
     private func available(_ agent: EngineAgent, unpaid: (EngineAgent) -> Bool) throws -> EngineAgent {

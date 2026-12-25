@@ -18,7 +18,7 @@ A free, open-source macOS workshop for your AI coding crew. Your primary leads, 
 
 ![Sudo Interns — your AI coding crew](Docs/Screenshots/workshop-en.png)
 
-Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an independent advisor and supporting workers through MCP. Your primary agent owns the plan, delegates bounded work, inspects the actual changes, runs checks, and records its decision.
+Keep working in the program you are used to: **Codex, Claude Code, Gemini, Cursor, VS Code, Devin Desktop, Zed** or any other that supports MCP. Sudo Interns connects an independent advisor and supporting workers through MCP. Your primary agent owns the plan, delegates bounded work, inspects the actual changes, runs checks, and records its decision.
 
 **The official app is free and will remain free.** No app subscription, paid unlocks, or artificial feature tiers. AI provider accounts, subscriptions, and usage are separate and subject to each provider’s terms. The interns are free; their providers still keep a tab.
 
@@ -29,6 +29,20 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 **الفواعلي (Fawaly)** is our original Egyptian Arabic name. It evokes the workers doing the heavy lifting on a building site. In the coding workshop, those are the assistants who turn the lead agent’s plan into working code. Thanks to [Ahmed Nagdy](https://nagdy.me/) for the original name and [the idea behind it](https://github.com/amElnagdy/delegate-skills).
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
+
+## Coming in 1.0
+
+- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker, except Kimi, whose plan is for interactive use only. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
+- **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
+- **A log that does not grow for ever.** Tasks, consultations and finished long work stay for 90 days at least, and the newest 5,000 tasks stay however old they are.
+- **Report a problem.** Settings writes a report you can read first. It leaves out your projects, files, tasks, accounts and keys. The app sends nothing itself: you copy it or open it on GitHub.
+- **Remove the app cleanly.** Settings disconnects the team from Claude Code, Codex, Gemini and your editors, takes back its hooks and moves the app to the Trash. Your settings and keys go too only if you say so.
+- **See what a task changed, and take it back.** Every finished task that changed files shows them line by line, before and after. One button puts them back as they were, with no need for Git, and another brings the changes back. A file you changed after the task is never overwritten. Earlier versions are kept on your Mac for 30 days.
+- **See how much of your plans is left.** Codex and MiniMax show what is used of each limit and when it starts over, in their own numbers. The other providers have no official way to give apps these numbers, so the app says "Not available" and links to your account instead of guessing.
+- **Write notes on the lines.** Click any changed line and write what you want different. All your notes go in one message to the worker who made the changes.
+- **A Home that tells you what needs you.** One box gathers everything that waits for you, from a missing key to a task that stopped halfway, each with its button. Below it are the workers, the long work, and what the team did in the past 7 days. **Who takes over if one stops?** shows the order a task would follow now, without sending anything.
+- **Your first task, for real.** Setup ends with a worker making a small page in a practice folder. You open it and see for yourself that the team works.
+- **Five pages instead of twelve.** Home, Team, Work, Skills and Settings, with everything else as tabs inside them. The old local queue is gone. Its saved results stay in the log.
 
 ## What’s new in 0.9.0
 
@@ -55,7 +69,9 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ## What’s new in 0.8.0
 
-- **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
+- **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**.
+- **So do Codex and the editors that allow it.** Codex, Cursor (now also called Grok Build), VS Code with GitHub Copilot and Devin Desktop (formerly Windsurf) get the same hooks in their own settings. Codex runs them once you approve them there, one time, and the app tells you while it waits. Where a program's hooks cannot ask you, the model asks in the chat and your next message opens the edits. Zed and other MCP programs have no such hooks, so they only get instructions and can skip the team. The app says this before you choose.
+- **Any MCP program can lead.** Choose **Another tool** in setup and copy the ready settings, command and instructions. When a program stops waiting for a tool after a minute, the work goes on and the model collects the result.
 - **You can see it.** Claude Code says who is ready when a session starts, and who did the work when it stops. Home shows whether Claude Code is connected and what was delegated. Each task lists the files that really changed.
 - **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
 - **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
@@ -76,7 +92,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ```mermaid
 flowchart LR
-    You[You, in Codex, Claude Code or Gemini] --> Primary[Primary agent: plan and verify]
+    You[You, in the program you work in] --> Primary[Primary agent: plan and verify]
     Primary <-->|Independent advice| Advisor[Advisor]
     Primary -->|Bounded assignment| Worker[Worker]
     Worker -->|Files and report| Primary
@@ -85,12 +101,12 @@ flowchart LR
 
 | Role | Available assistants |
 | --- | --- |
-| Primary | Codex, Claude Code, Gemini |
+| Primary | Codex, Claude Code, Gemini, Cursor, VS Code (Copilot), Devin Desktop, Zed, any MCP program |
 | Advisor | Native accounts plus configured API/local assistants |
 | Design advisor (UI/UX, optional) | Native accounts plus configured API/local assistants |
 | Worker | Native accounts plus configured API/local assistants |
 
-An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The Claude Code and Gemini hooks cover their file editing tools, not files it changes through a shell command.
+An agent has one role in a saved team. A typical team is **Codex → Claude advisor + Kimi worker**. You can change roles in setup. Primary agents decide when to call tools; integrations cannot guarantee every model will always follow a policy. The hooks cover the programs' file editing tools, not files they change through a shell command.
 
 ## Get started
 
@@ -168,7 +184,7 @@ Private modifications do not automatically require a public repository, and the 
 
 ## العربية
 
-الفواعلي بيخلّيك تكمّل شغلك داخل Codex أو Claude Code المعتاد. الأجنت الأساسي يخطّط ويراجع، مستشار مستقل يدّي رأي تاني، والفواعلي ينفّذوا مهام محددة. مثال: Codex أساسي، Claude مستشار، وKimi عامل.
+الفواعلي بيخلّيك تكمّل شغلك من البرنامج اللي متعوّد عليه: Codex أو Claude Code أو Gemini أو Cursor أو VS Code أو Devin Desktop أو Zed، أو أي برنامج تاني بيدعم MCP. الأجنت الأساسي يخطّط ويراجع، مستشار مستقل يدّي رأي تاني، والفواعلي ينفّذوا مهام محددة. مثال: Codex أساسي، Claude مستشار، وKimi عامل.
 
 **نسخة الفواعلي الرسمية مجانية وهتفضل دائمًا مجانية**؛ من غير اشتراك للفواعلي أو قفل للمميزات خلف باقات. اشتراكات واستخدام خدمات الذكاء الاصطناعي مستقلة وبتخضع لشروط أصحابها.
 
@@ -177,6 +193,20 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### اللي جاي في 1.0
+
+- **الشغل الطويل بيكمّل بعد المحادثة.** تقدر تسلّم مئات الأجزاء مرة واحدة. بتتحفظ، وبيخلّصها برنامج مستقل مع كل الفواعليه الفاضيين. قفل المحادثة أو التطبيق مش بيوقفه. ولو كل الاشتراكات خلصت بيستنى ويكمّل لوحده، وبعد إعادة التشغيل بيكمّل أول ما التطبيق أو الأساسي يتفتح. الرئيسية بتوريك وصل لفين وتقدر توقفه مؤقتًا أو تلغيه.
+- **أدوات المساعدين بتتحدّث لوحدها.** مرة في اليوم التطبيق بيدوّر على إصدار رسمي أحدث لكل أداة سطّبها هو. الجديد بياخد مكان القديم بين مهمتين، وبس لو شركته موقّعاه وبيشتغل على جهازك. الأدوات اللي سطّبتها بنفسك مش بنلمسها.
+- **سجل مش بيكبر للأبد.** المهام والاستشارات والشغل الطويل اللي خلص بيفضلوا 90 يوم على الأقل، وأحدث 5,000 مهمة بتفضل مهما كانت قديمة.
+- **بلّغ عن مشكلة.** الإعدادات بتكتبلك تقرير تقراه الأول. مفيهوش مشاريعك ولا ملفاتك ولا مهامك ولا حساباتك ولا مفاتيحك. التطبيق نفسه مش بيبعت حاجة: إنت بتنسخه أو تفتحه على GitHub.
+- **شيل التطبيق بنضافة.** الإعدادات بتفصل الفريق عن Claude Code وCodex وGemini والمحررات، وبتشيل التعليمات اللي حطّتها عندهم، وتودّي التطبيق سلة المهملات. إعداداتك ومفاتيحك ما بتتمسحش إلا لو طلبت.
+- **شوف المهمة غيّرت إيه، وارجع فيها.** أي مهمة خلصت وغيّرت ملفات بتوريك التعديل سطر بسطر قبل وبعد. زرار واحد بيرجّع الملفات زي ما كانت من غير Git، وتقدر ترجّع التعديل تاني. الملف اللي إنت عدّلته بعد المهمة مش بيتلمس. والنسخ القديمة بتفضل على جهازك 30 يوم.
+- **اعرف فاضل كام من اشتراكاتك.** Codex وMiniMax بيوروا المستخدم من كل حد وميعاد ما بيبدأ من جديد، بأرقامهم هما. باقي المزوّدين مش بيدّوا الأرقام دي للتطبيقات بطريقة رسمية، فبنكتب «غير متاح» ونحط لينك حسابك بدل ما نخمّن.
+- **اكتب ملاحظاتك على السطور.** دوس على أي سطر اتغيّر واكتب عايز إيه مختلف، وكل ملاحظاتك بتروح مرة واحدة للعامل اللي عمل التعديل.
+- **الرئيسية بتقولك محتاجاك في إيه.** خانة واحدة فيها كل اللي مستنيك، من مفتاح ناقص لمهمة وقفت في نصها، وكل واحدة زرارها جنبها. وتحتها الفواعليه والشغل الطويل واللي الفريق عمله في آخر 7 أيام. وزرار **مين هيستلم لو حد وقف؟** بيوريك الترتيب دلوقتي من غير ما يبعت حاجة.
+- **أول مهمة بجد.** التجهيز بينتهي بعامل بيعمل صفحة صغيرة في فولدر تدريب، وإنت بتفتحها وتشوف بنفسك إن الفريق شغّال.
+- **5 صفحات بدل 12.** الرئيسية والفريق والشغل والمهارات والإعدادات، والباقي تبويبات جواهم. الطابور المحلي القديم اتشال، ونتايجه المحفوظة لسه في السجل.
 
 ### إيه الجديد في 0.9.0؟
 
@@ -203,7 +233,9 @@ Private modifications do not automatically require a public repository, and the 
 
 ### إيه الجديد في 0.8.0؟
 
-- **Claude Code بيوزّع الشغل بجد.** التطبيق بيضيف hooks في `~/.claude/settings.json`. كل طلب بيوصل ومعاه أمر التوزيع، وأي تعديل مباشر في مشروع موافق عليه بيقف لحد ما Claude يوزّع أو إنت تسمح. التعديلات الصغيرة بتعدّي. تقدر تقفلها من **قواعد التفويض**. Codex مفيهوش الـhooks دي، فبياخد تعليمات بس.
+- **Claude Code بيوزّع الشغل بجد.** التطبيق بيضيف hooks في `~/.claude/settings.json`. كل طلب بيوصل ومعاه أمر التوزيع، وأي تعديل مباشر في مشروع موافق عليه بيقف لحد ما Claude يوزّع أو إنت تسمح. التعديلات الصغيرة بتعدّي. تقدر تقفلها من **قواعد التفويض**.
+- **وكمان Codex والمحررات اللي بتسمح بكده.** Codex وCursor (بقى اسمه كمان Grok Build) وVS Code مع GitHub Copilot وDevin Desktop (كان Windsurf) بياخدوا نفس القواعد في إعداداتهم. Codex بيشغّلها بعد ما توافق عليها جوّاه مرة واحدة، والتطبيق بيقولك طول ما هو مستني. ولو البرنامج مش بيعرف يسألك من نفسه، الموديل بيسألك في المحادثة وردّك بيفتح له التعديل. Zed وأي برنامج MCP تاني مفيهمش القواعد دي، فبياخدوا تعليمات بس وممكن يتخطّوا الفريق. والتطبيق بيقولك ده قبل ما تختار.
+- **أي برنامج بيدعم MCP ينفع يقود الفريق.** اختار **أداة تانية** في الإعداد وانسخ الإعدادات والأمر والتعليمات الجاهزة. ولو البرنامج بيبطّل يستنى بعد دقيقة، الشغل بيكمّل والموديل بيرجع ياخد النتيجة.
 - **وبتشوف ده بعينك.** Claude Code بيقولك مين جاهز أول الجلسة، ومين اللي عمل الشغل في الآخر. والرئيسية بتقول متوصل ولا لأ واتوزّع إيه. وكل مهمة فيها الملفات اللي اتغيّرت فعلًا.
 - **بيصلّح نفسه.** لما يفتح بيسطّب أي أداة رسمية ناقصة أو تالفة، ويرجّع ملف التشغيل والـhooks. وزرار **صلّح كل حاجة** بيرجّع ربط الوكيل الأساسي كمان. تسجيل الدخول والمفاتيح عليك إنت.
 - **اشتراك GLM وMiniMax.** مفتاح الاشتراك بيشتغل من خلال Claude Code، وده من الأدوات اللي الاشتراكات دي بتدعمها، بدل الـAPI المدفوع بالاستخدام.

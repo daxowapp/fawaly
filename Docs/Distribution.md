@@ -30,3 +30,13 @@ Drag Sudo Interns to Applications and open it there. Native onboarding handles a
 The existing app bundle identifier and data folder remain unchanged so rebuilding does not erase accounts, roles, grants or history. Developer ID/Keychain access changes may require the user to approve access to an existing item or sign in again; there is no silent credential export.
 
 References: [Sparkle setup](https://sparkle-project.org/documentation/), [Apple Developer ID distribution](https://help.apple.com/xcode/mac/current/en.lproj/dev033e997ca.html), [Apple platform security](https://support.apple.com/guide/security/sec3ad8e6e53/web).
+
+## When a tool's publisher changes its Apple team
+
+The app installs and updates a tool only when its publisher signed it. The team IDs are built in (`Sources/Setup/VendorList.swift`). If a publisher moves to another team, check the new ID on the publisher's own download with `codesign -dv --verbose=4`, then sign a new list on the Mac that holds the Sparkle key:
+
+```sh
+python3 Scripts/sign-vendors.py --sign-update /path/to/Sparkle/bin/sign_update --revision 1 kimi=2J9472RW75,NEWTEAM123
+```
+
+Pushing `updates/vendors.json` to `main` publishes it. The app reads it once a day before it updates tools, and ignores a list that has another signature or an older revision. Name both teams while old downloads are still around. Put the new ID in the built-in list with the next release.

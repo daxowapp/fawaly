@@ -18,7 +18,7 @@ Git HEAD is exported into two independently owned snapshots, excluding uncommitt
 
 ## What leaves the Mac
 
-Official runtime downloads and native browser sign-in contact their vendors. A model request sends its supplied prompt/context and, for approved coding work, tool-selected project material to the selected provider. Providers govern their own processing, retention, subscription terms, and charges. A consultation is text-only and receives the caller’s supplied context. Fawaly is not a substitute for reviewing each provider’s privacy terms.
+Official runtime downloads and native browser sign-in contact their vendors. A model request sends its supplied prompt/context and, for approved coding work, tool-selected project material to the selected provider. Providers govern their own processing, retention, subscription terms, and charges. While the app is open it asks at most every ten minutes how much of a plan is used: Codex through its own `app-server` program, and MiniMax through its documented address for plan keys. Neither request goes to a model. A consultation is text-only and receives the caller’s supplied context. Fawaly is not a substitute for reviewing each provider’s privacy terms.
 
 This build has no Fawaly-hosted account or telemetry backend. Job briefs, outputs, and primary decisions are stored locally and can contain sensitive project content. Local logs are not encrypted by Fawaly. Use normal macOS account and disk protection.
 

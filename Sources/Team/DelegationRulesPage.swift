@@ -45,8 +45,8 @@ struct DelegationRulesPage<Header: View>: View {
                     if let primary = model.state.team?.primary, primary.takesDelegationRules { enforcementCard(primary) }
                     if geometry.size.width >= 760 {
                         HStack(alignment: .top, spacing: 16) {
-                            advisorCard.frame(width: 280)
-                            workerCard.frame(maxWidth: .infinity)
+                            advisorCard.frame(width: 280).accessibilityElement(children: .contain)
+                            workerCard.frame(maxWidth: .infinity).accessibilityElement(children: .contain)
                         }
                     } else {
                         VStack(spacing: 16) { advisorCard; workerCard }
@@ -171,7 +171,7 @@ struct DelegationRulesPage<Header: View>: View {
                 Text(model.text("اختار لكل نوع شغل مساعد أول يشيل أغلب التنفيذ المفوّض، ورتّب باقي المساعدين بعده.", "Choose a lead for each task type to handle most delegated work, then order the other assistants."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker(model.text("نوع المهمة", "Task type"), selection: $selectedKind) {
-                    ForEach(DelegationPolicy.Kind.ordered, id: \.self) { kind in
+                    ForEach(Array(DelegationPolicy.Kind.ordered).segments(arabic: model.arabic), id: \.self) { kind in
                         Text(kindTitle(kind)).tag(kind)
                     }
                 }.pickerStyle(.segmented)
@@ -350,15 +350,7 @@ struct DelegationRulesPage<Header: View>: View {
         }
     }
 
-    private func kindTitle(_ kind: DelegationPolicy.Kind) -> String {
-        switch kind {
-        case .general: model.text("عام", "General")
-        case .code: model.text("برمجة", "Code")
-        case .research: model.text("بحث", "Research")
-        case .review: model.text("مراجعة", "Review")
-        case .design: model.text("تصميم", "Design")
-        }
-    }
+    private func kindTitle(_ kind: DelegationPolicy.Kind) -> String { kind.title(arabic: model.arabic) }
 
     private func move(_ worker: EngineAgent, by delta: Int) {
         var order = workers

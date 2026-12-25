@@ -2,26 +2,50 @@ import AppKit
 import SwiftUI
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case home, shift, advisor, contractors, worklog, usage, settings, hires, contest, connection, rules, skills, daily
+    case home, advisor, contractors, worklog, usage, settings, hires, contest, connection, rules, skills, daily
 
     var id: Self { self }
-    static let navigation: [Self] = [.home, .connection, .rules, .advisor, .contractors, .skills, .daily, .worklog, .usage, .hires, .contest, .settings]
+    var section: AppSection { AppSection.allCases.first { $0.pages.contains(self) } ?? .home }
 
     func title(_ arabic: Bool) -> String {
         switch self {
         case .home: arabic ? "الرئيسية" : "Home"
-        case .connection: arabic ? "ربط الوكيل الرئيسي" : "Primary connection"
+        case .connection: arabic ? "الفريق" : "Team"
         case .rules: arabic ? "قواعد التفويض" : "Delegation rules"
-        case .shift: arabic ? "المهام" : "Tasks"
         case .advisor: arabic ? "المستشار" : "Advisor"
         case .contractors: arabic ? "المساعدون والاشتراكات" : "Assistants & plans"
         case .worklog: arabic ? "المهام والمراجعات" : "Tasks & reviews"
         case .usage: arabic ? "الاستخدام والحدود" : "Usage & limits"
         case .settings: arabic ? "الإعدادات" : "Settings"
         case .hires: arabic ? "موديلات المساعدين" : "Assistant models"
-        case .skills: "Skills"
+        case .skills: arabic ? "المهارات" : "Skills"
         case .daily: arabic ? "أخبار المبرمجين اليومية" : "Developer Daily"
         case .contest: arabic ? "مقارنة المساعدين" : "Compare assistants"
+        }
+    }
+}
+
+/// The five places of the app. The pages of one are tabs at its top.
+enum AppSection: String, CaseIterable, Identifiable {
+    case home, team, work, skills, settings
+
+    var id: Self { self }
+    var pages: [AppPage] {
+        switch self {
+        case .home: [.home, .daily]
+        case .team: [.connection, .contractors, .rules, .hires]
+        case .work: [.worklog, .advisor, .contest, .usage]
+        case .skills: [.skills]
+        case .settings: [.settings]
+        }
+    }
+    func title(_ arabic: Bool) -> String {
+        switch self {
+        case .home: arabic ? "الرئيسية" : "Home"
+        case .team: arabic ? "الفريق" : "Team"
+        case .work: arabic ? "الشغل" : "Work"
+        case .skills: arabic ? "المهارات" : "Skills"
+        case .settings: arabic ? "الإعدادات" : "Settings"
         }
     }
 }
@@ -45,6 +69,17 @@ enum Workshop {
             ? NSColor(red: 1, green: 0.76, blue: 0.36, alpha: 1)
             : NSColor(red: 0.48, green: 0.26, blue: 0.02, alpha: 1)
     })
+    // Status colours that can also be read as small text, on the card and on their own tint.
+    static let info = ink(light: (0, 0.29, 0.62), dark: (0.60, 0.80, 1))
+    static let success = ink(light: (0.04, 0.36, 0.13), dark: (0.52, 0.90, 0.58))
+    static let danger = ink(light: (0.64, 0.05, 0.05), dark: (1, 0.68, 0.64))
+    static let quiet = ink(light: (0.32, 0.32, 0.34), dark: (0.76, 0.76, 0.78))
+    private static func ink(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let (red, green, blue) = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(red: red, green: green, blue: blue, alpha: 1)
+        })
+    }
     static func heading(_ size: CGFloat, ar: Bool) -> Font {
         ar ? .custom("Lalezar-Regular", size: size, relativeTo: .title) : .system(size: size, weight: .semibold, design: .rounded)
     }

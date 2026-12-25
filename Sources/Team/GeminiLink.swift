@@ -18,41 +18,28 @@ struct UserSettingsFile {
     }
 
     func write(_ settings: [String: Any]) throws {
-        let permissions = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] ?? 0o600
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         data.append(10)
+        try write(data)
+    }
+
+    func write(_ data: Data) throws {
+        let permissions = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] ?? 0o600
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
     }
 }
 
-/// The team's place in the settings that Google's Antigravity CLI and app share.
+/// The team's hooks in the settings that Google's Antigravity CLI and app share.
 struct GeminiLink: Sendable {
     let root: URL
     var home = FileManager.default.homeDirectoryForCurrentUser
 
-    private static let unreadable = "Gemini's settings could not be read, so they were left as they are. Fix the files in ~/.gemini/config and retry."
-    private func file(_ name: String) -> UserSettingsFile { UserSettingsFile(home.appendingPathComponent(".gemini/config/" + name), unreadable: Self.unreadable) }
-
-    // MARK: The team's MCP server
-
-    func server() throws -> [String: Any]? {
-        (try file("mcp_config.json").read()["mcpServers"] as? [String: Any])?[ClientLink.serverName] as? [String: Any]
+    private var file: UserSettingsFile {
+        UserSettingsFile(home.appendingPathComponent(".gemini/config/hooks.json"),
+                         unreadable: "Gemini's settings could not be read, so they were left as they are. Fix the files in ~/.gemini/config and retry.")
     }
-
-    func register(_ command: String, _ arguments: [String]) throws {
-        let file = file("mcp_config.json")
-        var settings = try file.read()
-        guard var servers = (settings["mcpServers"] ?? [String: Any]()) as? [String: Any] else { throw file.unreadable }
-        // A tool call ends after three minutes unless told otherwise, and a worker's task
-        // may take an hour. The engine has a time limit of its own.
-        servers[ClientLink.serverName] = ["command": command, "args": arguments, "timeoutSeconds": -1] as [String: Any]
-        settings["mcpServers"] = servers
-        try file.write(settings)
-    }
-
-    // MARK: Hooks
 
     private var hooks: [String: Any] {
         func handler(_ event: String) -> [String: Any] {
@@ -66,15 +53,20 @@ struct GeminiLink: Sendable {
     }
 
     var installed: Bool {
-        guard let saved = try? file("hooks.json").read()[ClientLink.serverName] as? [String: Any] else { return false }
+        guard let saved = try? file.read()[ClientLink.serverName] as? [String: Any] else { return false }
         return NSDictionary(dictionary: saved).isEqual(to: hooks)
     }
 
     func install() throws {
         guard !installed else { return }
-        let file = file("hooks.json")
         var settings = try file.read()
         settings[ClientLink.serverName] = hooks
+        try file.write(settings)
+    }
+
+    func remove() throws {
+        var settings = try file.read()
+        guard settings.removeValue(forKey: ClientLink.serverName) != nil else { return }
         try file.write(settings)
     }
 }

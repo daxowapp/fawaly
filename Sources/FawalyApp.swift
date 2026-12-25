@@ -6,7 +6,7 @@ enum FawalyEntry {
     @MainActor
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if let command = arguments.first, ["mcp", "hook", "status", "codex-login", "claude-setup-token", "allow-workspace", "deny-workspace", "--help"].contains(command) {
+        if let command = arguments.first, ["mcp", "work", "hook", "status", "codex-login", "allow-workspace", "deny-workspace", "--help"].contains(command) {
             let code = await EngineCLI.run(arguments)
             exit(code)
         }
@@ -55,14 +55,15 @@ struct WorkshopWindow: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var phase
     @State private var page: AppPage? = .home
-    @FocusState private var sidebarFocus: AppPage?
+    @FocusState private var sidebarFocus: AppSection?
+    private var current: AppPage { page ?? .home }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 HStack {
                     HStack(spacing: 9) {
-                        Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow)
+                        Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow).accessibilityHidden(true)
                         Text(model.text("الفواعلي", "Fawaly")).font(Workshop.heading(26, ar: model.arabic))
                     }
                     Spacer()
@@ -86,17 +87,19 @@ struct WorkshopWindow: View {
                 ScrollViewReader { sidebar in
                 ScrollView {
                     VStack(spacing: 5) {
-                        ForEach(AppPage.navigation) { item in
-                            Button { page = item } label: {
+                        ForEach(AppSection.allCases) { item in
+                            let selected = current.section == item, waiting = item == .home ? model.needs.count : 0
+                            Button { if !selected { page = item.pages[0] } } label: {
                                 HStack(spacing: 11) {
-                                    WorkshopGlyph(page: item, size: 27, active: (page == item || (page == .shift && item == .worklog)))
-                                    Text(item.title(model.arabic)).font(.callout.weight((page == item || (page == .shift && item == .worklog)) ? .semibold : .regular))
+                                    WorkshopGlyph(page: item.pages[0], size: 27, active: selected)
+                                    Text(item.title(model.arabic)).font(.callout.weight(selected ? .semibold : .regular))
                                     Spacer(minLength: 0)
+                                    if waiting > 0 { Text("\(waiting)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Workshop.warning).padding(.horizontal, 7).padding(.vertical, 1).background(Workshop.yellow.opacity(0.25), in: Capsule()) }
                                 }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background((page == item || (page == .shift && item == .worklog)) ? Workshop.yellow.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(selected ? Workshop.yellow.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 12))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain).focused($sidebarFocus, equals: item).id(item)
-                                .accessibilityLabel(item.title(model.arabic)).accessibilityAddTraits((page == item || (page == .shift && item == .worklog)) ? .isSelected : [])
+                                .accessibilityLabel(item.title(model.arabic) + (waiting > 0 ? model.text("، \(waiting) محتاجك", ", \(waiting) need you") : "")).accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }.padding(.horizontal, 10)
                 }
@@ -105,7 +108,7 @@ struct WorkshopWindow: View {
                 }
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "mug.fill").foregroundStyle(Workshop.yellow).font(.title2)
+                    Image(systemName: "mug.fill").foregroundStyle(Workshop.yellow).font(.title2).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(model.text("القهوة علينا. الشغل عليهم.", "Coffee’s on us. Work’s on them.")).font(.caption.weight(.semibold))
                         Text(model.text("مفاتيحك على الماك. المهام للخدمات اللي تختارها.", "Keys on your Mac. Tasks go to your chosen services.")).font(.caption2).foregroundStyle(.secondary)
@@ -113,8 +116,11 @@ struct WorkshopWindow: View {
                 }.padding(18)
             }
             .frame(width: 220).frame(maxHeight: .infinity).background(.bar)
+            // Each side is read to its end, not line by line across both.
+            .accessibilityElement(children: .contain)
                 Divider()
-                Group {
+                VStack(spacing: 0) {
+                    if current.section.pages.count > 1 { tabs }
                     if page == .advisor {
                         AdvisorPage()
                     } else if page == .rules {
@@ -124,10 +130,7 @@ struct WorkshopWindow: View {
                             VStack(alignment: .leading, spacing: 20) {
                                 header(page ?? .home)
                                 switch page ?? .home {
-                                case .shift: TasksPage()
-                                case .worklog:
-                                    Button(model.text("اكتب مهمة محلية", "Compose a local task")) { page = .shift }
-                                    TasksLedger()
+                                case .worklog: TasksLedger()
                                 case .connection: PrimaryConnectionPage { page = $0 }
                                 case .rules: EmptyView()
                                 case .hires: WorkerModelsPage()
@@ -137,7 +140,7 @@ struct WorkshopWindow: View {
                                 case .daily: DeveloperDailyPage(daily: model.daily)
                                 case .settings: settings
                                 case .usage: UsagePage()
-                                default: home
+                                case .home, .advisor: HomePage { page = $0 }
                                 }
                             }.padding(28)
                         }
@@ -145,6 +148,7 @@ struct WorkshopWindow: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
+                .accessibilityElement(children: .contain)
             }
         }
         .task {
@@ -192,7 +196,6 @@ struct WorkshopWindow: View {
         let subtitle: String
         switch section {
         case .home: subtitle = model.text("جهّز فريقك وتابع شغله، وكمّل محادثتك مع الأجنت الأساسي.", "Set up your team, follow its work, and keep chatting with your primary agent.")
-        case .shift: subtitle = model.text("اكتب مهمة وجرّبها محليًا أو اطلب رد نصي من خدمة ربطتها.", "Queue work for a local preview or request a text result from a connected service.")
         case .worklog: subtitle = model.text("نتائج المهام المحفوظة في الورشة دي.", "Task results saved in this workshop.")
         case .contractors: subtitle = model.text("حساباتك والمساعدون المرتبطون. أضف خدمة وعيّن دورها في الفريق.", "Your connected accounts and assistants. Add a service and assign its team role.")
         case .connection: subtitle = model.text("اربط الأساسي بفريقك وافتح محادثتك المعتادة.", "Connect your primary to the team and open your usual chat.")
@@ -208,62 +211,17 @@ struct WorkshopWindow: View {
         return SectionHeader(title: section == .home ? model.text("وكيلك يخطّط. الفواعلي تنفّذ.", "Your agent plans. Fawaly executes.") : section.title(model.arabic), subtitle: subtitle, ar: model.arabic, page: section)
     }
 
-    private var home: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            TeamHealthCard { page = $0 }
-            TeamPulseCard()
-            TeamCrewCard()
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                homeLink(.connection, subtitle: model.state.team?.primary.label ?? model.text("اربط الأساسي", "Connect your primary"))
-                homeLink(.contractors, subtitle: model.text("حساباتك الأصلية ومساعدوك", "Your native accounts and assistants"))
-                homeLink(.rules, subtitle: model.text("ترتيب المساعدين وسياسة المستشار", "Worker order and advisor policy"))
-                homeLink(.advisor, subtitle: model.text("رأي مستقل وقرار من الأساسي", "Independent advice, primary decision"))
-                homeLink(.daily, subtitle: model.text("أخبار للمبرمجين وخطوات عملية كل يوم", "Developer news and practical next steps"))
-            }
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(model.text("النشاط والمراجعة", "Activity & review"), systemImage: "checkmark.bubble").font(.headline)
-                    if let job = model.teamJobs.first {
-                        Text(job.title).lineLimit(2)
-                        Text(job.worker.label + " · " + job.statusLabel(arabic: model.arabic)).font(.caption).foregroundStyle(.secondary)
-                        if let review = job.latestReview {
-                            Text(model.text("قرار الأساسي: ", "Primary decision: ") + review.summary).lineLimit(3)
-                        } else {
-                            Text(model.text("لم تُسجّل مراجعة مستقلة من الأساسي بعد.", "No independent primary review recorded yet.")).font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(model.text("لسه مفيش مهمة تفويض مسجلة؛ حفظ الاتصال وحده مش إثبات تنفيذ.", "No delegated task recorded yet; saving a connection alone does not prove execution.")).foregroundStyle(.secondary)
-                    }
-                    Button(model.text("المهام والمراجعات", "Tasks & reviews")) { page = .worklog }
+    private var tabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(current.section.pages) { item in
+                    Button { page = item } label: {
+                        Text(item.title(model.arabic)).font(.callout.weight(current == item ? .semibold : .regular)).padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(current == item ? Workshop.yellow.opacity(0.23) : .clear, in: Capsule()).contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(current == item ? .isSelected : [])
                 }
-            }
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(model.text("جديد هنا؟ خد جولة سريعة", "New here? Take a quick tour")).font(.headline)
-                    Text(model.text("١. اربط الأساسي. ٢. جهّز المساعدين. ٣. اكتب مهمتك عند الأساسي. ٤. راجع الأدلة وقرار الأساسي في السجل.", "1. Connect your primary. 2. Prepare assistants. 3. Give your primary a task. 4. Inspect evidence and the primary decision in the ledger."))
-                    HStack {
-                        Button(model.text("دليل الربط", "Connection guide")) { page = .connection }
-                        Button(model.text("اكتب مهمة محلية", "Compose a local task")) { page = .shift }
-                    }
-                }
-            }
-        }.task(id: model.state.team) { await model.checkTeamHealth() }
-    }
-
-    private func homeLink(_ target: AppPage, subtitle: String) -> some View {
-        Button { page = target } label: {
-            WorkshopCard {
-                HStack(spacing: 14) {
-                    WorkshopGlyph(page: target, size: 32, active: false)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(target.title(model.arabic)).font(.headline)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: model.arabic ? "chevron.left" : "chevron.right").foregroundStyle(.secondary)
-                }.frame(minHeight: 58)
-            }
-        }.buttonStyle(.plain)
+            }.padding(.horizontal, 24).padding(.vertical, 9)
+        }.background(.bar).overlay(alignment: .bottom) { Divider() }
     }
 
     private var services: some View {
@@ -271,7 +229,7 @@ struct WorkshopWindow: View {
             EngineServicesCard()
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label(model.text("المعاينة المحلية متاحة", "Local preview available"), systemImage: "checkmark.circle")
+                    Label(model.text("خدمة نصية للاستشارات اليدوية", "Text service for consultations you start yourself"), systemImage: "text.bubble")
                     if let endpoint = model.state.provider {
                         Text(endpoint.model + " · " + endpoint.url.absoluteString).textSelection(.enabled)
                         Text(model.text("لو الخدمة بتطلب مفتاح، دخّله تاني بعد ما تعيد فتح التطبيق.", "If the service requires a key, re-enter it after reopening the app."))
@@ -295,103 +253,6 @@ struct WorkshopWindow: View {
 
 }
 
-struct TasksPage: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var title = ""
-    @State private var details = ""
-    @State private var sending: WorkItem?
-    @State private var confirmSend = false
-    @State private var sendingProvider = AppModel.connected
-    @State private var destination: URL?
-    @State private var outcome: String?
-    @State private var operation: Task<Void, Never>?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.busy {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(model.text("جاري تنفيذ الطلب…", "Working on your request…"))
-                    if operation != nil {
-                        Button(model.text("إلغاء التنفيذ", "Cancel request")) { operation?.cancel() }
-                    }
-                }
-            }
-            if let outcome { Label(outcome, systemImage: "info.circle").font(.callout) }
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    TextField(model.text("المهمة", "Task"), text: $title).textFieldStyle(.roundedBorder)
-                    TextField(model.text("التفاصيل", "Details"), text: $details, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).lineLimit(2...7)
-                    Button(model.text("أضف للطابور", "Add to queue")) {
-                        do { try model.addTask(title: title, details: details); title = ""; details = "" }
-                        catch { model.report(error) }
-                    }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!model.loaded || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            ForEach(model.state.work.filter { $0.completed == nil }) { item in
-                WorkshopCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title).font(.headline)
-                        if !item.details.isEmpty { Text(item.details).font(.callout).foregroundStyle(.secondary) }
-                        HStack {
-                            Button(model.text("معاينة محلية", "Local preview")) { run(item, provider: AppModel.preview) }
-                            if model.state.provider != nil || !model.nativeAgents.isEmpty {
-                                Menu(model.text("إرسال لمساعد…", "Send to assistant…")) {
-                                    if model.state.provider != nil {
-                                        Button(model.text("الخدمة المتصلة…", "Connected service…")) { prepareSend(item, provider: AppModel.connected) }
-                                    }
-                                    ForEach(model.nativeAgents, id: \.self) { agent in
-                                        Button(agent.label) { prepareSend(item, provider: agent.providerID) }
-                                    }
-                                }.fixedSize()
-                            }
-                            Spacer()
-                            Button(model.text("شيل من الطابور", "Remove from queue"), role: .destructive) {
-                                do { try model.removeTask(item.id) } catch { model.report(error) }
-                            }
-                        }.disabled(model.busy)
-                    }
-                }
-            }
-        }
-        .confirmationDialog(model.text("إرسال المهمة للخدمة؟", "Send this task?"), isPresented: $confirmSend, titleVisibility: .visible) {
-            Button(model.text("إرسال", "Send")) {
-                if let sending { run(sending, provider: sendingProvider) }
-            }
-            Button(model.text("إلغاء", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(sendMessage)
-        }
-    }
-
-    private var sendMessage: String {
-        let prefix = model.text("عنوان المهمة وتفاصيلها هيروحوا إلى", "The title and details will be sent to")
-        return "\(prefix) \(model.providerDestination(sendingProvider, url: destination))."
-    }
-    
-    private func prepareSend(_ item: WorkItem, provider: String) {
-        sending = item
-        sendingProvider = provider
-        destination = model.state.provider?.url
-        confirmSend = true
-    }
-    
-    private func run(_ item: WorkItem, provider: String) {
-        guard operation == nil, !model.busy else { return }
-        outcome = nil
-        operation = Task {
-            defer { operation = nil }
-            do {
-                try await model.runTask(item.id, provider: provider, destination: destination)
-                outcome = model.text("خلصت المهمة واتحفظت النتيجة في السجل.", "Task complete. Your result is saved in Work log.")
-            } catch is CancellationError {
-                outcome = model.text("اتلغى التنفيذ. المهمة لسه في الطابور.", "Request cancelled. The task is still in your queue.")
-            } catch { model.report(error) }
-        }
-    }
-}
-
 struct ProviderSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -403,13 +264,14 @@ struct ProviderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("خدمة نصية متوافقة", "Compatible text service")).font(.headline)
-            TextField("HTTPS …/chat/completions", text: $endpoint).textFieldStyle(.roundedBorder)
-            TextField(model.text("معرّف الموديل", "Model ID"), text: $modelID).textFieldStyle(.roundedBorder)
+            TextField("HTTPS …/chat/completions", text: $endpoint).textFieldStyle(.roundedBorder).accessibilityLabel(model.text("رابط الخدمة", "Service address"))
+            WorkshopField(model.text("معرّف الموديل", "Model ID"), text: $modelID).textFieldStyle(.roundedBorder)
             SecureField(model.text("مفتاح اختياري للجلسة دي", "Optional key for this session"), text: $key)
+                .accessibilityLabel(model.text("مفتاح اختياري للجلسة دي", "Optional key for this session"))
                 .textFieldStyle(.roundedBorder)
             Text(model.text("حفظ الإعدادات مش بيبعت طلب. مفتاح الوصول بيختفي عند إغلاق التطبيق.", "Saving does not send a request. The access key is discarded when the app closes."))
                 .font(.caption).foregroundStyle(.secondary)
-            if let issue { Text(issue).foregroundStyle(.red) }
+            if let issue { Text(issue).foregroundStyle(Workshop.danger) }
             HStack {
                 Button(model.text("إلغاء", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()

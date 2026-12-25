@@ -4,6 +4,7 @@ import SQLite3
 public enum Rater: String, Codable, Sendable, CaseIterable {
     case claude, codex, kimi, gemini, human
     case zai, minimax, deepseek, geminiAPI, openrouter, anthropicAPI, openAIAPI, ollama, lmstudio
+    case cursor, copilot, devin, zed, otherTool = "other"
 }
 
 public enum AdvisorMode: String, Codable, Sendable, CaseIterable {
@@ -55,6 +56,9 @@ enum FawalyError: LocalizedError {
 /// What macOS and the Keychain know this app by. A development build is an app of its
 /// own, so it never reaches the settings, keys or connections of the installed one.
 enum AppIdentity {
+    /// Set in one place, the project's settings.
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     static let released = "com.daxow.fawaly.rebuilt"
     #if DEBUG
     static let bundle = "com.daxow.fawaly.dev"
@@ -134,6 +138,8 @@ struct WorkItem: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct WorkshopState: Codable, Equatable {
+    /// Of the file's format. Nil in files from before it was saved.
+    var version: Int? = WorkshopStore.version
     var arabic = false
     var advisors = AdvisorSettings()
     var work: [WorkItem] = []
@@ -156,24 +162,94 @@ struct WorkshopState: Codable, Equatable {
     var usesDesktopPrimary: Bool?
     /// When each assistant last answered a connection test.
     var testedAssistants: [String: Date]?
+    /// What the user has dealt with, so that it is not asked about again.
+    var settled: [String]?
 }
 
+/// The user's settings. The file before each day's first change is kept, so a damaged file
+/// or a bad update costs at most the latest changes.
 struct WorkshopStore {
     let root: URL
+    static let version = 1
+    private static let copies = 10
     private var file: URL { root.appendingPathComponent("workshop.json") }
+    private var backups: URL { root.appendingPathComponent("settings-backups") }
 
+    /// Reads the settings, and the newest good copy when the file itself is damaged. It
+    /// changes nothing, because the team's own processes read them at any time.
     func load() throws -> WorkshopState {
-        do {
-            return try JSONDecoder().decode(WorkshopState.self, from: Data(contentsOf: file))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return WorkshopState()
+        do { return try read(file) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return WorkshopState() }
+        catch let error as DecodingError {
+            if let version = (try? JSONDecoder().decode(Version.self, from: Data(contentsOf: file)))?.version, version > Self.version {
+                throw FawalyError.invalid("Your settings were saved by a newer version of the app. Update the app to open them.")
+            }
+            guard let copy = newestGoodCopy() else { throw error }
+            return copy.state
         }
     }
 
     func save(_ state: WorkshopState) throws {
         try Paths.ensurePrivateDirectory(root)
+        // Settings are worth more than their copy, so a full or odd backup folder stops nothing.
+        try? keepCopy()
+        var state = state
+        state.version = Self.version
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(state).write(to: file, options: .atomic)
     }
+
+    /// Puts the newest good copy in place of a damaged file, which is kept beside it.
+    /// Returns when the copy was made, or nil if nothing had to be repaired.
+    func repair(now: Date = Date()) throws -> Date? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do { _ = try read(file); return nil }
+        catch is DecodingError {
+            _ = try load()
+            guard let copy = newestGoodCopy() else { return nil }
+            let damaged = backups.appendingPathComponent("damaged-" + Self.stamp(now) + ".json")
+            try? FileManager.default.removeItem(at: damaged)
+            try FileManager.default.moveItem(at: file, to: damaged)
+            try FileManager.default.copyItem(at: copy.file, to: file)
+            return copy.made
+        }
+    }
+
+    private struct Version: Decodable { let version: Int? }
+
+    private func read(_ file: URL) throws -> WorkshopState { try JSONDecoder().decode(WorkshopState.self, from: Data(contentsOf: file)) }
+
+    private func copyFiles() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("workshop-") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    private func newestGoodCopy() -> (file: URL, state: WorkshopState, made: Date)? {
+        copyFiles().lazy.compactMap { file in
+            (try? read(file)).map { (file, $0, Self.date(file) ?? .distantPast) }
+        }.first
+    }
+
+    /// Two kinds of copies: the file as it was before the latest change, and one for each
+    /// of the last days on which something changed.
+    private func keepCopy(now: Date = Date()) throws {
+        guard let bytes = try? Data(contentsOf: file), (try? JSONDecoder().decode(WorkshopState.self, from: bytes)) != nil else { return }
+        try Paths.ensurePrivateDirectory(backups)
+        let files = copyFiles()
+        // The first copy of a day stays. The later ones of that day replace each other.
+        let today = files.filter { Self.stamp(now).prefix(8) == $0.lastPathComponent.dropFirst("workshop-".count).prefix(8) }
+        try bytes.write(to: backups.appendingPathComponent("workshop-" + Self.stamp(now) + ".json"), options: .atomic)
+        for old in today.dropLast() + files.dropFirst(Self.copies) where old != today.last { try? FileManager.default.removeItem(at: old) }
+    }
+
+    private static let stamps: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyyMMdd-HHmmss"
+        return format
+    }()
+    private static func stamp(_ date: Date) -> String { stamps.string(from: date) }
+    private static func date(_ file: URL) -> Date? { stamps.date(from: String(file.deletingPathExtension().lastPathComponent.dropFirst("workshop-".count))) }
 }

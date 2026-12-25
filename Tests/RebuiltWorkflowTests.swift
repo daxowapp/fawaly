@@ -7,20 +7,18 @@ private func isolatedRoot() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-rebuilt-test-" + UUID().uuidString, isDirectory: true)
 }
 
-@Test @MainActor func previewTaskCompletesAndSurvivesReload() async throws {
+@Test @MainActor func aTaskFromTheOldQueueIsKeptUntilTheUserRemovesIt() throws {
     let root = isolatedRoot()
     defer { try? FileManager.default.removeItem(at: root) }
+    var state = WorkshopState()
+    var done = WorkItem(title: "Done", details: "")
+    done.completed = Date()
+    state.work = [WorkItem(title: "Check launch", details: ""), done]
+    try WorkshopStore(root: root).save(state)
     let model = AppModel(root: root)
-    #expect(model.loaded)
-    try model.addTask(title: "Check launch", details: "Use a clean state.")
-    let item = try #require(model.state.work.first)
-    try await model.runTask(item.id, provider: AppModel.preview)
-
-    let restored = AppModel(root: root)
-    let completed = try #require(restored.state.work.first)
-    #expect(completed.id == item.id)
-    #expect(completed.completed != nil)
-    #expect(completed.result?.contains("Check launch") == true)
+    #expect(model.state.work.map(\.title) == ["Check launch", "Done"])
+    for item in model.state.work { try model.removeTask(item.id) }
+    #expect(AppModel(root: root).state.work.map(\.title) == ["Done"], "a result stays in the log")
 }
 
 @Test @MainActor func previewConsultationRecordsRoundsAndDecision() async throws {

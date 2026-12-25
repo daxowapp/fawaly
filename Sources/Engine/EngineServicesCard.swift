@@ -72,12 +72,12 @@ private struct EngineConnections: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Image(systemName: ready(profile) ? "checkmark.circle.fill" : "pause.circle")
-                                .foregroundStyle(ready(profile) ? .green : .orange)
+                                .foregroundStyle(ready(profile) ? Workshop.success : Workshop.warning).accessibilityHidden(true)
                             Text(profile.agent.label).font(.callout.weight(.semibold))
                             Spacer()
                             Text(!profile.enabled ? model.text("متوقف مؤقتًا", "Paused") : ready(profile)
                                  ? model.text("مضاف وجاهز", "Added and ready") : model.text("مضاف — محتاج مفتاح", "Added — key needed"))
-                                .font(.caption).foregroundStyle(ready(profile) ? .green : .orange)
+                                .font(.caption).foregroundStyle(ready(profile) ? Workshop.success : Workshop.warning)
                         }
                         Text(profile.model).font(.caption).foregroundStyle(.secondary)
                         ServiceAccessLinks(agent: profile.agent, arabic: model.arabic, endpoint: profile.endpoint)

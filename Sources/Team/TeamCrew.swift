@@ -40,7 +40,8 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         return CrewMember(agent: agent, place: place, doing: cooldown.refused ? .resting(cooldown) : .waitingTurn(cooldown), replacedBy: heir)
     }
 
-    func text(arabic: Bool) -> String {
+    /// `named` is for a place that already shows the assistant's name.
+    func text(arabic: Bool, named: Bool = false) -> String {
         func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
         func time(_ date: Date) -> String { WorkshopCopy.clock(date, arabic: arabic) }
         let heir = replacedBy.map { text(" شغله راح لـ\($0.label).", " \($0.label) took its work over.") } ?? ""
@@ -52,7 +53,10 @@ struct CrewMember: Identifiable, Equatable, Sendable {
             return (rest.reason == .plan
                 ? text("حد الاشتراك خلص دلوقتي. هنجرّبه تاني \(time(rest.until)).", "Its plan has no use left for now. It is tried again at \(time(rest.until)).")
                 : text("وصله طلبات كتير في وقت قليل. هيرجع \(time(rest.until)).", "It had too many requests in a short time. It is back at \(time(rest.until)).")) + heir
-        case .needsUser(let issue): return issue.text(arabic: arabic)
+        case .needsUser(let issue):
+            let said = issue.text(arabic: arabic)
+            guard named, let name = said.range(of: agent.label + " "), said[..<name.lowerBound].allSatisfy({ !$0.isLetter }) else { return said }
+            return said[name.upperBound...].prefix(1).uppercased() + said[name.upperBound...].dropFirst()
         case .setAside: return text("بيتحاسب بالاستخدام، وإنت مختار الاشتراكات بس، فمش بياخد شغل.", "It bills per use and you chose subscriptions only, so it gets no work.")
         }
     }

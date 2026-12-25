@@ -13,7 +13,18 @@ extension WorkshopCopy {
         "The Fawaly application could not be located.": "ما لقيناش مكان التطبيق على الماك. افتحه من فولدر Applications.",
         "Finish active work before updating Sudo Interns.": "استنى لحد ما الشغل اللي شغّال يخلص، وبعدها حدّث التطبيق.",
         "The local work log could not be opened.": "سجل الشغل المحلي ما اتفتحش.",
+        "Your settings were saved by a newer version of the app. Update the app to open them.": "إعداداتك محفوظة بنسخة أحدث من التطبيق. حدّث التطبيق عشان تفتحها.",
+        "Long work could not be saved or loaded.": "ما قدرناش نحفظ الشغل الطويل أو نقراه. جرّب تاني.",
+        "Long work was paused, but a part of it is still under way. Try again when it finishes.": "وقّفنا الشغل الطويل، بس فيه جزء منه لسه بيخلص. جرّب تاني لما يخلص.",
+        "The saved keys could not be removed from Keychain. Remove them in Keychain Access.": "ما قدرناش نمسح المفاتيح من Keychain. امسحها بنفسك من تطبيق Keychain Access.",
+        "This task can no longer be taken back.": "المهمة دي ما بقاش ينفع نرجع فيها.",
+        "Some of these files changed after this task.": "فيه ملفات من دي اتغيّرت بعد المهمة دي.",
+        "A project file could not be put back. Everything is as it was.": "فيه ملف ما قدرناش نرجّعه، فسيبنا كل حاجة زي ما كانت.",
+        "The project folder could not be read.": "فولدر المشروع ما اتقراش. اتأكد إنه لسه مكانه.",
+        "The saved project versions are being tidied. Retry in a moment.": "بنرتّب النسخ المحفوظة دلوقتي. جرّب تاني بعد لحظة.",
+        "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
+        "The worker answered but did not make the page. Try again.": "العامل ردّ بس ما عملش الصفحة. جرّب تاني.",
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
         "This project is already in use by another task. Retry when it finishes.": "فيه مهمة تانية شغّالة في المشروع ده دلوقتي. استنى لما تخلص وجرّب تاني.",
         "This assistant is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
@@ -175,5 +186,20 @@ extension WorkshopCopy {
               text.unicodeScalars.contains(where: { arabicLetters.contains($0.value) }) else { return text }
         return "\u{200F}" + text
     }
+    /// Facts on one line. In Arabic each keeps its own direction, so a Latin name or a
+    /// number does not pull its neighbours out of order.
+    static func line(_ facts: [String], arabic: Bool) -> String {
+        arabic ? "\u{200F}" + facts.map { "\u{2068}" + $0 + "\u{2069}" }.joined(separator: " · ") : facts.joined(separator: " · ")
+    }
+    /// Names inside a sentence, in the order they were given.
+    static func names(_ names: [String], arabic: Bool) -> String {
+        arabic ? names.map { "\u{2068}" + $0 + "\u{2069}" }.joined(separator: "، ") : names.joined(separator: ", ")
+    }
+    /// Something the user looks for or types as it stands: never broken over two lines,
+    /// and never mixed up with the sentence around it.
+    static func whole(_ word: String) -> String {
+        "\u{2066}" + word.replacingOccurrences(of: "/", with: "/\u{2060}").replacingOccurrences(of: "-", with: "-\u{2060}") + "\u{2069}"
+    }
+    static func number(_ count: Int) -> String { count.formatted(.number.locale(Locale(identifier: "en_US"))) }
     private static let arabicLetters = UInt32(0x0600)...0x06FF
 }

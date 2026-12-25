@@ -33,13 +33,13 @@ struct ComparisonPage: View {
                             ForEach(model.nativeAgents, id: \.self) { Text($0.label).tag($0) }
                         }
                     }
-                    TextField(model.text("الشغل المطلوب، الملفات المسموحة، والاختبارات", "Task, allowed files, and acceptance checks"), text: $brief, axis: .vertical)
+                    WorkshopField(model.text("الشغل المطلوب، الملفات المسموحة، والاختبارات", "Task, allowed files, and acceptance checks"), text: $brief, arabic: model.arabic, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(4...8)
                     Text(model.text("كل محاولة بتتحسب على حساب المساعد المختار: اشتراكه، أو رصيده لو بالدفع حسب الاستخدام. التنفيذ بالتتابع؛ الملفات والنتائج محفوظة للمراجعة.", "Each attempt counts against the selected assistant’s account: its subscription, or its balance if it bills per use. Attempts run in sequence; files and results are kept for review.")).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button(model.text("ابدأ المقارنة", "Start comparison")) { start() }.buttonStyle(WorkshopPrimaryButtonStyle())
                             .disabled(operation != nil || sessions.contains(where: { $0.runs.contains(where: { ["running", "waiting"].contains($0.status) }) }) || preparing || project == nil || first == second || !model.nativeAgents.contains(first) || !model.nativeAgents.contains(second) || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        if preparing { ProgressView().controlSize(.small); Text(model.text("بنجهّز النسخ…", "Preparing snapshots…")).font(.caption) }
+                        if preparing { WorkshopSpinner(); Text(model.text("بنجهّز النسخ…", "Preparing snapshots…")).font(.caption) }
                     }
                 }
             }
@@ -105,7 +105,7 @@ private struct ComparisonResultCard: View {
                 Text("\u{2066}" + String(session.commit.prefix(12)) + "\u{2069} · " + WorkshopCopy.time(session.created, arabic: model.arabic)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 if running {
                     HStack {
-                        ProgressView().controlSize(.small)
+                        WorkshopSpinner()
                         Text(model.text("المقارنة شغّالة", "Comparison running"))
                         Spacer()
                         Button(model.text("إيقاف المقارنة", "Stop comparison")) {
@@ -116,7 +116,7 @@ private struct ComparisonResultCard: View {
                 ForEach(session.runs, id: \.agent) { run in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(run.agent.label).font(.headline)
-                        Text(status(run)).font(.caption).foregroundStyle(run.succeeded == true ? .green : .secondary)
+                        Text(status(run)).font(.caption).foregroundStyle(run.succeeded == true ? Workshop.success : .secondary)
                         if let answer = run.answer {
                             DisclosureGroup(model.text("تقرير المساعد", "Assistant report")) {
                                 Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).font(.callout).textSelection(.enabled)
@@ -143,7 +143,7 @@ private struct ComparisonResultCard: View {
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
                 }
                 if !running {
-                    TextField(model.text("نتيجة مراجعتك واختباراتك قبل اختيار الفائز", "Your inspection and test evidence before choosing a winner"), text: $note, axis: .vertical).textFieldStyle(.roundedBorder)
+                    WorkshopField(model.text("نتيجة مراجعتك واختباراتك قبل اختيار الفائز", "Your inspection and test evidence before choosing a winner"), text: $note, arabic: model.arabic, axis: .vertical).textFieldStyle(.roundedBorder)
                 }
                 if let winner = session.winner {
                     Label(model.text("اختيارك: \(winner.label)", "Your choice: \(winner.label)"), systemImage: "trophy.fill").foregroundStyle(Workshop.yellow)

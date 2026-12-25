@@ -9,10 +9,8 @@ struct TeamRoleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(model.text("اختار فريقك", "Choose your team")).font(.title2.weight(.semibold))
-            Text(model.text("هتكمّل شغلك في تطبيق أجنتك المعتاد. الأساسي يقود الشغل، والمستشار يديله رأي مستقل، والفواعلي ينفّذوا الأجزاء اللي يفوّضها لهم، ومستشار التصميم يستلم كل شغل الواجهة (UI/UX).", "Keep working in your usual agent app. Your primary leads the work, an advisor provides an independent opinion, workers handle delegated tasks, and a design advisor takes all interface work (UI/UX).")).font(.callout).foregroundStyle(.secondary)
-            Picker(model.text("الأجنت الأساسي", "Primary agent"), selection: Binding(get: { team.primary }, set: { team.choosePrimary($0) })) {
-                ForEach(EngineAgent.primaryAgents, id: \.self) { Text($0.label).tag($0) }
-            }.pickerStyle(.segmented)
+            Text(model.text("هتكمّل شغلك في البرنامج اللي متعوّد عليه. الأساسي يقود الشغل، والمستشار يديله رأي مستقل، والفواعلي ينفّذوا الأجزاء اللي يفوّضها لهم، ومستشار التصميم يستلم كل شغل الواجهة (UI/UX).", "Keep working in the program you are used to. Your primary leads the work, an advisor provides an independent opinion, workers handle delegated tasks, and a design advisor takes all interface work (UI/UX).")).font(.callout).foregroundStyle(.secondary)
+            PrimaryPicker(setup: model.setup, team: $team)
             Picker(model.text("مستشاره", "Its advisor"), selection: Binding(get: { team.advisor }, set: { value in
                 team.advisor = value
                 if value != nil && advisorMode == .off { advisorMode = .important }
@@ -34,8 +32,8 @@ struct TeamRoleEditor: View {
                     ForEach(selectable.filter { $0 != team.primary }, id: \.self) { Text($0.label).tag(Optional($0)) }
                 }
                 Text(team.designer.map { designer in
-                    model.text("أي شاشة أو مكوّن أو ألوان أو تحسين تجربة استخدام هيروح لـ\(designer.label). ولو مش متاح هننبّهك قبل ما \(team.primary.label) يعمل التصميم بنفسه.", "Every screen, component, colour or usability change goes to \(designer.label). If it is not available, you are told before \(team.primary.label) designs anything itself.")
-                } ?? model.text("من غيره، \(team.primary.label) والفواعلي هيعملوا التصميم زي أي شغل تاني.", "Without one, \(team.primary.label) and the workers design like any other work."))
+                    model.text("أي شاشة أو مكوّن أو ألوان أو تحسين تجربة استخدام هيروح لـ\(designer.label). ولو مش متاح هننبّهك قبل ما \(team.primary.name(arabic: model.arabic)) يعمل التصميم بنفسه.", "Every screen, component, colour or usability change goes to \(designer.label). If it is not available, you are told before \(team.primary.name(arabic: model.arabic)) designs anything itself.")
+                } ?? model.text("من غيره، \(team.primary.name(arabic: model.arabic)) والفواعلي هيعملوا التصميم زي أي شغل تاني.", "Without one, \(team.primary.name(arabic: model.arabic)) and the workers design like any other work."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let designer = team.designer, !designer.isNative, model.setup.phases[designer] != .connected {
                     Text(model.text("هتكتب مفتاح اشتراكك في خطوة الحسابات.", "You enter your subscription key in the accounts step.")).font(.caption).foregroundStyle(.secondary)
@@ -62,5 +60,52 @@ struct TeamRoleEditor: View {
                 }
             }
         }
+    }
+}
+
+/// Where the user writes their requests. What is on this Mac comes first, and each says
+/// plainly whether it can be held to the team.
+private struct PrimaryPicker: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var setup: SetupCoordinator
+    @Binding var team: TeamSettings
+    @State private var showAll = false
+
+    private var found: [EngineAgent] { EngineAgent.primaryAgents.filter { $0 != .otherTool && (setup.found.contains($0) || $0 == team.primary) } }
+    private var others: [EngineAgent] { EngineAgent.primaryAgents.filter { $0 != .otherTool && !found.contains($0) } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.text("بتشتغل من أنهي برنامج؟", "Which program do you work in?")).font(.headline)
+            Text(model.text("ده الأساسي: بتكلمه إنت، وهو بيوزّع الشغل على الفريق.", "This is your primary. You talk to it, and it hands work to the team.")).font(.caption).foregroundStyle(.secondary)
+            ForEach(found, id: \.self, content: row)
+            row(.otherTool)
+            if !others.isEmpty {
+                DisclosureGroup(model.text("برامج مش لاقيينها على الماك ده", "Programs not found on this Mac"), isExpanded: $showAll) {
+                    VStack(spacing: 8) { ForEach(others, id: \.self, content: row) }.padding(.top, 8)
+                }.font(.callout)
+            }
+        }
+    }
+
+    private func row(_ agent: EngineAgent) -> some View {
+        let chosen = team.primary == agent, missing = agent != .otherTool && !setup.found.contains(agent)
+        return Button { team.choosePrimary(agent) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").foregroundStyle(chosen ? Workshop.success : .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(agent.name(arabic: model.arabic)).font(.callout.weight(.semibold))
+                        if missing { Text(model.text("مش لاقيينه على الماك", "Not found on this Mac")).font(.caption).foregroundStyle(Workshop.warning) }
+                    }
+                    Text(agent.honesty(arabic: model.arabic)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10).contentShape(Rectangle())
+            .background(chosen ? Workshop.yellow.opacity(0.14) : .primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }

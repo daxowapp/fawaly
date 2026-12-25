@@ -43,6 +43,8 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
     /// Who had this task before, and who took it over when this worker could not finish it.
     var takenFrom: EngineAgent?
     var handedTo: EngineAgent?
+    /// The user sent it from the app, not through the primary. Nil when the primary did.
+    var byUser: Bool?
     var isDesign: Bool { kind == DelegationPolicy.Kind.design.rawValue }
 
     /// Its worker should have been stopped by now, with time left to list its changes.
@@ -88,13 +90,23 @@ struct TeamJobLog: Sendable {
 
     func recent(limit: Int? = 50) throws -> [TeamJob] { try load(limit: limit).jobs }
 
+    /// The same words in the index and in the query, or SQLite reads every row.
+    static let isRunning = "instr(CAST(payload AS TEXT), '\"status\":\"running\"') > 0"
+
+    /// The unfinished jobs, without reading a history that may be long. The app asks every few seconds.
+    func running() throws -> [TeamJob] {
+        try load(limit: nil, "WHERE " + Self.isRunning).jobs.filter { $0.status == "running" }
+    }
+
+    func get(_ id: UUID) throws -> TeamJob? { try load(limit: 1, "WHERE id = '\(id.uuidString)'").jobs.first }
+
     /// A row this version cannot decode (damaged, or written by a newer
     /// version) is skipped and counted, so it cannot hide the rest of the
     /// history. The limit counts readable jobs, newest first.
-    func load(limit: Int? = 50) throws -> (jobs: [TeamJob], unreadable: Int) {
+    func load(limit: Int? = 50, _ filter: String = "") throws -> (jobs: [TeamJob], unreadable: Int) {
         try database { handle in
             var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs ORDER BY started DESC", -1, &statement, nil) == SQLITE_OK,
+            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs \(filter) ORDER BY started DESC", -1, &statement, nil) == SQLITE_OK,
                   let statement else { throw failure }
             defer { sqlite3_finalize(statement) }
             let wanted = limit.map { max(1, $0) }
@@ -113,6 +125,16 @@ struct TeamJobLog: Sendable {
         }
     }
 
+    func count() throws -> Int {
+        try database { handle in
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, "SELECT COUNT(*) FROM team_jobs", -1, &statement, nil) == SQLITE_OK else { throw failure }
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw failure }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+    }
+
     static let failuresInARow = 3
 
     /// Whether an assistant's latest tasks all failed today, with no answer from it since.
@@ -128,12 +150,12 @@ struct TeamJobLog: Sendable {
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
         // A job is logged moments before its worker takes the lock.
         let settled = now.addingTimeInterval(-60)
-        func running() -> [TeamJob] { ((try? recent(limit: nil)) ?? []).filter { $0.status == "running" && $0.started < settled } }
-        for agent in Set(running().map(\.worker)) {
+        func open() -> [TeamJob] { ((try? running()) ?? []).filter { $0.started < settled } }
+        for agent in Set(open().map(\.worker)) {
             guard let locks = try? configuration.lockAssistant(agent) else { continue }
-            defer { locks.forEach { close($0) } }
+            defer { locks.forEach { release(lock: $0) } }
             // Read again, because it may have finished just before the lock was taken.
-            for job in running() where job.worker == agent { interrupt(job) }
+            for job in open() where job.worker == agent { interrupt(job) }
         }
         func interrupt(_ job: TeamJob) {
             var job = job
@@ -141,6 +163,10 @@ struct TeamJobLog: Sendable {
             job.finished = now
             job.result = "The worker ended before it reported back. Review any partial workspace changes."
             job.reviewRequired = true
+            if let changes = Checkpoints(root: root).recover(job.id) {
+                job.changedFiles = changes.files
+                job.changedFileCount = changes.total
+            }
             try? save(job)
         }
     }
@@ -188,7 +214,7 @@ struct TeamJobLog: Sendable {
 
     private func database<T>(_ action: (OpaquePointer) throws -> T) throws -> T {
         try WorkLog(root: root).database { handle in
-            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL)", nil, nil, nil) == SQLITE_OK else { throw failure }
+            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL); CREATE INDEX IF NOT EXISTS team_jobs_started ON team_jobs(started); CREATE INDEX IF NOT EXISTS team_jobs_running ON team_jobs(started) WHERE \(Self.isRunning)", nil, nil, nil) == SQLITE_OK else { throw failure }
             return try action(handle)
         }
     }
@@ -197,13 +223,18 @@ struct TeamJobLog: Sendable {
 }
 
 /// What the workshop window shows about team work. It is read away from the
-/// main thread, because the history grows without bound and the window asks
-/// for it every few seconds.
+/// main thread, because the history can be long and the window asks for it
+/// every few seconds.
 struct TeamActivitySnapshot: Sendable {
+    /// Long work alone can save thousands of jobs. The window shows the newest.
+    static let mostJobs = 1_000
     struct Logs: Sendable {
         let jobs: [TeamJob]
+        /// How many are kept, with the ones too old for `jobs`.
+        let saved: Int
         let consults: [ConsultRecord]
         let unreadable: Int
+        let longWork: [LongWorkStatus]
         /// Set only when the work log did not change while it was being read.
         let signature: WorkLogSignature?
     }
@@ -220,13 +251,13 @@ struct TeamActivitySnapshot: Sendable {
         let before = WorkLog(root: root).signature
         if let known, before == known { return snapshot }
         do {
-            let jobs = try TeamJobLog(root: root).load(limit: nil)
-            let consults = try ConsultLog(root: root).load()
+            let log = TeamJobLog(root: root), jobs = try log.load(limit: mostJobs), saved = try log.count()
+            let consults = try ConsultLog(root: root).load(), long = try LongWorkStatus.current(root: root)
             // The two reads use separate connections. A commit between them, or
             // between the first check and the reads, changes the file, so the
             // signature is kept only when it is the same before and after.
             let after = WorkLog(root: root).signature
-            snapshot.logs = Logs(jobs: jobs.jobs, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable,
+            snapshot.logs = Logs(jobs: jobs.jobs, saved: saved, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable, longWork: long,
                                  signature: before == after ? after : nil)
         } catch { snapshot.failure = error.localizedDescription }
         return snapshot

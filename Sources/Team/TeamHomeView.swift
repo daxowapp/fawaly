@@ -9,6 +9,7 @@ struct TeamHomeView: View {
     let team: TeamSettings
     let open: (AppPage) -> Void
     @State private var editing: AssistantEdit?
+    @State private var guide = false
 
     private var locked: Bool { model.busy || setup.busy || model.repairingTeam }
 
@@ -25,6 +26,7 @@ struct TeamHomeView: View {
             project
         }
         .assistantEditor($editing)
+        .sheet(isPresented: $guide) { ToolGuideView().environmentObject(model) }
         .onChange(of: setup.connected) { _, _ in
             model.refreshEngine()
             Task { await model.checkTeamHealth() }
@@ -34,18 +36,25 @@ struct TeamHomeView: View {
     // MARK: Roles
 
     private var primary: some View {
-        WorkshopCard {
+        let issues = (model.health ?? []).filter { $0.agent == team.primary && !$0.advisory }
+        // What it needs has the same button below, or a better one.
+        let offered = issues.contains { [.getPrimary, .approveHooks, .guide].contains($0.action) }
+        return WorkshopCard {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
                     icon("crown.fill", size: 46, strong: true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.text("الأساسي", "Primary")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Text(team.primary.label).font(.title2.weight(.semibold))
+                        Text(team.primary.name(arabic: model.arabic)).font(.title2.weight(.semibold))
                         Text(model.text("بتكلمه إنت، وهو بيوزّع الشغل على الفريق ويراجعه", "You talk to it. It hands work to the team and reviews it")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
                     Button(model.text("غيّره", "Change")) { model.editTeam() }.disabled(locked)
-                    Button(model.text("افتح \(team.primary.label)", "Open \(team.primary.label)")) { openPrimary() }.buttonStyle(WorkshopPrimaryButtonStyle())
+                    if offered { EmptyView() } else if team.primary == .otherTool {
+                        Button(model.text("خطوات الربط", "Show the steps")) { guide = true }.buttonStyle(WorkshopPrimaryButtonStyle())
+                    } else {
+                        Button(model.text("افتح \(team.primary.label)", "Open \(team.primary.label)")) { PrimaryOpener.open(team.primary, model) }.buttonStyle(WorkshopPrimaryButtonStyle()).fixedSize()
+                    }
                 }
                 if team.primary == .claude {
                     Label(model.text("ابدأ محادثة جديدة من تبويب Code، وعلى الماك ده.", "Start a new chat in the Code tab, on this Mac."), systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -53,7 +62,9 @@ struct TeamHomeView: View {
                 if team.primary == .gemini {
                     Label(model.text("بيشتغل من أداة جوجل الرسمية Antigravity، على اشتراكك.", "Runs in Google's official Antigravity tool, on your subscription."), systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                 }
-                let issues = (model.health ?? []).filter { $0.agent == team.primary && !$0.advisory }
+                if team.primary.isLeadOnly {
+                    Label(team.primary.honesty(arabic: model.arabic), systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if !issues.isEmpty { Divider(); TeamIssueList(issues: issues, open: open) }
             }
         }
@@ -86,6 +97,7 @@ struct TeamHomeView: View {
         .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Workshop.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(agent == nil ? 0.22 : 0.09), style: StrokeStyle(lineWidth: 1, dash: agent == nil ? [5, 4] : [])))
+        .accessibilityElement(children: .contain)
     }
 
     private var workers: some View {
@@ -198,20 +210,23 @@ struct TeamHomeView: View {
             }
         }
     }
+}
 
-    // MARK: Opening the primary
-
-    private func openPrimary() {
-        let identifier = switch team.primary { case .codex: "com.openai.codex"; case .gemini: "com.google.antigravity"; default: "com.anthropic.claudefordesktop" }
-        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
-            openCommandLineAgent()
+/// Opens the program the user writes their requests in.
+@MainActor enum PrimaryOpener {
+    static func open(_ primary: EngineAgent, _ model: AppModel) {
+        let identifier = switch primary { case .codex: "com.openai.codex"; case .gemini: "com.google.antigravity"; case .claude: "com.anthropic.claudefordesktop"; default: "" }
+        let link = ClientLink(root: Paths.rebuiltRoot(), application: Paths.rebuiltRoot())
+        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) ?? link.app(primary) else {
+            if primary.isLeadOnly { NSWorkspace.shared.open(primary.downloadPage) } else { openInTerminal(primary, model) }
             return
         }
         NSWorkspace.shared.openApplication(at: application, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             if let error { Task { @MainActor in model.report(error) } }
         }
     }
-    private func openCommandLineAgent() {
+
+    private static func openInTerminal(_ primary: EngineAgent, _ model: AppModel) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -221,10 +236,10 @@ struct TeamHomeView: View {
         panel.presentInWorkshop { response in
             guard response == .OK, let directory = panel.url else { return }
             do {
-                guard let executable = team.primary.executable() else { throw FawalyError.invalid("Prepare your primary agent in Fawaly setup first.") }
+                guard let executable = primary.executable() else { throw FawalyError.invalid("Prepare your primary agent in Fawaly setup first.") }
                 let launchers = Paths.rebuiltRoot().appendingPathComponent("launchers", isDirectory: true)
                 try Paths.ensurePrivateDirectory(launchers)
-                let script = launchers.appendingPathComponent(team.primary.rawValue + ".command")
+                let script = launchers.appendingPathComponent(primary.rawValue + ".command")
                 func quoted(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
                 let command = "#!/bin/zsh\ncd -- " + quoted(directory.path) + " || exit 1\nexec " + quoted(executable.path) + "\n"
                 try command.write(to: script, atomically: true, encoding: .utf8)
@@ -233,7 +248,6 @@ struct TeamHomeView: View {
             } catch { model.report(error) }
         }
     }
-
 }
 
 /// One assistant in a role: how it is doing, what pays for it, its model, and the button
@@ -284,7 +298,7 @@ private struct TeamMemberView: View {
 
     @ViewBuilder private var billing: some View {
         switch model.billing(agent) {
-        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+        case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(Workshop.success)
         case "local_endpoint": Label(model.text("على الماك", "On this Mac"), systemImage: "desktopcomputer").foregroundStyle(.secondary)
         default: Label(model.text("بالدفع", "Pay per use"), systemImage: "creditcard.fill").foregroundStyle(Workshop.warning)
         }

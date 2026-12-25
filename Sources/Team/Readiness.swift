@@ -14,13 +14,18 @@ struct Readiness: Equatable, Sendable {
     let issues: [TeamIssue]?
     let team: TeamSettings?
 
+    /// Editors keep their sign-in to themselves, so nothing is said about it.
+    var steps: [Step] { Step.allCases.filter { $0 != .signIn || team?.primary.isLeadOnly != true } }
+
     func status(_ step: Step) -> Status {
         guard let issues else { return .checking }
         let found = issues.filter { $0.step == step }
         if !found.isEmpty { return .needs(found) }
         // Nothing past these was checked, so nothing past them can be called ready.
         if step != .copies, team == nil || issues.contains(where: \.aboutThisCopy) { return .waiting }
-        if step == .connection, issues.contains(where: { $0.problem == .toolMissing && $0.agent == team?.primary }) { return .waiting }
+        let missing = Set(issues.filter { $0.agent == team?.primary }.map(\.problem))
+        if step == .connection, missing.contains(.toolMissing) || (missing.contains(.primaryMissing) && team?.primary.isLeadOnly == true) { return .waiting }
+        if step == .signIn, missing.contains(.primaryMissing) { return .waiting }
         return .ready
     }
 
@@ -32,9 +37,9 @@ extension TeamIssue {
     var step: Readiness.Step {
         switch problem {
         case .misplaced, .olderInstalled, .secondCopy, .oldCopies, .updateAvailable: .copies
-        case .toolMissing: .tools
-        case .launcherMissing, .notConnected, .connectedElsewhere, .settingsUnreadable, .delegationNotEnforced: .connection
-        case .primaryMissing, .primarySignedOut: .signIn
+        case .toolMissing, .primaryMissing: .tools
+        case .launcherMissing, .notConnected, .connectedElsewhere, .settingsUnreadable, .delegationNotEnforced, .hooksNeedApproval, .addToTool: .connection
+        case .primarySignedOut: .signIn
         case .noProject: .project
         case .noTeam, .noWorkers, .noReadyWorker, .signInNeeded, .keyNeeded, .keyUnreadable, .assistantPaused, .paidUse, .planAvailable, .limitReached, .planLimit, .paidTeam, .taskStuck, .failing: .assistants
         }

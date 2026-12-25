@@ -1,8 +1,12 @@
 import Darwin
 import Foundation
 
-// Use Codex's atomic config writer so an edit stays confined to this server's setting.
-struct CodexSettingsWriter {
+/// Asks the user's own Codex about its settings, and changes them through it, so an edit
+/// stays confined to one value.
+struct CodexSettings {
+    let executable: URL, home: URL, directory: URL
+    let environment: [String: String]
+
     private final class Responses: @unchecked Sendable {
         private let lock = NSLock()
         private var data = Data()
@@ -22,7 +26,24 @@ struct CodexSettingsWriter {
         }
     }
 
-    static func setTeamTimeout(executable: URL, home: URL, directory: URL, environment: [String: String]) async throws {
+    func setTeamTimeout() async throws {
+        _ = try await request("config/value/write", [
+            "keyPath": "mcp_servers." + ClientLink.serverName + ".tool_timeout_sec", "value": 3610,
+            "mergeStrategy": "replace", "filePath": home.appendingPathComponent(".codex/config.toml").path],
+                              failure: "Codex could not save the team’s task duration. Please retry setup.")
+    }
+
+    /// Codex runs a new hook only once the user has approved it there. Nil when this
+    /// version cannot say.
+    func approvesHooks(of launcher: String) async -> Bool? {
+        guard let result = try? await request("hooks/list", ["cwds": [home.path]], failure: "Codex could not list its hooks.") else { return nil }
+        let hooks = (result["data"] as? [[String: Any]] ?? []).flatMap { $0["hooks"] as? [[String: Any]] ?? [] }
+            .filter { ($0["command"] as? String)?.contains(launcher + "' hook ") == true }
+        guard !hooks.isEmpty else { return nil }
+        return hooks.allSatisfy { $0["enabled"] as? Bool != false && ["trusted", "managed"].contains($0["trustStatus"] as? String ?? "") }
+    }
+
+    private func request(_ method: String, _ params: [String: Any], failure: String) async throws -> [String: Any] {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["app-server"]
@@ -52,21 +73,19 @@ struct CodexSettingsWriter {
                 try Task.checkCancellation()
                 if let response = responses.response(id) {
                     guard response["error"] == nil, let result = response["result"] as? [String: Any] else {
-                        throw FawalyError.invalid("Codex could not save the team’s task duration. Please retry setup.")
+                        throw FawalyError.invalid(failure)
                     }
                     return result
                 }
                 guard process.isRunning else { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            throw FawalyError.invalid("Codex did not finish saving the team’s task duration. Please retry setup.")
+            throw FawalyError.invalid(failure)
         }
         try send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "fawaly-setup", "version": "0.6.0"], "capabilities": [:]]])
         _ = try await waitFor(1)
         try send(["method": "initialized"])
-        try send(["id": 2, "method": "config/value/write", "params": [
-            "keyPath": "mcp_servers." + ClientLink.serverName + ".tool_timeout_sec", "value": 3610,
-            "mergeStrategy": "replace", "filePath": home.appendingPathComponent(".codex/config.toml").path]])
-        _ = try await waitFor(2)
+        try send(["id": 2, "method": method, "params": params])
+        return try await waitFor(2)
     }
 }

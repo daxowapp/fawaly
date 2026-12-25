@@ -16,7 +16,7 @@ struct OnboardingView: View {
                 if !setup.editingTeam { Text("\(setup.step.rawValue + 1) / 5").monospacedDigit().foregroundStyle(.secondary) }
                 Button(model.arabic ? "English" : "العربية") { model.setArabic(!model.arabic) }
             }
-            if !setup.editingTeam { ProgressView(value: Double(setup.step.rawValue), total: 4).tint(Workshop.yellow) }
+            if !setup.editingTeam { WorkshopBar(fraction: Double(setup.step.rawValue) / 4, color: Workshop.yellow).accessibilityHidden(true) }
             ScrollView {
               Group {
                 switch setup.step {
@@ -52,6 +52,9 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !copyIssues.isEmpty { TeamIssueList(issues: copyIssues) }
+            if !setup.found.isEmpty {
+                Label(model.text("لقينا على الماك ده: \(WorkshopCopy.names(setup.found.map(\.label), arabic: true)). تقدر تكمّل شغلك من أي واحد فيهم.", "Found on this Mac: \(WorkshopCopy.names(setup.found.map(\.label), arabic: false)). You can keep working in any of them."), systemImage: "checkmark.circle.fill").foregroundStyle(Workshop.success)
+            }
             Label(model.text("اختار الأساسي والمستشار والفواعلي", "Choose your primary, advisor, and workers"), systemImage: "person.3")
             Label(model.text("سجّل الدخول في المتصفح", "Sign in using your browser"), systemImage: "person.crop.circle")
             Label(model.text("وصّل الفريق وارجع لتطبيق أجنتك", "Connect the team and return to your agent app"), systemImage: "checkmark.seal")
@@ -65,6 +68,10 @@ struct OnboardingView: View {
     private var prepare: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("اختار الخدمات اللي هتستخدمها", "Choose the services you want")).font(.headline)
+            if let editor = setup.missingEditor {
+                Label(model.text("ما لقيناش \(editor.label) على الماك ده. نزّله الأول، أو ارجع واختار البرنامج اللي بتشتغل منه.", "\(editor.label) was not found on this Mac. Install it first, or go back and choose the program you work in."), systemImage: "exclamationmark.triangle").foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
+                Link(model.text("نزّل \(editor.label)", "Get \(editor.label)"), destination: editor.downloadPage)
+            }
             ForEach(EngineAgent.nativeAgents, id: \.self) { agent in
                 if setup.selected.contains(agent) {
                     ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .missing)
@@ -89,7 +96,7 @@ struct OnboardingView: View {
             Text(model.text("الأساسي هيستخدم حسابه في تطبيقه المعتاد. اربط هنا المستشار والفواعلي اللي اخترتهم.", "Your primary uses its account in its usual app. Connect your chosen advisor and workers here.")).font(.callout).foregroundStyle(.secondary)
             ConnectionList(setup: setup, agents: setup.team.supporters)
             if !setup.missingSupporters.isEmpty {
-                Text(model.text("لسه مش متوصل: \(setup.missingSupporters.map(\.label).joined(separator: "، ")). تقدر تكمّل، بس مش هيستلموا شغل لحد ما تربطهم.", "Not connected yet: \(setup.missingSupporters.map(\.label).joined(separator: ", ")). You can continue, but they get no work until you connect them.")).font(.callout).foregroundStyle(Workshop.warning)
+                Text(model.text("لسه مش متوصل: \(WorkshopCopy.names(setup.missingSupporters.map(\.label), arabic: true)). تقدر تكمّل، بس مش هيستلموا شغل لحد ما تربطهم.", "Not connected yet: \(WorkshopCopy.names(setup.missingSupporters.map(\.label), arabic: false)). You can continue, but they get no work until you connect them.")).font(.callout).foregroundStyle(Workshop.warning)
             }
         }
     }
@@ -97,11 +104,14 @@ struct OnboardingView: View {
     private var finish: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.text("فريقك جاهز للربط", "Your team is ready to connect")).font(.title2.weight(.semibold))
-            Text(model.text("الأساسي", "Primary") + " · " + setup.team.primary.label).font(.headline)
+            Text(model.text("الأساسي", "Primary") + " · " + setup.team.primary.name(arabic: model.arabic)).font(.headline)
             ForEach(setup.team.supporters, id: \.self) { agent in
                 ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available)
             }
-            Text(model.text(
+            Text(setup.team.primary == .otherTool ? model.text(
+                "هنجهّز الربط، وبعدها هنوريك السطور اللي تضيفها في البرنامج اللي بتشتغل منه، بزرار نسخ لكل خطوة.",
+                "We’ll prepare the connection, then show you what to add to the program you work in, with a copy button for each step."
+            ) : model.text(
                 "هنوصّل الفريق بإعدادات \(setup.team.primary.label). بعد الربط افتح محادثة جديدة في تطبيق أجنتك، ولو الفريق ما ظهرش أعد فتح التطبيق. الأجنت ممكن يطلب موافقتك على استخدام الفريق.",
                 "We’ll connect the team in \(setup.team.primary.label)’s settings. Start a new chat afterward. If the team does not appear, reopen your agent app. Your agent may ask you to approve team tools."
             )).foregroundStyle(.secondary)
@@ -119,7 +129,7 @@ struct OnboardingView: View {
     private var controls: some View {
         HStack {
             if setup.busy {
-                ProgressView().controlSize(.small)
+                WorkshopSpinner()
                 Text(model.text("لحظات…", "Working…")).font(.caption)
                 Button(model.text("إلغاء", "Cancel")) { setup.cancel() }
             } else if setup.editingTeam {
@@ -129,7 +139,7 @@ struct OnboardingView: View {
             }
             Spacer()
             if setup.step == .welcome || setup.step == .prepare {
-                Button(model.text("جرّب المعاينة المحلية", "Try local preview")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
+                Button(model.text("بعدين", "Set up later")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
             }
             switch setup.step {
             case .welcome:
@@ -149,11 +159,11 @@ struct OnboardingView: View {
                 Button(model.text("جهّز الخدمات", "Prepare services")) { setup.prepare() }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || setup.selected.isEmpty)
             case .accounts:
-                Button(model.text("أكمل بمعاينة محلية", "Use local preview for now")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
+                Button(model.text("كمّل بعدين", "Finish later")) { model.finishOnboarding(previewOnly: true) }.disabled(setup.busy)
                 Button(model.text("التالي", "Continue")) { setup.step = .finish }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(setup.busy || !setup.teamReady)
             case .finish:
-                Button(model.text("وصّل الفريق بـ\(setup.team.primary.label)", "Connect team to \(setup.team.primary.label)")) { setup.integrateTeam() }
+                Button(setup.team.primary == .otherTool ? model.text("جهّز خطوات الربط", "Prepare the steps") : model.text("وصّل الفريق بـ\(setup.team.primary.label)", "Connect team to \(setup.team.primary.label)")) { setup.integrateTeam() }
                     .buttonStyle(WorkshopPrimaryButtonStyle()).disabled(!setup.teamReady || setup.busy)
             }
         }
@@ -167,11 +177,11 @@ struct ConnectionStatus: View {
 
     var body: some View {
         HStack {
-            if busy { ProgressView().controlSize(.small) }
-            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? .green : .secondary) }
+            if busy { WorkshopSpinner() }
+            else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? Workshop.success : .secondary).accessibilityHidden(true) }
             Text(agent.label).font(.callout.weight(.semibold))
             Spacer()
-            Text(status).font(.caption).foregroundStyle(phase == .connected ? .green : .secondary)
+            Text(status).font(.caption).foregroundStyle(phase == .connected ? Workshop.success : .secondary)
         }
     }
     private var busy: Bool { phase == .preparing || phase == .signingIn || phase == .verifying }
@@ -195,15 +205,17 @@ struct ConnectionList: View {
     @ObservedObject var setup: SetupCoordinator
     let agents: [EngineAgent]
     /// The place it is shown in already names the assistant and says what it needs.
-    var onlyActions = false
+    var named = false
+    /// Without the links to its service, where there is little room.
+    var narrow = false
     @State private var editing: AssistantEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             ForEach(agents, id: \.self) { agent in
                 VStack(alignment: .leading, spacing: 8) {
-                    if !onlyActions || setup.activeAgent == agent { ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available) }
-                    if !onlyActions { ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion) }
+                    if !named || setup.activeAgent == agent { ConnectionStatus(agent: agent, phase: setup.phases[agent] ?? .available) }
+                    if !narrow { ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion) }
                     if case .failed(let issue) = setup.phases[agent] {
                         Text(model.text("الربط ما اكتملش. جرّب تاني، أو ارجع لتجهيز الخدمات.", "Connection was not completed. Try again, or return to service preparation."))
                             .font(.caption).foregroundStyle(Workshop.warning)
@@ -238,7 +250,7 @@ struct ConnectionList: View {
                         }
                     }
                 }
-                if !onlyActions { Divider() }
+                if !named { Divider() }
             }
         }
         .disabled(model.busy)

@@ -55,6 +55,8 @@ final class SetupCoordinator: ObservableObject {
     @Published var kimiRegion = KimiRegion.global
     @Published private(set) var integrationReady = false
     @Published private(set) var integrationIssue: String?
+    /// The primaries on this Mac, as of the last scan.
+    @Published private(set) var found: [EngineAgent] = []
     @Published private(set) var phases: [EngineAgent: Phase] = [:]
     @Published private(set) var activeAgent: EngineAgent?
     @Published private(set) var browserURL: URL?
@@ -72,19 +74,23 @@ final class SetupCoordinator: ObservableObject {
     var connected: [EngineAgent] { EngineAgent.allCases.filter { phases[$0] == .connected } }
     /// The team can be connected as soon as its primary is installed. One assistant
     /// that is not ready must not keep the others from working.
-    var teamReady: Bool { dependencies.executable(team.primary) != nil }
+    var teamReady: Bool { team.primary == .otherTool || (team.primary.isLeadOnly ? dependencies.present(team.primary) : dependencies.executable(team.primary) != nil) }
+    /// An editor is the user's to install. The app only installs what its workers run on.
+    var missingEditor: EngineAgent? { team.primary.isLeadOnly && !teamReady ? team.primary : nil }
     var missingSupporters: [EngineAgent] { team.supporters.filter { phases[$0] != .connected } }
-    /// Where a first setup starts: with a primary the user already has.
+    /// Where a first setup starts: with a primary the user already has. The first ones in
+    /// the list are held to the team best.
     func suggestedTeam() -> TeamSettings {
         let present = EngineAgent.primaryAgents.filter(dependencies.present)
-        guard present.count == 1 else { return TeamSettings() }
-        return TeamSettings(primary: present[0], advisor: nil)
+        guard let first = present.first, !present.contains(.codex) || !present.contains(.claude) else { return TeamSettings() }
+        return TeamSettings(primary: first, advisor: nil)
     }
     func needsInstall(_ agent: EngineAgent) -> Bool { agent.isNative && dependencies.executable(agent) == nil }
     var selectedConnected: [EngineAgent] { connected.filter { selected.contains($0) } }
 
     func scan() {
         guard !busy else { return }
+        found = EngineAgent.primaryAgents.filter(dependencies.present)
         for agent in EngineAgent.allCases {
             if !agent.isNative { phases[agent] = dependencies.apiReady(agent) ? .connected : .missing; continue }
             if dependencies.executable(agent) == nil { phases[agent] = .missing }
@@ -123,7 +129,7 @@ final class SetupCoordinator: ObservableObject {
                     phases[agent] = .failed(error.localizedDescription)
                 }
             }
-            if only == nil, dependencies.executable(team.primary) != nil { step = .accounts }
+            if only == nil, teamReady { step = .accounts }
         }
     }
 

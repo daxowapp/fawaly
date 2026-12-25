@@ -287,5 +287,7 @@ private actor Overlap {
                                cooldowns: [.zai: over, .codex: failed], issues: [TeamIssue(problem: .signInNeeded, agent: .kimi)], now: now)
     #expect(crew.map(\.agent) == [.zai, .kimi, .minimax, .codex, .openrouter] && crew.map(\.place) == [1, 2, 3, 4, nil])
     #expect(crew.map(\.doing) == [.ready, .needsUser(TeamIssue(problem: .signInNeeded, agent: .kimi)), .working(job), .waitingTurn(failed), .ready])
+    #expect(crew[1].text(arabic: true, named: true) == "محتاج تسجيل دخول." && crew[1].text(arabic: false, named: true) == "Needs you to sign in.")
+    #expect(crew[1].text(arabic: false) == "Kimi needs you to sign in.")
     #expect(job.note(arabic: true) == "جزء 2 من 5" && job.note(arabic: false) == "Part 2 of 5")
 }
