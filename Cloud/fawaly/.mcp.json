@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "team": {
+      "command": "/usr/bin/python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/bridge.py"]
+    }
+  }
+}
