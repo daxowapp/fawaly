@@ -1540,8 +1540,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
-				"MARKETING_VERSION" = "0.9.0";
-				"CURRENT_PROJECT_VERSION" = "38";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "39";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1567,8 +1567,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
-				"MARKETING_VERSION" = "0.9.0";
-				"CURRENT_PROJECT_VERSION" = "38";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "39";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
