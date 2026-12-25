@@ -38,6 +38,13 @@ enum WorkshopCopy {
         }
         return message
     }
+    /// The part of a saved error that the app wrote, or nil. What follows it can quote a
+    /// service or a project, so it is left out.
+    static func own(_ message: String) -> String? {
+        let message = message.hasSuffix(partialEdits.en) ? String(message.dropLast(partialEdits.en.count)) : message
+        if errors[message] != nil { return message }
+        return stopped.map(\.0).first(where: message.hasPrefix).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }
+    }
     private static let partialEdits = (ar: " راجع المشروع، ممكن يكون فيه تعديلات ما كملتش.", en: " Review the workspace for partial edits.")
     private static let stopped = [
         (WorkerProcess.stoppedPrefix, "العامل اتوقف. ده اللي قاله: "),

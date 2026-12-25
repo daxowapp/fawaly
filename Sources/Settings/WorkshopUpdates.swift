@@ -116,7 +116,7 @@ struct WorkshopUpdatesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(arabic ? "عِدّة جديدة للفواعلي" : "Fresh tools for Sudo Interns").font(.headline)
-            Text((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") + " · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")).font(.caption).foregroundStyle(.secondary)
+            Text(AppIdentity.version + " · " + AppIdentity.build).font(.caption).foregroundStyle(.secondary)
             Text(arabic ? "التحديثات موقّعة، وباختيارك. الشغل لازم يخلص قبل بدء التحديث، والمهام الجديدة بتستنى لحد ما تقفل نافذته أو تعيد تشغيل الفواعلي." : "Updates are signed and started by you. Finish work before checking; new work waits until you dismiss the update or restart Sudo Interns.").font(.caption).foregroundStyle(.secondary)
             Button(arabic ? "افحص التحديثات" : "Check for updates") { updates.check(arabic: arabic) }.disabled(updates.checking)
             if updates.installationPending { Text(arabic ? "التحديث جاهز. أعد تشغيل الفواعلي لإكماله." : "An update is ready. Restart Sudo Interns to finish.").font(.caption) }

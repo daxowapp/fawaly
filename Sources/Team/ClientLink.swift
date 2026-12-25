@@ -97,6 +97,28 @@ struct ClientLink: Sendable {
         try? installRules(primary)
     }
 
+    /// Undoes `connect`, and leaves a connection that is not this app's alone.
+    func disconnect(_ primary: EngineAgent) async throws {
+        switch primary {
+        case .claude:
+            try ClaudeHook(root: root, home: home).remove()
+            try migrateOwnedDesktopOverride(remove: true)
+        case .gemini: try gemini.remove()
+        default: break
+        }
+        // Without its program there is no connection it could use. Gemini's is only a file.
+        guard let binary = primary.executable(root: root) ?? (primary == .gemini ? application : nil) else { return }
+        try Paths.ensurePrivateDirectory(root)
+        guard let saved = try await entry(primary, executable: binary) else { return }
+        let expected = ["mcp", "--client", primary.rawValue]
+        guard saved.arguments == expected, [application.path, ClientLauncher(root: root).url.path].contains(saved.command)
+                || Self.ownsApplicationExecutable(saved.command) || isDeadCopy(saved, expected: expected) else { return }
+        if primary == .gemini { return try gemini.unregister() }
+        let arguments = primary == .codex ? ["mcp", "remove", Self.serverName] : ["mcp", "remove", "--scope", "user", Self.serverName]
+        let reply = try await execute(LoginCommand(executable: binary, arguments: arguments, environment: environment, directory: root), 30, { _ in })
+        guard reply.exitCode == 0 else { throw FawalyError.invalid("The team connection could not be removed from your primary agent.") }
+    }
+
     private var gemini: GeminiLink { GeminiLink(root: root, home: home) }
 
     /// Whether the primary's own hooks hold it to the team.
@@ -169,7 +191,7 @@ struct ClientLink: Sendable {
     /// Local Code-tab sessions give this file precedence over Claude Code's
     /// user scope. Migrate only a matching Fawaly registration, never another
     /// server that happens to use our name.
-    func migrateOwnedDesktopOverride() throws {
+    func migrateOwnedDesktopOverride(remove: Bool = false) throws {
         let file = home.appendingPathComponent("Library/Application Support/Claude/claude_desktop_config.json")
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         var coordinationError: NSError?, bodyError: Error?
@@ -190,10 +212,11 @@ struct ClientLink: Sendable {
                 guard entry["args"] as? [String] == ["mcp", "--client", "claude"],
                       entry["env"] == nil || (entry["env"] as? [String: String])?.isEmpty == true,
                       command == launcher || command == application.path || Self.ownsApplicationExecutable(command) else {
+                    if remove { return }
                     throw FawalyError.invalid("Claude Desktop has a different Fawaly connection that overrides the Code tab. Review that named connection in Claude’s settings before reconnecting; other connections were preserved.")
                 }
-                guard command != launcher else { return }
-                entry["command"] = launcher; servers[Self.serverName] = entry; settings["mcpServers"] = servers
+                guard remove || command != launcher else { return }
+                entry["command"] = launcher; servers[Self.serverName] = remove ? nil : entry; settings["mcpServers"] = servers
                 try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]).write(to: url, options: .atomic)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             } catch { bodyError = error }

@@ -46,6 +46,22 @@ enum AppInstaller {
         }
     }
 
+    /// Moves the running app to the Trash, with its data if the user wants that, and quits.
+    /// Nothing here waits, so the app cannot write its data again in between.
+    @MainActor
+    static func removeRunningCopy(data: URL?) throws {
+        if let data {
+            try EngineKeychain.forgetEverything()
+            if FileManager.default.fileExists(atPath: data.path) { _ = try trash(data) }
+            UserDefaults.standard.removePersistentDomain(forName: AppIdentity.bundle)
+            let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            for folder in ["Caches", "HTTPStorages"] { try? FileManager.default.removeItem(at: library.appendingPathComponent(folder + "/" + AppIdentity.bundle)) }
+        }
+        _ = try trash(Bundle.main.bundleURL)
+        WorkshopLifecycle.allowQuitOnce = true
+        NSApp.terminate(nil)
+    }
+
     /// Opens another copy and closes this one.
     @MainActor
     static func open(_ application: URL) async throws {

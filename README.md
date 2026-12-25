@@ -35,6 +35,8 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 - **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
 - **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
 - **A log that does not grow for ever.** Tasks, consultations and finished long work stay for 90 days at least, and the newest 5,000 tasks stay however old they are.
+- **Report a problem.** Settings writes a report you can read first. It leaves out your projects, files, tasks, accounts and keys. The app sends nothing itself: you copy it or open it on GitHub.
+- **Remove the app cleanly.** Settings disconnects the team from Claude Code, Codex and Gemini, takes back its hooks and moves the app to the Trash. Your settings and keys go too only if you say so.
 
 ## What’s new in 0.9.0
 
@@ -189,6 +191,8 @@ Private modifications do not automatically require a public repository, and the 
 - **الشغل الطويل بيكمّل بعد المحادثة.** تقدر تسلّم مئات الأجزاء مرة واحدة. بتتحفظ، وبيخلّصها برنامج مستقل مع كل الفواعليه الفاضيين. قفل المحادثة أو التطبيق مش بيوقفه. ولو كل الاشتراكات خلصت بيستنى ويكمّل لوحده، وبعد إعادة التشغيل بيكمّل أول ما التطبيق أو الأساسي يتفتح. الرئيسية بتوريك وصل لفين وتقدر توقفه مؤقتًا أو تلغيه.
 - **أدوات المساعدين بتتحدّث لوحدها.** مرة في اليوم التطبيق بيدوّر على إصدار رسمي أحدث لكل أداة سطّبها هو. الجديد بياخد مكان القديم بين مهمتين، وبس لو شركته موقّعاه وبيشتغل على جهازك. الأدوات اللي سطّبتها بنفسك مش بنلمسها.
 - **سجل مش بيكبر للأبد.** المهام والاستشارات والشغل الطويل اللي خلص بيفضلوا 90 يوم على الأقل، وأحدث 5,000 مهمة بتفضل مهما كانت قديمة.
+- **بلّغ عن مشكلة.** الإعدادات بتكتبلك تقرير تقراه الأول. مفيهوش مشاريعك ولا ملفاتك ولا مهامك ولا حساباتك ولا مفاتيحك. التطبيق نفسه مش بيبعت حاجة: إنت بتنسخه أو تفتحه على GitHub.
+- **شيل التطبيق بنضافة.** الإعدادات بتفصل الفريق عن Claude Code وCodex وGemini، وبتشيل التعليمات اللي حطّتها عندهم، وتودّي التطبيق سلة المهملات. إعداداتك ومفاتيحك ما بتتمسحش إلا لو طلبت.
 
 ### إيه الجديد في 0.9.0؟
 

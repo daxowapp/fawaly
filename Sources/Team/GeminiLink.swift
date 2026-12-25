@@ -52,6 +52,14 @@ struct GeminiLink: Sendable {
         try file.write(settings)
     }
 
+    func unregister() throws {
+        let file = file("mcp_config.json")
+        var settings = try file.read()
+        guard var servers = settings["mcpServers"] as? [String: Any], servers.removeValue(forKey: ClientLink.serverName) != nil else { return }
+        settings["mcpServers"] = servers
+        try file.write(settings)
+    }
+
     // MARK: Hooks
 
     private var hooks: [String: Any] {
@@ -75,6 +83,13 @@ struct GeminiLink: Sendable {
         let file = file("hooks.json")
         var settings = try file.read()
         settings[ClientLink.serverName] = hooks
+        try file.write(settings)
+    }
+
+    func remove() throws {
+        let file = file("hooks.json")
+        var settings = try file.read()
+        guard settings.removeValue(forKey: ClientLink.serverName) != nil else { return }
         try file.write(settings)
     }
 }

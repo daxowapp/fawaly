@@ -13,6 +13,8 @@ struct WorkshopSettingsPage: View {
     @State private var catalog: SignedCatalog?
     @State private var launchAtLogin = WorkshopLoginItem.enabled
     @State private var showLicenses = false
+    @State private var problemReport: ProblemReport?
+    @State private var showRemoval = false
     private var preferences: WorkshopPreferences { model.state.preferences ?? WorkshopPreferences() }
 
     var body: some View {
@@ -100,6 +102,7 @@ struct WorkshopSettingsPage: View {
                         Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
                         Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
                         ReadinessButton()
+                        Button(model.text("بلّغ عن مشكلة…", "Report a problem…")) { problemReport = model.problemReport() }
                     }
                     DisclosureGroup(model.text("تفاصيل التخزين", "Storage details")) {
                         Text(model.dataDirectory.path).font(.caption.monospaced()).textSelection(.enabled)
@@ -109,6 +112,7 @@ struct WorkshopSettingsPage: View {
                     Text(model.text("النسخة الرسمية مجانية وهتفضل مجانية. اشتراكات واستخدام خدمات الذكاء الاصطناعي منفصلة.", "The official app is free and will remain free. AI service subscriptions and usage are separate.")).font(.caption)
                     Link(model.text("الكود المصدر — AGPL-3.0-or-later", "Source code — AGPL-3.0-or-later"), destination: URL(string: "https://github.com/daxowapp/fawaly")!)
                     Button(model.text("اقرأ تراخيص البرامج", "Read software licenses")) { showLicenses = true }
+                    Button(model.text("شيل التطبيق من الماك…", "Remove the app from this Mac…")) { showRemoval = true }.disabled(model.busy || model.movingApp)
                     Link(model.text("سياسة الخصوصية الأصلية", "Original privacy policy"), destination: URL(string: "https://daxow.com/fawaly/privacy")!)
                 }
             }
@@ -126,6 +130,10 @@ struct WorkshopSettingsPage: View {
         }
         .onAppear { do { catalog = try SignedCatalog.load(root: model.dataDirectory) } catch { model.report(error) } }
         .sheet(isPresented: $showLicenses) { WorkshopLicenses(arabic: model.arabic) }
+        .sheet(isPresented: $showRemoval) { AppRemovalView() }
+        .sheet(isPresented: Binding(get: { problemReport != nil }, set: { if !$0 { problemReport = nil } })) {
+            if let problemReport { ProblemReportView(report: problemReport) }
+        }
         .confirmationDialog(model.text("استيراد الإعدادات؟", "Import these preferences?"), isPresented: Binding(get: { pendingBackup != nil }, set: { if !$0 { pendingBackup = nil } })) {
             Button(model.text("استيراد", "Import")) {
                 guard let backup = pendingBackup else { return }

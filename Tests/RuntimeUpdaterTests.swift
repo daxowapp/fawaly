@@ -73,3 +73,19 @@ private struct ToolFixture {
     await #expect(throws: FawalyError.self) { try await offline.update(.kimi) }
     #expect(offline.due() == [.kimi], "without a connection nothing was downloaded, so it is asked again soon")
 }
+
+@Test func aToolIsFoundWhenAnotherProductIsThePublishersLatestRelease() throws {
+    func release(_ tag: String, _ asset: String, host: String = "github.com", prerelease: Bool = false, digest: String? = "sha256:abc") -> [String: Any] {
+        ["tag_name": tag, "draft": false, "prerelease": prerelease,
+         "assets": [["name": asset, "size": 9, "digest": digest ?? NSNull(), "browser_download_url": "https://\(host)/owner/tool/releases/download/\(tag)/\(asset)"] as [String: Any]]]
+    }
+    func find(_ answer: Any) throws -> URL? {
+        try RuntimeInstaller.release(JSONSerialization.data(withJSONObject: answer), archive: "tool.tar.gz", entry: "tool", repository: "owner/tool")?.url
+    }
+    let desktop = release("desktop-1.8", "Tool.dmg")
+    #expect(try find(desktop) == nil && find([Any]()) == nil)
+    #expect(try find([desktop, release("tool-3", "tool.tar.gz", prerelease: true), release("tool-2", "tool.tar.gz"), release("tool-1", "tool.tar.gz")])?.path.contains("tool-2") == true)
+    for bad in [release("tool-2", "tool.tar.gz", host: "example.com"), release("tool-2", "tool.tar.gz", digest: nil)] {
+        #expect(throws: FawalyError.self) { try find([bad, release("tool-1", "tool.tar.gz")]) }
+    }
+}

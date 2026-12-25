@@ -57,6 +57,7 @@ enum FawalyError: LocalizedError {
 enum AppIdentity {
     /// Set in one place, the project's settings.
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     static let released = "com.daxow.fawaly.rebuilt"
     #if DEBUG
     static let bundle = "com.daxow.fawaly.dev"

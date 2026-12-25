@@ -20,7 +20,11 @@ struct RuntimeInstaller: Sendable {
         let digest: String?
         let size: Int
     }
-    private struct Release: Decodable { let assets: [Asset] }
+    private struct Release: Decodable {
+        let assets: [Asset]
+        var draft: Bool?
+        var prerelease: Bool?
+    }
     private struct ClaudeManifest: Decodable {
         struct Platform: Decodable {
             let checksum: String
@@ -98,20 +102,30 @@ struct RuntimeInstaller: Sendable {
         return URLSession(configuration: config, delegate: DownloadGuard(), delegateQueue: nil)
     }
 
+    /// The newest finished release in GitHub's answer that has the tool. One that has it in
+    /// a form that cannot be verified is refused, not skipped for an older one.
+    static func release(_ data: Data, archive: String, entry: String, repository: String) throws -> Offer? {
+        let releases = try (try? JSONDecoder().decode([Release].self, from: data)) ?? [JSONDecoder().decode(Release.self, from: data)]
+        guard let asset = releases.lazy.filter({ $0.draft != true && $0.prerelease != true }).compactMap({ $0.assets.first { $0.name == archive } }).first else { return nil }
+        guard asset.browser_download_url.scheme == "https", asset.browser_download_url.host == "github.com",
+              asset.browser_download_url.path.hasPrefix("/" + repository + "/releases/download/"),
+              let digest = asset.digest, digest.hasPrefix("sha256:"), asset.size <= 400_000_000 else {
+            throw FawalyError.invalid("The official service download could not be verified.")
+        }
+        return Offer(url: asset.browser_download_url, size: asset.size, checksum: String(digest.dropFirst(7)), entry: entry)
+    }
+
     func offer(_ agent: EngineAgent, session: URLSession) async throws -> Offer {
         if agent == .codex || agent == .kimi {
             let repository = agent == .codex ? "openai/codex" : "MoonshotAI/kimi-code"
-            let data = try await Self.metadata(URL(string: "https://api.github.com/repos/" + repository + "/releases/latest")!, session: session, limit: 2 * 1024 * 1024)
-            let release = try JSONDecoder().decode(Release.self, from: data)
             let name = agent == .codex ? "codex-" + Self.codexPlatform : "kimi"
-            let archiveName = agent == .codex ? name + ".tar.gz" : "kimi-code-" + Self.claudePlatform + ".tar.gz"
-            guard let asset = release.assets.first(where: { $0.name == archiveName }),
-                  asset.browser_download_url.scheme == "https", asset.browser_download_url.host == "github.com",
-                  asset.browser_download_url.path.hasPrefix("/" + repository + "/releases/download/"),
-                  let digest = asset.digest, digest.hasPrefix("sha256:"), asset.size <= 400_000_000 else {
-                throw FawalyError.invalid("The official service download could not be verified.")
+            let archive = agent == .codex ? name + ".tar.gz" : "kimi-code-" + Self.claudePlatform + ".tar.gz"
+            // The latest release can be another product of the same publisher, so the ones before it are read too.
+            for place in ["/latest"] + (1...5).map({ "?per_page=10&page=\($0)" }) {
+                let data = try await Self.metadata(URL(string: "https://api.github.com/repos/" + repository + "/releases" + place)!, session: session, limit: 2 * 1024 * 1024)
+                if let found = try Self.release(data, archive: archive, entry: name, repository: repository) { return found }
             }
-            return Offer(url: asset.browser_download_url, size: asset.size, checksum: String(digest.dropFirst(7)), entry: name)
+            throw FawalyError.invalid("The official service download could not be verified.")
         }
         if agent == .gemini {
             let data = try await Self.metadata(URL(string: "https://" + GeminiManifest.host + "/manifests/" + Self.geminiPlatform + ".json")!, session: session, limit: 64 * 1024)

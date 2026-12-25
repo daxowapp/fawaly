@@ -15,6 +15,8 @@ extension WorkshopCopy {
         "The local work log could not be opened.": "سجل الشغل المحلي ما اتفتحش.",
         "Your settings were saved by a newer version of the app. Update the app to open them.": "إعداداتك محفوظة بنسخة أحدث من التطبيق. حدّث التطبيق عشان تفتحها.",
         "Long work could not be saved or loaded.": "ما قدرناش نحفظ الشغل الطويل أو نقراه. جرّب تاني.",
+        "Long work was paused, but a part of it is still under way. Try again when it finishes.": "وقّفنا الشغل الطويل، بس فيه جزء منه لسه بيخلص. جرّب تاني لما يخلص.",
+        "The saved keys could not be removed from Keychain. Remove them in Keychain Access.": "ما قدرناش نمسح المفاتيح من Keychain. امسحها بنفسك من تطبيق Keychain Access.",
         "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",

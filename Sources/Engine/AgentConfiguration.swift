@@ -278,4 +278,14 @@ enum EngineKeychain {
             throw FawalyError.invalid("Fawaly could not remove its token from Keychain.")
         }
     }
+
+    /// Every key and token this app ever saved, also those of services removed since.
+    static func forgetEverything() throws {
+        for service in [".engine", ".api"] {
+            let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppIdentity.bundle + service]
+            var status = errSecSuccess
+            for _ in 0..<100 where status == errSecSuccess { status = SecItemDelete(all as CFDictionary) }
+            guard status == errSecItemNotFound else { throw FawalyError.invalid("The saved keys could not be removed from Keychain. Remove them in Keychain Access.") }
+        }
+    }
 }

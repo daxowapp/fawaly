@@ -384,6 +384,26 @@ final class AppModel: ObservableObject {
         let copies = placement.leftovers
         moveApp { try await AppInstaller.remove(copies) }
     }
+    /// Takes the app off this Mac. If something stands in the way, `failed` gets the reason
+    /// and the app stays, so that the user can settle it and try again.
+    func removeApp(withData: Bool, failed: @escaping @MainActor (String) -> Void) {
+        guard let application = Bundle.main.executableURL else { return }
+        moveApp { [root = engine.root, arabic] in
+            let removal = AppRemoval(link: ClientLink(root: root, application: application))
+            do {
+                try await removal.settle()
+                let left = await removal.disconnect()
+                guard left.isEmpty else {
+                    let names = left.map(\.label).joined(separator: arabic ? "، " : ", ")
+                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه. راجع إعداداتهم وجرّب تاني." : "Could not disconnect: \(names). The app is still here. Check their settings and try again.")
+                }
+                if withData { await removal.signOut { try await NativeSignIn(configuration: EngineConfiguration(root: root)).signOut($0) } }
+                if WorkshopLoginItem.enabled { try? WorkshopLoginItem.setEnabled(false) }
+                try AppInstaller.removeRunningCopy(data: withData ? root : nil)
+            } catch { failed(WorkshopCopy.problem(error, arabic: arabic)) }
+        }
+    }
+
     private func moveApp(_ action: @escaping @MainActor () async throws -> Void) {
         guard !movingApp, !busy, !setup.busy else { return }
         movingApp = true
@@ -516,7 +536,7 @@ final class AppModel: ObservableObject {
     /// Away from everything else. A tool that could not be updated still works, and a log
     /// that could not be tidied is tidied the next time.
     private func upkeep(now: Date = Date()) {
-        guard upkeepTask == nil, !busy, !setup.busy, !showOnboarding, lastUpkeep.map({ now.timeIntervalSince($0) > 3_600 }) ?? true else { return }
+        guard upkeepTask == nil, !movingApp, !busy, !setup.busy, !showOnboarding, lastUpkeep.map({ now.timeIntervalSince($0) > 3_600 }) ?? true else { return }
         let updater = RuntimeUpdater(root: engine.root)
         lastUpkeep = now
         upkeepTask = Task { [weak self] in
@@ -526,6 +546,14 @@ final class AppModel: ObservableObject {
             for agent in due { _ = try? await updater.update(agent) }
             self?.upkeepTask = nil
         }
+    }
+
+    func problemReport() -> ProblemReport {
+        let managed = engine.root.appendingPathComponent("runtimes").path
+        let tools = EngineAgent.nativeAgents.reduce(into: [EngineAgent: Bool]()) { found, agent in
+            if let tool = agent.executable(root: engine.root) { found[agent] = tool.path.hasPrefix(managed) }
+        }
+        return ProblemReport(state: state, issues: health ?? [], jobs: teamJobs, longWork: longWork, tools: tools)
     }
 
     func refreshClientLauncher() {
