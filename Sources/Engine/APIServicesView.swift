@@ -137,6 +137,8 @@ struct APIServiceEditor: View {
                 Button(text("اقرأ الموديلات المتاحة", "Load available models")) { loadModels() }
                 Text(text("قراءة القائمة مش مهمة للموديل. للمساعد المحلي افتح Ollama أو LM Studio وحمّل موديل الأول.", "Listing models is not a generation task. For local assistants, open Ollama or LM Studio and load a model first.")).font(.caption).foregroundStyle(.secondary)
             }
+            DisclosureGroup(text("حدود الاستخدام", "Usage limits")) {
+              VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(text("حد طلبات الموديل في اليوم (UTC)", "Daily model request cap (UTC)")); Spacer()
                 TextField("500", text: $limitText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الطلبات اليومي", "Daily request cap"))
@@ -153,6 +155,8 @@ struct APIServiceEditor: View {
                 TextField(String(APIAssistant.usualReplyLimit(agent)), text: $replyText).textFieldStyle(.roundedBorder).frame(width: 90).accessibilityLabel(text("حد الرد في كل جولة", "Reply limit per round"))
             }
             Text(text("زوّده بس لو الموديل بيسمح برد أطول؛ لو أكبر من حد الموديل، الخدمة هترفض الطلب.", "Raise it only if the model allows longer replies; above the model's own limit, the service rejects the request.")).font(.caption).foregroundStyle(.secondary)
+              }.padding(.top, 10)
+            }
             Toggle(text("فعّل المساعد", "Enable assistant"), isOn: $enabled)
             Text(text("الحفظ والاختبار هيبعتوا طلبًا نصيًا قصيرًا للرابط ده ويُحسبوا من حسابك. عند تعيين المساعد لشغل مشروع، السياق والملفات المصرّح بها تتبعت للخدمة. حد الطلبات محلي، مش حد مصاريف بالدولار. السيرفر المحلي ممكن يستخدم موديلات سحابية حسب إعداداته.", "Save & test sends a short text request to this endpoint using your account. Assigned project work sends authorized context and files to the service. The request cap is local, not a dollar spending limit. A local server may use cloud models depending on its configuration.")).font(.caption).foregroundStyle(.secondary)
            }

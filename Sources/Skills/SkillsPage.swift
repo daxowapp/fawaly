@@ -41,8 +41,6 @@ struct SkillsPage: View {
         VStack(alignment: .leading, spacing: 16) {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(model.text("سكيلز على مقاس مشروعك", "Skills for your project")).font(.headline)
-                    Text(model.text("اختار لكل مهارة: تثبيت لكل المشاريع على الماك، أو لمشروع تحدده. تعليماتك وإعدادات الفواعلي الحالية تفضل محفوظة. افتح محادثة جديدة في أجنتك بعد التثبيت.", "For each skill, choose all local projects or a specific project folder. Existing instructions and Fawaly settings stay intact. Start a new agent chat after installation.")).font(.callout)
                     Picker(model.text("اعرض حالة التثبيت في", "Show installation state for"), selection: $scope) {
                         ForEach([SkillInstallScope.project, .allProjects].segments(arabic: model.arabic), id: \.self) {
                             Text($0 == .project ? model.text("المشروع المختار", "Selected project") : model.text("كل المشاريع", "All projects")).tag($0)
@@ -77,7 +75,7 @@ struct SkillsPage: View {
                             Text(item.license)
                             if item.stars > 0 { Label(item.stars.formatted(), systemImage: "star") }
                         }.font(.caption).foregroundStyle(.secondary)
-                        Text(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))")).font(.caption2).foregroundStyle(.secondary)
+                            .help(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))"))
                         if item.hasScripts || item.hasHooks { Label(model.text("يتضمن سكربتات أو Hooks؛ راجعها قبل التثبيت", "Includes scripts or hooks; review before installing"), systemImage: "info.circle").font(.caption).foregroundStyle(Workshop.warning) }
                         HStack {
                             Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(Workshop.info)

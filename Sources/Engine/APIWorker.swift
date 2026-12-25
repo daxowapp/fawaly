@@ -187,7 +187,7 @@ struct APIWorker: Sendable {
     /// What a refused request means, with the service's own words when it gave any.
     static func refusal(_ status: Int, _ data: Data, key: String) -> String {
         let meaning = switch status {
-        case 401, 403: "The service rejected the key. Check it in Assistants & plans."
+        case 401, 403: "The service rejected the key. Check it on the Accounts page."
         case 402: "The account has no balance left."
         case 404: "The service does not know this address or model."
         case 408, 429: "The account reached a limit at the service, or its balance ran out."

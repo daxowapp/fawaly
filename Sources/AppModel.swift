@@ -317,8 +317,21 @@ final class AppModel: ObservableObject {
         if latest != pulse { pulse = latest }
     }
 
+    #if DEBUG
+    /// Shows a made-up team, for pictures of the pages. Nothing is checked or repaired then.
+    private var posing = false
+    func pose(agents: [EngineAgent], health: [TeamIssue], jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], limits: [EngineAgent: PlanLimits]) {
+        posing = true
+        nativeAgents = agents; self.health = health; teamJobs = jobs; savedJobs = jobs.count
+        self.cooldowns = cooldowns; self.limits = limits; week = WeekReport(jobs)
+    }
+    #endif
+
     private var teamHealth: TeamHealth? {
-        Bundle.main.executableURL.map {
+        #if DEBUG
+        if posing { return nil }
+        #endif
+        return Bundle.main.executableURL.map {
             var health = TeamHealth(link: ClientLink(root: engine.root, application: $0))
             health.placement = { AppInstaller.placement() }
             return health

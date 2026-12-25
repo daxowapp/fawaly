@@ -929,6 +929,13 @@
 			"path" = "Tests/OpenRouterTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"E43EA304CDA8EF7187C474D6" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "PagePictureTests.swift";
+			"path" = "Tests/PagePictureTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"5F35E619DDE4FFEC0A94727A" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1432,6 +1439,7 @@
 				"43E0FF8D010DA8C694C69DE3",
 				"3BA42B2E14D1B20241C3E597",
 				"85728393FD41D92546D9B542",
+				"E43EA304CDA8EF7187C474D6",
 				"5F35E619DDE4FFEC0A94727A",
 				"351B3D9D6C7606A229981500",
 				"EC77B63DE2B21F9CF4EB1702",
@@ -1540,8 +1548,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
-				"MARKETING_VERSION" = "1.0.1";
-				"CURRENT_PROJECT_VERSION" = "40";
+				"MARKETING_VERSION" = "1.1.0";
+				"CURRENT_PROJECT_VERSION" = "41";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1567,8 +1575,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
-				"MARKETING_VERSION" = "1.0.1";
-				"CURRENT_PROJECT_VERSION" = "40";
+				"MARKETING_VERSION" = "1.1.0";
+				"CURRENT_PROJECT_VERSION" = "41";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -2414,6 +2422,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "85728393FD41D92546D9B542";
 		};
+		"77672847E63E70B2E5644526" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E43EA304CDA8EF7187C474D6";
+		};
 		"4719A7A16B154972F79A1C2C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "5F35E619DDE4FFEC0A94727A";
@@ -2534,6 +2546,7 @@
 				"C7B7E987CC69BC580F3D9F44",
 				"6BA9FB588649B8B7C6AC6CBF",
 				"414B2192A8408817F44B6233",
+				"77672847E63E70B2E5644526",
 				"4719A7A16B154972F79A1C2C",
 				"75A3946CA8D5D109C17FC9A1",
 				"CEF94B13909772A3448A7308",

@@ -54,103 +54,10 @@ struct WorkshopWindow: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var phase
-    @State private var page: AppPage? = .home
-    @FocusState private var sidebarFocus: AppSection?
-    private var current: AppPage { page ?? .home }
+    @State private var page = AppPage.home
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                HStack {
-                    HStack(spacing: 9) {
-                        Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow).accessibilityHidden(true)
-                        Text(model.text("الفواعلي", "Fawaly")).font(Workshop.heading(26, ar: model.arabic))
-                    }
-                    Spacer()
-                    Button(model.arabic ? "EN" : "عربي") { model.setArabic(!model.arabic) }.buttonStyle(.plain).accessibilityLabel(model.arabic ? "English" : "العربية")
-                    Button { Task { await model.refreshTeamActivity(force: true) } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.plain).accessibilityLabel(model.text("تحديث النشاط", "Refresh activity"))
-                }.padding(.horizontal, 24).padding(.top, 12)
-                HazardStripe()
-            }.background(.bar)
-            HealthAlertBanner()
-            HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    WorkshopGlyph(page: .rules, size: 36, active: false)
-                        .padding(7).background(Workshop.yellow.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading) {
-                        Text(model.text("الكبير يراجع", "The primary reviews")).font(Workshop.heading(19, ar: model.arabic))
-                        Text(model.text("والفواعلي ينفّذوا", "Fawaly executes")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.padding(.horizontal, 14).padding(.top, 18)
-                ScrollViewReader { sidebar in
-                ScrollView {
-                    VStack(spacing: 5) {
-                        ForEach(AppSection.allCases) { item in
-                            let selected = current.section == item, waiting = item == .home ? model.needs.count : 0
-                            Button { if !selected { page = item.pages[0] } } label: {
-                                HStack(spacing: 11) {
-                                    WorkshopGlyph(page: item.pages[0], size: 27, active: selected)
-                                    Text(item.title(model.arabic)).font(.callout.weight(selected ? .semibold : .regular))
-                                    Spacer(minLength: 0)
-                                    if waiting > 0 { Text("\(waiting)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Workshop.warning).padding(.horizontal, 7).padding(.vertical, 1).background(Workshop.yellow.opacity(0.25), in: Capsule()) }
-                                }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(selected ? Workshop.yellow.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 12))
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain).focused($sidebarFocus, equals: item).id(item)
-                                .accessibilityLabel(item.title(model.arabic) + (waiting > 0 ? model.text("، \(waiting) محتاجك", ", \(waiting) need you") : "")).accessibilityAddTraits(selected ? .isSelected : [])
-                        }
-                    }.padding(.horizontal, 10)
-                }
-                .onChange(of: sidebarFocus) { _, focused in
-                    if let focused { sidebar.scrollTo(focused, anchor: .center) }
-                }
-                }
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "mug.fill").foregroundStyle(Workshop.yellow).font(.title2).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(model.text("القهوة علينا. الشغل عليهم.", "Coffee’s on us. Work’s on them.")).font(.caption.weight(.semibold))
-                        Text(model.text("مفاتيحك على الماك. المهام للخدمات اللي تختارها.", "Keys on your Mac. Tasks go to your chosen services.")).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }.padding(18)
-            }
-            .frame(width: 220).frame(maxHeight: .infinity).background(.bar)
-            // Each side is read to its end, not line by line across both.
-            .accessibilityElement(children: .contain)
-                Divider()
-                VStack(spacing: 0) {
-                    if current.section.pages.count > 1 { tabs }
-                    if page == .advisor {
-                        AdvisorPage()
-                    } else if page == .rules {
-                        DelegationRulesPage(header: header(.rules))
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 20) {
-                                header(page ?? .home)
-                                switch page ?? .home {
-                                case .worklog: TasksLedger()
-                                case .connection: PrimaryConnectionPage { page = $0 }
-                                case .rules: EmptyView()
-                                case .hires: WorkerModelsPage()
-                                case .contest: ComparisonPage()
-                                case .contractors: services
-                                case .skills: SkillsPage(activity: model.skillActivity)
-                                case .daily: DeveloperDailyPage(daily: model.daily)
-                                case .settings: settings
-                                case .usage: UsagePage()
-                                case .home, .advisor: HomePage { page = $0 }
-                                }
-                            }.padding(28)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
-                .accessibilityElement(children: .contain)
-            }
-        }
+        WorkshopLayout(page: $page)
         .task {
             WorkshopLifecycle.model = model
             WorkshopLifecycle.showWorkshop = { openWindow(id: "workshop") }
@@ -167,7 +74,6 @@ struct WorkshopWindow: View {
             Text(model.text("فيه شغل لسه شغّال. المهام التابعة للواجهة هتتوقف وقد تترك تعديلات جزئية تحتاج مراجعة. مهام MCP في برنامج الأساسي منفصلة.", "Work is still active. App-owned work will stop and may leave partial edits to review. MCP jobs in your primary client run separately."))
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in LoginProcess.cancelAll(); WorkerProcess.cancelAll() }
-        .tint(Workshop.actionInk)
         .preferredColorScheme(model.state.preferences?.appearance == "light" ? .light : model.state.preferences?.appearance == "dark" ? .dark : nil)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .sheet(isPresented: $model.showOnboarding, onDismiss: { Task { await model.offerSetupCheck() } }) { OnboardingView(setup: model.setup) }
@@ -191,66 +97,99 @@ struct WorkshopWindow: View {
             Text(model.problem ?? "")
         }
     }
+}
 
-    private func header(_ section: AppPage) -> some View {
-        let subtitle: String
-        switch section {
-        case .home: subtitle = model.text("جهّز فريقك وتابع شغله، وكمّل محادثتك مع الأجنت الأساسي.", "Set up your team, follow its work, and keep chatting with your primary agent.")
-        case .worklog: subtitle = model.text("نتائج المهام المحفوظة في الورشة دي.", "Task results saved in this workshop.")
-        case .contractors: subtitle = model.text("حساباتك والمساعدون المرتبطون. أضف خدمة وعيّن دورها في الفريق.", "Your connected accounts and assistants. Add a service and assign its team role.")
-        case .connection: subtitle = model.text("اربط الأساسي بفريقك وافتح محادثتك المعتادة.", "Connect your primary to the team and open your usual chat.")
-        case .rules: subtitle = model.text("خلّي فريقك يعرف إمتى يستشير ومين يبدأ كل نوع شغل.", "Decide when to consult and who takes each type of task.")
-        case .hires: subtitle = model.text("افحص بيانات الموديلات الرسمية المحفوظة محليًا.", "Inspect locally cached official model data.")
-        case .skills: subtitle = model.text("سكيلز وذاكرة مشروع وقوالب تعليمات، مع الكريدت وفحص التداخل قبل التثبيت.", "Project skills, memory and instruction templates, with credit and overlap checks before installation.")
-        case .daily: subtitle = model.text("جديد أدوات البرمجة والوكلاء، من المصدر إلى خطوة تقدر تجربها.", "Fresh tools and agent news. Original sources, practical next steps.")
-        case .contest: subtitle = model.text("نفس المهمة في نسختين منفصلتين، والمراجعة قبل اختيار النتيجة.", "The same task in separate snapshots, reviewed before choosing a result.")
-        case .usage: subtitle = model.text("أعداد المهام والاستشارات المحفوظة على الماك.", "Counts of tasks and consultations saved on this Mac.")
-        case .settings: subtitle = model.text("اللغة وتخزين الورشة.", "Workshop language and storage.")
-        default: subtitle = ""
-        }
-        return SectionHeader(title: section == .home ? model.text("وكيلك يخطّط. الفواعلي تنفّذ.", "Your agent plans. Fawaly executes.") : section.title(model.arabic), subtitle: subtitle, ar: model.arabic, page: section)
-    }
+/// The sidebar and the page beside it.
+struct WorkshopLayout: View {
+    @EnvironmentObject private var model: AppModel
+    @Binding var page: AppPage
+    @FocusState private var sidebarFocus: AppSection?
 
-    private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(current.section.pages) { item in
-                    Button { page = item } label: {
-                        Text(item.title(model.arabic)).font(.callout.weight(current == item ? .semibold : .regular)).padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(current == item ? Workshop.yellow.opacity(0.23) : .clear, in: Capsule()).contentShape(Capsule())
-                    }.buttonStyle(.plain).accessibilityAddTraits(current == item ? .isSelected : [])
+    var body: some View {
+        VStack(spacing: 0) {
+            HazardStripe()
+            HealthAlertBanner()
+            HStack(spacing: 0) {
+                sidebar.frame(width: 210).frame(maxHeight: .infinity).background(.bar)
+                    // Each side is read to its end, not line by line across both.
+                    .accessibilityElement(children: .contain)
+                Divider()
+                VStack(spacing: 0) {
+                    PageHeader(page: page) { page = $0 }
+                    Divider()
+                    ScrollView {
+                        content.frame(maxWidth: 860, alignment: .topLeading).padding(28).frame(maxWidth: .infinity)
+                    }.id(page)
                 }
-            }.padding(.horizontal, 24).padding(.vertical, 9)
-        }.background(.bar).overlay(alignment: .bottom) { Divider() }
-    }
-
-    private var services: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            EngineServicesCard()
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(model.text("خدمة نصية للاستشارات اليدوية", "Text service for consultations you start yourself"), systemImage: "text.bubble")
-                    if let endpoint = model.state.provider {
-                        Text(endpoint.model + " · " + endpoint.url.absoluteString).textSelection(.enabled)
-                        Text(model.text("لو الخدمة بتطلب مفتاح، دخّله تاني بعد ما تعيد فتح التطبيق.", "If the service requires a key, re-enter it after reopening the app."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Button(model.text("إعداد خدمة نصية…", "Configure text service…")) { model.showProviderSheet = true }
-                            .buttonStyle(WorkshopPrimaryButtonStyle())
-                        if model.state.provider != nil {
-                            Button(model.text("افصل الخدمة", "Disconnect"), role: .destructive) {
-                                do { try model.disconnect() } catch { model.report(error) }
-                            }
-                        }
-                    }.disabled(!model.loaded || model.busy)
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .accessibilityElement(children: .contain)
             }
         }
+        .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
+        .tint(Workshop.actionInk)
     }
 
-    private var settings: some View { WorkshopSettingsPage() }
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .home: HomePage { page = $0 }
+        case .connection: PrimaryConnectionPage { page = $0 }
+        case .contractors: EngineServicesCard()
+        case .rules: DelegationRulesPage { page = $0 }
+        case .worklog: TasksLedger()
+        case .advisor: AdvisorPage()
+        case .usage: UsagePage()
+        case .skills: SkillsPage(activity: model.skillActivity)
+        case .contest: ComparisonPage()
+        case .daily: DeveloperDailyPage(daily: model.daily)
+        case .settings: WorkshopSettingsPage()
+        }
+    }
 
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 9) {
+                Image(systemName: "hammer.fill").foregroundStyle(Workshop.yellow).accessibilityHidden(true)
+                Text(model.text("الفواعلي", "Fawaly")).font(Workshop.heading(24, ar: model.arabic))
+            }.padding(.horizontal, 20).padding(.top, 18)
+            ScrollViewReader { sidebar in
+                ScrollView {
+                    VStack(spacing: 4) { ForEach(AppSection.allCases) { place($0) } }.padding(.horizontal, 10)
+                }
+                .onChange(of: sidebarFocus) { _, focused in
+                    if let focused { sidebar.scrollTo(focused, anchor: .center) }
+                }
+            }
+            crewAtWork.padding(.horizontal, 20).padding(.bottom, 18)
+        }
+    }
+
+    private func place(_ item: AppSection) -> some View {
+        let selected = page.section == item, waiting = item == .home ? model.needs.count : 0
+        return Button { if !selected { page = item.pages[0] } } label: {
+            HStack(spacing: 11) {
+                WorkshopGlyph(page: item.pages[0], size: 24, active: selected)
+                Text(item.title(model.arabic)).font(.body.weight(selected ? .semibold : .regular))
+                Spacer(minLength: 0)
+                if waiting > 0 { Text("\(waiting)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Workshop.warning).padding(.horizontal, 7).padding(.vertical, 1).background(Workshop.yellow.opacity(0.25), in: Capsule()) }
+            }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+                .background(selected ? Workshop.yellow.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).focused($sidebarFocus, equals: item).id(item)
+            .accessibilityLabel(item.title(model.arabic) + (waiting > 0 ? model.text("، \(waiting) محتاجك", ", \(waiting) need you") : "")).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Seen from every page, so nobody has to go back to know whether work is moving.
+    private var crewAtWork: some View {
+        let working = model.activeWorkCount
+        return Button { page = working > 0 ? .worklog : .home } label: {
+            HStack(spacing: 8) {
+                Circle().fill(working > 0 ? Workshop.info : Workshop.quiet.opacity(0.5)).frame(width: 8, height: 8)
+                Text(working > 0 ? model.text("شغّال دلوقتي: \(working)", "Working now: \(working)") : model.text("مفيش شغل دلوقتي", "No work right now"))
+                    .font(.callout).foregroundStyle(Workshop.quiet).monospacedDigit()
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
 }
 
 struct ProviderSheet: View {

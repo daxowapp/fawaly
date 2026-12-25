@@ -17,7 +17,7 @@ struct WorkshopMenu: View {
              : model.text("الفريق مستعد", "Team ready"))
         Divider()
         Button(model.text("افتح الورشة", "Open workshop")) { show(.home) }.keyboardShortcut("o")
-        Button(model.text("المهام والمراجعات", "Tasks & reviews")) { show(.worklog) }
+        Button(model.text("المهام", "Tasks")) { show(.worklog) }
         Button(model.text("فحص جاهزية النظام", "Check the system")) { show(.home); model.openSetupCheck() }
         Button(model.text("الإعدادات", "Settings")) { show(.settings) }
         Divider()
@@ -42,6 +42,8 @@ struct WorkshopWindowCommands: Commands {
             Button(model.text("اقفل نافذة الورشة", "Close workshop window")) { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
         }
         CommandGroup(before: .toolbar) {
+            Button(model.text("حدّث", "Refresh")) { Task { await model.refreshTeamActivity(force: true); await model.checkTeamHealth() } }.keyboardShortcut("r")
+            Divider()
             ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { index, section in
                 Button(section.title(model.arabic)) { model.requestedPage = section.pages[0]; openWindow(id: "workshop") }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }

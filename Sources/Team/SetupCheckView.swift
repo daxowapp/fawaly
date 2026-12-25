@@ -84,7 +84,7 @@ private struct TeamIssueRow: View {
         case .signInPrimary: model.text("سجّل دخول", "Sign in")
         case .editAssistant: issue.problem == .keyNeeded ? model.text("اكتب المفتاح", "Enter key") : issue.offersPlan ? model.text("حوّل للاشتراك", "Use my subscription") : model.text("افتح إعداداته", "Open its settings")
         case .chooseProject: model.text("اختار الفولدر", "Choose folder")
-        case .rules: model.text("قواعد التفويض", "Delegation rules")
+        case .rules: model.text("القواعد", "Rules")
         case .stopTask: model.text("وقّف المهمة", "Stop the task")
         // The check lists each assistant with its own test.
         case .test: model.showSetupCheck ? nil : model.text("جرّب الاتصال", "Test")

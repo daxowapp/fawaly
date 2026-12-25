@@ -10,7 +10,6 @@ extension AppPage {
         case .skills: "skills-v2"
         case .daily: "daily-v2"
         case .rules: "shift"
-        case .hires: "discovery"
         case .contractors, .worklog, .usage, .settings, .contest: rawValue
         }
     }
@@ -222,12 +221,6 @@ struct WorkshopGlyph: View {
             let needle = moved(rotate: 20 * b, around: .init(x: 16, y: 20))
             line(needle, [.init(x: 16, y: 20), .init(x: 22, y: 12)], width: 2.5)
             circle(root, 13, 17, 6, fill: true)
-        case .hires:
-            rect(root, 5, 5, 17, 17, fill: true)
-            for y in [9.0, 14.0, 19.0] { line(root, [.init(x: 1, y: y), .init(x: 5, y: y)]) }
-            for x in [9.0, 14.0, 19.0] { line(root, [.init(x: x, y: 1), .init(x: x, y: 5)]) }
-            circle(moved(0, -b), 15, 15, 11)
-            line(root, [.init(x: 25, y: 25), .init(x: 30, y: 30)], width: 3)
         case .skills:
             rect(root, 5, 15, 22, 13, fill: true); rect(moved(0, -3 * b), 11, 11, 10, 5)
             let rays = moved(around: CGPoint(x: 16, y: 9), scaleX: 1 + 0.5 * b)

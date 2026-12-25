@@ -63,33 +63,59 @@ struct AdvisorPage: View {
     @State private var issue: String?
     private var settings: AdvisorSettings { model.roster.advisors }
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack { SectionHeader(title: AppPage.advisor.title(model.arabic), subtitle: model.state.team == nil ? model.text("اطلب رأي تاني في السؤال والسياق اللي تكتبهم هنا.", "Ask for a second opinion on the question and context you enter here.") : model.text("تابع الاستشارات والقرارات بين الأساسي ومستشاره.", "Follow consultations and decisions between your primary and its advisor."), ar: model.arabic, page: .advisor); Spacer() }
-                if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.warning) }
-                if let team = model.state.team {
-                    WorkshopCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(model.text("مستشار الأجنت الأساسي", "Your primary’s advisor")).font(.headline)
-                            Text(team.primary.label + " ← " + (team.advisor?.label ?? model.text("من غير مستشار", "No advisor")))
-                            Text(model.text("اطلب الاستشارة من الأجنت الأساسي في تطبيقه. هنا تتابع الردود والجولات والقرار اللي أخده.", "Ask for advice through your primary in its usual app. Follow the responses, rounds, and decisions here.")).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    modeCard
-                    consultationsCard
-                    DisclosureGroup(model.text("اختبار استشارة يدويًا", "Test a consultation manually")) {
-                        ConsultationComposer()
-                        seatsCard
-                    }
-                } else {
-                    ConsultationComposer()
-                    modeCard
-                    seatsCard
-                    consultationsCard
-                }
-            }.padding(28)
+        VStack(alignment: .leading, spacing: 16) {
+            if let issue { Text(issue).font(.callout).foregroundStyle(Workshop.warning) }
+            if let team = model.state.team {
+                advisor(team)
+                consultationsCard
+                WorkshopFold(title: model.text("استشارة تبدأها بنفسك", "Ask for advice yourself"), detail: model.text("اسأل مستشار من هنا، من غير الأساسي.", "Ask an advisor from here, without your primary."), icon: "square.and.pencil", holdsCards: true) { byHand }
+            } else {
+                byHand
+                modeCard
+                consultationsCard
+            }
         }
         .sheet(isPresented: $addingSeat) { AdvisorSeatSheet().environmentObject(model) }
+    }
+    private func advisor(_ team: TeamSettings) -> some View {
+        WorkshopCard {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(team.advisor.map { model.text("المستشار: \($0.label)", "Advisor: \($0.label)") } ?? model.text("لسه مفيش مستشار", "No advisor yet")).font(.headline)
+                    Text(team.advisor == nil
+                         ? model.text("اختار مستشار من صفحة الفريق، و\(team.primary.label) هياخد رأيه.", "Choose an advisor on the Team page, and \(team.primary.label) will ask for its opinion.")
+                         : model.text("بيستشيره \(team.primary.label): ", "\(team.primary.label) asks it: ") + AdvisorCopy.mode(settings.mode, arabic: model.arabic))
+                        .font(.callout).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if team.advisor == nil { Button(model.text("اختار مستشار", "Choose an advisor")) { model.requestedPage = .connection }.buttonStyle(WorkshopPrimaryButtonStyle()) }
+                else { Button(model.text("غيّر الوقت", "Change when")) { model.requestedPage = .rules } }
+            }
+        }
+    }
+    @ViewBuilder private var byHand: some View {
+        ConsultationComposer()
+        seatsCard
+        textService
+    }
+    private var textService: some View {
+        WorkshopCard {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.text("خدمة نصية للاستشارات اليدوية", "Text service for consultations you start yourself")).font(.headline)
+                    if let endpoint = model.state.provider {
+                        Text(endpoint.model + " · " + endpoint.url.absoluteString).font(.caption).textSelection(.enabled)
+                        Text(model.text("لو الخدمة بتطلب مفتاح، دخّله تاني بعد ما تعيد فتح التطبيق.", "If the service requires a key, re-enter it after reopening the app."))
+                            .font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if model.state.provider != nil {
+                    Button(model.text("افصل الخدمة", "Disconnect"), role: .destructive) { do { try model.disconnect() } catch { model.report(error) } }
+                }
+                Button(model.text("إعداد…", "Set up…")) { model.showProviderSheet = true }
+            }.disabled(!model.loaded || model.busy)
+        }
     }
     private func run(_ work: @escaping () async throws -> Void) {
         Task { do { try await work(); issue = nil } catch { issue = model.text("التغيير ما اتحفظش. لو الإعدادات اتغيّرت، حدّث الورشة وجرّب تاني.", "The change was not saved. If settings changed, refresh the workshop and retry.") } }
@@ -140,7 +166,7 @@ struct AdvisorPage: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 12) {
                 Text(model.text("الاستشارات", "Consultations")).font(.headline)
-                if model.consults.isEmpty { Text(model.text("لسه مفيش استشارة. ابدأ من نموذج الاستشارة فوق.", "No consultations yet. Start one using the form above.")).font(.callout).foregroundStyle(.secondary) }
+                if model.consults.isEmpty { Text(model.text("لسه مفيش استشارات. أول ما الأساسي يسأل مستشاره، السؤال والقرار هيظهروا هنا.", "No consultations yet. When your primary asks its advisor, the question and the decision show here.")).font(.callout).foregroundStyle(.secondary) }
                 ForEach(model.consults) { consult in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {

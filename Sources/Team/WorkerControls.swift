@@ -38,7 +38,7 @@ struct TeamCrewCard: View {
                         if member.id != crew.first?.id { Divider() }
                         CrewRow(member: member)
                     }
-                    Button(model.text("جرّب: مين هيستلم لو حد وقف؟", "Try it: who takes over if one stops?")) { showsRelay = true }
+                    Button(model.text("مين هيستلم لو حد وقف؟", "Who takes over if one stops?")) { showsRelay = true }
                         .popover(isPresented: $showsRelay, arrowEdge: .bottom) { RelayView().environmentObject(model) }
                 }
             }
@@ -63,12 +63,12 @@ private struct CrewRow: View {
                 Text(member.agent.label).font(.callout.weight(.semibold))
                 if member.place == nil { Text(model.text("مستشار التصميم", "Design advisor")).font(.caption).foregroundStyle(Workshop.quiet) }
                 Spacer(minLength: 8)
-                Text(member.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(member.color)
-                    .padding(.horizontal, 9).padding(.vertical, 3).background(member.color.opacity(0.15), in: Capsule())
+                StatusPill(member.label(arabic: model.arabic), member.color)
             }
             Group {
-                Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(isWorking ? Color.primary : Workshop.quiet)
+                // "Ready" says it all. The rest have a reason, a time or a task to show.
+                if member.doing != .ready { Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(isWorking ? Color.primary : Workshop.quiet) }
                 if let limits = model.limits[member.agent]?.line(arabic: model.arabic) { Text(limits).font(.caption).foregroundStyle(Workshop.quiet) }
                 if case .working(let job) = member.doing {
                     if let note = job.note(arabic: model.arabic) { Text(note).font(.caption).foregroundStyle(Workshop.quiet) }

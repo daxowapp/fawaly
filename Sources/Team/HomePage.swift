@@ -8,7 +8,7 @@ struct HomePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            NeedsYouCard(open: open)
+            HomeStatusCard(open: open)
             if model.offersFirstTask, !model.needs.contains(where: { if case .issue = $0 { true } else { false } }) || model.firstTask != nil { WorkshopCard { FirstTaskView() } }
             LongWorkCard()
             TeamCrewCard()
@@ -17,44 +17,90 @@ struct HomePage: View {
     }
 }
 
-/// Everything that waits for the user, each with the button that settles it.
-struct NeedsYouCard: View {
+/// The one thing to read on this page: whether the team works, and what it waits for.
+struct HomeStatusCard: View {
     @EnvironmentObject private var model: AppModel
     let open: (AppPage) -> Void
+
+    private enum Status { case checking, needsUser, working, ready }
+    private var status: Status {
+        if model.repairingTeam || model.health == nil { return .checking }
+        if !model.needs.isEmpty { return .needsUser }
+        return model.activeWorkCount > 0 ? .working : .ready
+    }
 
     var body: some View {
         let needs = model.needs, notes = (model.health ?? []).filter { !$0.needsUser }
         WorkshopCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    if model.repairingTeam || model.health == nil {
-                        WorkshopSpinner()
-                        Text(model.repairingTeam ? model.repairStep?.text(arabic: model.arabic) ?? model.text("بنجهّز اللي ناقص…", "Repairing what is missing…") : model.text("بنفحص الفريق…", "Checking the team…")).font(.headline)
-                    } else if needs.isEmpty {
-                        Label(model.text("مفيش حاجة مستنياك", "Nothing needs you"), systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(Workshop.success)
-                    } else {
-                        Label(model.text("محتاجك (\(needs.count))", "Needs you (\(needs.count))"), systemImage: "hand.raised.fill").font(.headline).foregroundStyle(Workshop.warning)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
+                    symbol
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(Workshop.heading(22, ar: model.arabic)).accessibilityAddTraits(.isHeader)
+                        if let detail { Text(detail).font(.callout).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true) }
                     }
-                    Spacer()
-                    if model.repairingTeam { Button(model.text("إلغاء", "Cancel")) { model.cancelRepair() } } else { ReadinessButton() }
+                    Spacer(minLength: 0)
                 }
                 if !model.repairingTeam {
                     ForEach(needs) { need in
-                        if need.id != needs.first?.id { Divider() }
+                        Divider()
                         row(need)
                     }
                     ForEach(model.repairFailures, id: \.self) { failure in
                         Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(WorkshopCopy.report(failure.message, arabic: model.arabic))).font(.caption).foregroundStyle(Workshop.quiet).textSelection(.enabled)
                     }
-                    if model.health?.contains(where: \.automatic) == true {
-                        Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy)
-                    }
-                    if !notes.isEmpty {
-                        Divider()
-                        DisclosureGroup(model.text("ملاحظات، والشغل ماشي (\(notes.count))", "Notes, while work goes on (\(notes.count))")) { TeamIssueList(issues: notes, open: open).padding(.top, 10) }.font(.callout)
-                    }
+                    if !needs.isEmpty { Divider() }
+                }
+                HStack(spacing: 10) { actions }
+                if !model.repairingTeam, !notes.isEmpty {
+                    DisclosureGroup(model.text("ملاحظات، والشغل ماشي (\(notes.count))", "Notes, while work goes on (\(notes.count))")) { TeamIssueList(issues: notes, open: open).padding(.top, 10) }.font(.callout)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var symbol: some View {
+        if status == .checking { WorkshopSpinner().frame(width: 40, height: 40) } else {
+            let (name, color) = switch status {
+            case .needsUser: ("hand.raised.fill", Workshop.warning)
+            case .working: ("hammer.fill", Workshop.info)
+            default: ("checkmark", Workshop.success)
+            }
+            Image(systemName: name).font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
+                .frame(width: 40, height: 40).background(color.opacity(0.15), in: Circle()).accessibilityHidden(true)
+        }
+    }
+
+    private var title: String {
+        switch status {
+        case .checking: model.repairingTeam ? model.text("بنصلّح…", "Fixing…") : model.text("بنفحص الفريق…", "Checking the team…")
+        case .needsUser: model.needs.count == 1 ? model.text("فيه حاجة محتاجاك", "One thing needs you") : model.text("محتاجك في \(model.needs.count)", "\(model.needs.count) things need you")
+        case .working: model.text("الفريق شغّال", "Your team is working")
+        case .ready: model.text("الفريق جاهز", "Your team is ready")
+        }
+    }
+
+    private var detail: String? {
+        switch status {
+        case .checking: return model.repairingTeam ? model.repairStep?.text(arabic: model.arabic) : nil
+        case .needsUser: return nil
+        case .working: return model.activeWorkCount == 1 ? model.text("مهمة واحدة ماشية، ومش محتاجين منك حاجة.", "One task is under way, and nothing needs you.") : model.text("\(model.activeWorkCount) مهام ماشية، ومش محتاجين منك حاجة.", "\(model.activeWorkCount) tasks are under way, and nothing needs you.")
+        case .ready: return model.state.team.map { model.text("اكتب شغلك في \($0.primary.name(arabic: true)) كالعادة، وهو يوزّعه على الفريق.", "Write your request in \($0.primary.name(arabic: false)) as usual. It hands the work to the team.") }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if model.repairingTeam {
+            Button(model.text("إلغاء", "Cancel")) { model.cancelRepair() }
+        } else {
+            let repairs = model.health?.contains(where: \.automatic) == true
+            if repairs { Button(model.text("صلّح كل حاجة", "Fix everything")) { model.repairTeam() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(model.busy || model.setup.busy) }
+            if let primary = model.state.team?.primary, primary != .otherTool {
+                let button = Button(model.text("افتح \(primary.label)", "Open \(primary.label)")) { PrimaryOpener.open(primary, model) }
+                // One button stands out: the repair, while there is one to make.
+                if repairs || status == .needsUser { button } else { button.buttonStyle(WorkshopPrimaryButtonStyle()) }
+            }
+            ReadinessButton()
         }
     }
 
@@ -146,15 +192,17 @@ struct WeekCard: View {
                 HStack {
                     Text(model.text("آخر 7 أيام", "The past 7 days")).font(.headline)
                     Spacer()
-                    Button(model.text("افتح الشغل", "Open work")) { open(.worklog) }
+                    Button(model.text("كل المهام", "All tasks")) { open(.worklog) }
                 }
                 let week = model.week
-                HStack(spacing: 10) {
+                if week.finished + week.takenOver + week.sentBack + week.unfinished == 0 {
+                    Text(model.text("لسه مفيش مهام راحت للفريق الأسبوع ده.", "No tasks went to the team this week.")).font(.callout).foregroundStyle(Workshop.quiet)
+                } else { HStack(spacing: 10) {
                     number(week.finished, model.text("مهمة خلصت", "tasks finished"))
                     number(week.takenOver, model.text("كمّلها عامل تاني", "taken over by another worker"))
                     number(week.sentBack, model.text("رجعت من المراجعة", "sent back in review"))
                     number(week.unfinished, model.text("ما كملتش", "not finished"))
-                }.fixedSize(horizontal: false, vertical: true)
+                }.fixedSize(horizontal: false, vertical: true) }
                 if !week.shares.isEmpty {
                     VStack(alignment: .leading, spacing: 7) {
                         ForEach(week.shares, id: \.worker) { share in

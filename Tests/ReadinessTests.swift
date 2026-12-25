@@ -146,12 +146,12 @@ private func temporaryRoot() throws -> URL {
 }
 
 @Test func errorsAreShownInArabicAndNamesDoNotTurnTheSentence() {
-    let missing = "No key is saved for this service. Enter it in Assistants & plans."
-    #expect(WorkshopCopy.report(missing, arabic: true) == "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة المساعدين والاشتراكات.")
+    let missing = "No key is saved for this service. Enter it on the Accounts page."
+    #expect(WorkshopCopy.report(missing, arabic: true) == "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة الحسابات.")
     #expect(WorkshopCopy.report(missing, arabic: false) == missing)
     #expect(WorkshopCopy.report(missing + " Review the workspace for partial edits.", arabic: true).hasSuffix("ممكن يكون فيه تعديلات ما كملتش."))
-    let refused = WorkshopCopy.report("MiniMax returned HTTP 401. The service rejected the key. Check it in Assistants & plans. It said: bad key", arabic: true)
-    #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات. وده ردها: bad key")
+    let refused = WorkshopCopy.report("MiniMax returned HTTP 401. The service rejected the key. Check it on the Accounts page. It said: bad key", arabic: true)
+    #expect(refused == "\u{200F}MiniMax رفضت الطلب (HTTP 401). الخدمة رفضت المفتاح. راجعه من صفحة الحسابات. وده ردها: bad key")
     #expect(TeamIssue(problem: .keyNeeded, agent: .zai).text(arabic: true) == "\u{200F}Z.AI (GLM) محتاج مفتاحك.")
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
     #expect(WorkshopCopy.line(["Claude Code", "جولتين"], arabic: true) == "\u{200F}\u{2068}Claude Code\u{2069} · \u{2068}جولتين\u{2069}")

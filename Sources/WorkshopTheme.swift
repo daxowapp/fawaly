@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case home, advisor, contractors, worklog, usage, settings, hires, contest, connection, rules, skills, daily
+    case home, advisor, contractors, worklog, usage, settings, contest, connection, rules, skills, daily
 
     var id: Self { self }
     var section: AppSection { AppSection.allCases.first { $0.pages.contains(self) } ?? .home }
@@ -11,15 +11,14 @@ enum AppPage: String, CaseIterable, Identifiable {
         switch self {
         case .home: arabic ? "الرئيسية" : "Home"
         case .connection: arabic ? "الفريق" : "Team"
-        case .rules: arabic ? "قواعد التفويض" : "Delegation rules"
-        case .advisor: arabic ? "المستشار" : "Advisor"
-        case .contractors: arabic ? "المساعدون والاشتراكات" : "Assistants & plans"
-        case .worklog: arabic ? "المهام والمراجعات" : "Tasks & reviews"
+        case .rules: arabic ? "القواعد" : "Rules"
+        case .advisor: arabic ? "الاستشارات" : "Consultations"
+        case .contractors: arabic ? "الحسابات" : "Accounts"
+        case .worklog: arabic ? "المهام" : "Tasks"
         case .usage: arabic ? "الاستخدام والحدود" : "Usage & limits"
         case .settings: arabic ? "الإعدادات" : "Settings"
-        case .hires: arabic ? "موديلات المساعدين" : "Assistant models"
         case .skills: arabic ? "المهارات" : "Skills"
-        case .daily: arabic ? "أخبار المبرمجين اليومية" : "Developer Daily"
+        case .daily: arabic ? "أخبار البرمجة" : "Developer Daily"
         case .contest: arabic ? "مقارنة المساعدين" : "Compare assistants"
         }
     }
@@ -27,15 +26,15 @@ enum AppPage: String, CaseIterable, Identifiable {
 
 /// The five places of the app. The pages of one are tabs at its top.
 enum AppSection: String, CaseIterable, Identifiable {
-    case home, team, work, skills, settings
+    case home, team, work, tools, settings
 
     var id: Self { self }
     var pages: [AppPage] {
         switch self {
-        case .home: [.home, .daily]
-        case .team: [.connection, .contractors, .rules, .hires]
-        case .work: [.worklog, .advisor, .contest, .usage]
-        case .skills: [.skills]
+        case .home: [.home]
+        case .team: [.connection, .contractors, .rules]
+        case .work: [.worklog, .advisor, .usage]
+        case .tools: [.skills, .contest, .daily]
         case .settings: [.settings]
         }
     }
@@ -44,7 +43,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .home: arabic ? "الرئيسية" : "Home"
         case .team: arabic ? "الفريق" : "Team"
         case .work: arabic ? "الشغل" : "Work"
-        case .skills: arabic ? "المهارات" : "Skills"
+        case .tools: arabic ? "الأدوات" : "Tools"
         case .settings: arabic ? "الإعدادات" : "Settings"
         }
     }
@@ -93,22 +92,116 @@ enum WorkshopAccessibility {
     }
 }
 
-struct SectionHeader: View {
-    let title: String
-    let subtitle: String
-    let ar: Bool
+/// The top of every page: where the user is, and the pages beside this one. It stays in
+/// place while the page below it scrolls.
+struct PageHeader: View {
+    @EnvironmentObject private var model: AppModel
     let page: AppPage
+    let open: (AppPage) -> Void
 
     var body: some View {
-        HStack(spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(Workshop.heading(34, ar: ar)).accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(page.section.title(model.arabic)).font(Workshop.heading(27, ar: model.arabic)).accessibilityAddTraits(.isHeader)
+                    Text(page.purpose(model)).font(.callout).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                WorkshopIllustration(page: page, compact: true).id(page)
             }
-            Spacer(minLength: 0)
-            WorkshopIllustration(page: page, compact: [.daily, .connection].contains(page)).id(page)
+            if page.section.pages.count > 1 {
+                HStack(spacing: 4) { ForEach(page.section.pages) { tab($0) } }
+                    .padding(3).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            }
         }
+        .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tab(_ item: AppPage) -> some View {
+        let selected = page == item
+        return Button { open(item) } label: {
+            Text(item.title(model.arabic)).font(.callout.weight(selected ? .semibold : .regular)).lineLimit(1)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(selected ? Workshop.yellow.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension AppPage {
+    /// What the page is for, in one plain sentence.
+    @MainActor func purpose(_ model: AppModel) -> String {
+        switch self {
+        case .home: model.text("حال فريقك دلوقتي، واللي محتاج منك حاجة.", "How your team is doing now, and what needs you.")
+        case .connection: model.text("مين بيعمل إيه في فريقك.", "Who does what on your team.")
+        case .contractors: model.text("الحسابات اللي فريقك بيشتغل بيها.", "The accounts your team works with.")
+        case .rules: model.text("إزاي الشغل بيتوزّع. أي تغيير بيتحفظ على طول.", "How work is handed out. Every change is saved at once.")
+        case .worklog: model.text("كل مهمة راحت للفريق، ونتيجتها.", "Every task the team was given, and its result.")
+        case .advisor: model.text("الأسئلة اللي الأساسي سألها لمستشاره، والقرار.", "What your primary asked its advisor, and what it decided.")
+        case .usage: model.text("المستخدم والباقي من اشتراكاتك.", "What is used and left of your subscriptions.")
+        case .skills: model.text("تعليمات جاهزة بتخلّي فريقك أشطر في نوع شغل معيّن.", "Ready-made instructions that make your team better at one kind of work.")
+        case .contest: model.text("نفس المهمة لاتنين، وإنت تختار الأحسن.", "One task for two assistants, and you choose the better result.")
+        case .daily: model.text("جديد أدوات البرمجة من مصادرها.", "What is new in developer tools, from the source.")
+        case .settings: model.text("اللغة والتنبيهات والتحديثات.", "Language, notifications and updates.")
+        }
+    }
+}
+
+/// A part of a page most people never need. It says what is inside, and opens on a click.
+struct WorkshopFold<Content: View>: View {
+    @EnvironmentObject private var model: AppModel
+    let title: String
+    let detail: String
+    let icon: String
+    /// The content is made of cards itself, so it goes under this one and not inside it.
+    var holdsCards = false
+    @ViewBuilder var content: Content
+    @State private var opened = false
+    @Environment(\.showsFolds) private var showsFolds
+    private var open: Bool { opened || showsFolds }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            WorkshopCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    switcher
+                    if open, !holdsCards { Divider(); content }
+                }
+            }
+            if open, holdsCards { content }
+        }
+    }
+
+    private var switcher: some View {
+        Button { opened.toggle() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(Workshop.actionInk).frame(width: 22).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Workshop.quiet).accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityValue(open ? model.text("مفتوح", "Expanded") : model.text("مقفول", "Collapsed"))
+    }
+}
+
+/// A picture of a page can show what its folds hold.
+private struct ShowsFoldsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var showsFolds: Bool { get { self[ShowsFoldsKey.self] } set { self[ShowsFoldsKey.self] = newValue } } }
+
+/// How something is doing, in a word or two.
+struct StatusPill: View {
+    let text: String
+    let color: Color
+    init(_ text: String, _ color: Color) { self.text = text; self.color = color }
+    var body: some View {
+        Text(text).font(.caption.weight(.medium)).foregroundStyle(color).lineLimit(1).fixedSize()
+            .padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.15), in: Capsule())
     }
 }
 

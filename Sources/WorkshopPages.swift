@@ -15,12 +15,6 @@ struct PrimaryConnectionPage: View {
                     }
                 }
             }
-            DisclosureGroup(model.text("تفاصيل الربط", "Connection details")) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(model.text("ربط MCP محفوظ أثناء الإعداد. توفر الحساب محليًا وحده مش إثبات تنفيذ؛ التقارير وأدلة المراجعة بتظهر في السجل.", "MCP is saved during setup. Local account availability alone does not prove execution; inspect reports and review evidence in the ledger."))
-                    Text("roster_get · delegate · delegate_batch · delegate_long · long_work · consult · consult_decide · review · stop").monospaced().textSelection(.enabled)
-                }.font(.caption).foregroundStyle(.secondary).padding(.top, 6)
-            }.font(.callout).padding(.horizontal, 4)
         }
     }
 }
@@ -28,25 +22,34 @@ struct PrimaryConnectionPage: View {
 struct UsagePage: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
+        // Only what has numbers or a bill. The rest would be a list of names.
+        let services = model.nativeAgents.filter { !$0.isNative || model.billsPerUse($0) }
         VStack(alignment: .leading, spacing: 16) {
-            PlanLimitsCard()
-            WorkshopCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(model.text("النشاط المحلي", "Local activity")).font(.headline)
-                    Text(model.text("مهام الفريق المحفوظة: \(WorkshopCopy.number(model.savedJobs)) · مراجعات الأساسي: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) })", "Saved team tasks: \(WorkshopCopy.number(model.savedJobs)) · Primary reviews: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) })"))
-                    Text(model.text("مهام محلية: \(model.state.work.count) · استشارات محفوظة: \(model.consults.count)", "Local tasks: \(model.state.work.count) · Saved consultations: \(model.consults.count)"))
-                    Text(model.text("المراجعات من أحدث \(WorkshopCopy.number(TeamActivitySnapshot.mostJobs)) مهمة، والاستشارات أحدث 100 سجل. هذه أعداد نشاط وليست قياسًا للتوكنز أو التكلفة أو التوفير.", "Reviews are counted in the newest \(WorkshopCopy.number(TeamActivitySnapshot.mostJobs)) tasks; consultations include the latest 100 records. These are activity counts, not token, cost or savings measurements.")).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            ForEach(EngineAgent.allCases, id: \.self) { agent in
+            if model.plans.isEmpty, services.isEmpty {
                 WorkshopCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(agent.label).font(.headline)
-                        Text(model.nativeAgents.contains(agent) ? (agent.isNative ? model.text("تسجيل الدخول متاح محليًا", "Local sign-in available") : model.text("إعداد الخدمة محفوظ ومفعّل", "Service configured and enabled")) : model.text("غير متاح حاليًا", "Currently unavailable"))
-                        if !agent.isNative { APIUsageSummary(agent: agent, root: model.dataDirectory, arabic: model.arabic) }
-                        if model.billsPerUse(agent) { Text(model.text("رصيدك مش متاح من هنا. راجع حسابك عند الخدمة.", "Your balance is not available here. Check your provider account.")).font(.caption).foregroundStyle(.secondary) }
+                    HStack {
+                        Text(model.text("لسه مفيش حسابات متوصلة. أول ما توصّل واحد، استخدامه هيظهر هنا.", "No account is connected yet. Its use shows here once you connect one.")).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(model.text("وصّل حساب", "Connect an account")) { model.requestedPage = .contractors }.buttonStyle(WorkshopPrimaryButtonStyle())
                     }
                 }
+            }
+            PlanLimitsCard()
+            if !services.isEmpty {
+                WorkshopFold(title: model.text("طلبات الخدمات بالمفتاح", "Requests to services with a key"), detail: model.text("عدد طلبات النهارده لكل خدمة، من سجل التطبيق.", "How many requests each service got today, from the app’s own record."), icon: "key") {
+                    ForEach(services, id: \.self) { agent in
+                        if agent != services.first { Divider() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(agent.label).font(.callout.weight(.semibold))
+                            if !agent.isNative { APIUsageSummary(agent: agent, root: model.dataDirectory, arabic: model.arabic) }
+                            if model.billsPerUse(agent) { Text(model.text("رصيدك مش متاح من هنا. راجع حسابك عند الخدمة.", "Your balance is not available here. Check your provider account.")).font(.caption).foregroundStyle(Workshop.quiet) }
+                        }
+                    }
+                }
+            }
+            WorkshopFold(title: model.text("سجل الشغل على الماك", "The record of work on this Mac"), detail: model.text("المهام المحفوظة: \(WorkshopCopy.number(model.savedJobs))", "Saved tasks: \(WorkshopCopy.number(model.savedJobs))"), icon: "tray.full") {
+                Text(model.text("مراجعات الأساسي: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) }) · استشارات محفوظة: \(model.consults.count) · مهام محلية: \(model.state.work.count)", "Primary reviews: \(model.teamJobs.reduce(0) { $0 + ($1.reviews?.count ?? 0) }) · Saved consultations: \(model.consults.count) · Local tasks: \(model.state.work.count)")).font(.callout)
+                Text(model.text("المراجعات من أحدث \(WorkshopCopy.number(TeamActivitySnapshot.mostJobs)) مهمة، والاستشارات أحدث 100 سجل. دي أعداد شغل، مش قياس للتوكنز أو التكلفة.", "Reviews are counted in the newest \(WorkshopCopy.number(TeamActivitySnapshot.mostJobs)) tasks, and consultations in the latest 100 records. These count work, not tokens or cost.")).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
