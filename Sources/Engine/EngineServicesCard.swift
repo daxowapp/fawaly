@@ -94,7 +94,7 @@ private struct EngineConnections: View {
                     }
                     ForEach(services, id: \.agent) { profile in
                         Divider()
-                        row(profile.agent, status: status(profile), usable: ready(profile)) {
+                        row(profile.agent, status: status(profile), usable: ready(profile), missing: profile.enabled ? profile.agent : nil) {
                             Button(model.text("إدارة الربط…", "Manage connection…")) { edit(profile.agent) }
                         }
                     }
@@ -130,21 +130,22 @@ private struct EngineConnections: View {
         return switch setup.phases[agent] { case .verifying, .available, nil: true; default: false }
     }
 
-    private func row(_ agent: EngineAgent, status: (text: String, color: Color), usable: Bool, @ViewBuilder menu: () -> some View) -> some View {
+    private func row(_ agent: EngineAgent, status: (text: String, color: Color), usable: Bool, missing: EngineAgent? = nil, @ViewBuilder menu: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text(agent.label).font(.callout.weight(.semibold))
                 StatusPill(status.text, status.color)
                 Spacer(minLength: 8)
-                Menu { menu() } label: { Image(systemName: "ellipsis") }
+                if !usable, let missing { Button(model.text("ضيف المفتاح…", "Add the key…")) { edit(missing) }.disabled(model.busy || setup.busy) }
+                Menu {
+                    menu()
+                    Divider()
+                    ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion, endpoint: profiles.first { $0.agent == agent }?.endpoint, inMenu: true)
+                } label: { MoreIcon() }
                     .menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(model.busy || setup.busy)
                     .help(model.text("خيارات \(agent.label)", "Options for \(agent.label)")).accessibilityLabel(model.text("خيارات \(agent.label)", "Options for \(agent.label)"))
             }
-            HStack(spacing: 12) {
-                if usable { PaymentLabel(agent: agent); AssistantModelPicker(agent: agent).id(refreshes) }
-                Spacer(minLength: 0)
-                ServiceAccessLinks(agent: agent, arabic: model.arabic, region: setup.kimiRegion, endpoint: profiles.first { $0.agent == agent }?.endpoint)
-            }
+            if usable { HStack(spacing: 12) { PaymentLabel(agent: agent); AssistantModelPicker(agent: agent).id(refreshes) } }
         }.accessibilityElement(children: .contain)
     }
 

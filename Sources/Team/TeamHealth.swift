@@ -123,7 +123,7 @@ struct TeamIssue: Equatable, Hashable, Sendable {
         case .taskStuck: return text("مهمة عند \(name) عدّت وقتها ولسه شغّالة. وقّفها وراجع اللي اتعمل.", "A task given to \(name) has run past its time. Stop it and review what it did.")
         case .failing: return text("آخر \(TeamJobLog.failuresInARow) مهام عند \(name) فشلوا ورا بعض. السبب في صفحة المهام. جرّب الاتصال عشان تتأكد إنه بيرد.", "The last \(TeamJobLog.failuresInARow) tasks given to \(name) failed. The reason is on the Tasks page. Test the connection to see whether it answers.")
         case .updateAvailable: return text("فيه نسخة أحدث من التطبيق.", "A newer version of the app is available.")
-        case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالعمال مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
+        case .noProject: return text("لسه ما وافقتش على فولدر مشروع، فالفواعليه مش هيقدروا يعدّلوا ملفات.", "No project folder is approved yet, so workers cannot edit files.")
         }
     }
 }

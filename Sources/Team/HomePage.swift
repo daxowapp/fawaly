@@ -199,7 +199,7 @@ struct WeekCard: View {
                     Text(model.text("لسه مفيش مهام راحت للفريق الأسبوع ده.", "No tasks went to the team this week.")).font(.callout).foregroundStyle(Workshop.quiet)
                 } else { HStack(spacing: 10) {
                     number(week.finished, model.text("مهمة خلصت", "tasks finished"))
-                    number(week.takenOver, model.text("كمّلها عامل تاني", "taken over by another worker"))
+                    number(week.takenOver, model.text("كمّلها واحد تاني", "taken over by another worker"))
                     number(week.sentBack, model.text("رجعت من المراجعة", "sent back in review"))
                     number(week.unfinished, model.text("ما كملتش", "not finished"))
                 }.fixedSize(horizontal: false, vertical: true) }

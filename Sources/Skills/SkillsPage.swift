@@ -82,7 +82,6 @@ struct SkillsPage: View {
                                 .accessibilityLabel(model.text("المصدر والكريدت: ", "Source & credit: ") + item.title(model.arabic))
                             Spacer()
                             Button([.installed, .modified, .external].contains(statuses[item.id] ?? .absent) ? model.text("اختيار نطاق التثبيت…", "Choose installation scope…") : statuses[item.id] == .incomplete ? model.text("راجع وأكمل التثبيت…", "Review and resume…") : model.text("راجع وثبّت…", "Review & install…")) { selecting = item }
-                                .buttonStyle(WorkshopPrimaryButtonStyle())
                                 .disabled(active != nil || model.busy || model.setup.busy)
                                 .accessibilityLabel(actionLabel(item) + " " + item.title(model.arabic))
                         }
@@ -92,7 +91,7 @@ struct SkillsPage: View {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(model.text("عن الذاكرة والتعارض", "Memory & compatibility")).font(.headline)
-                    Text(model.text("Planning with Files بيحفظ الخطة والنتائج والتقدم على ملفات المشروع. لما تكون ذاكرة المشروع متسطّبة، الفواعلي يرفق الملاحظات الجذرية الصغيرة لعمال الفريق داخل المشروع المصرّح به. ده مش تسجيل تلقائي لكل محادثاتك ولا ضمان إن أي موديل هيلتزم بكل التعليمات.", "Planning with Files keeps plans, findings and progress on project files. When project memory is installed, Fawaly attaches small root planning notes to delegated workers in the approved project. This does not record every chat or guarantee model compliance.")).font(.caption)
+                    Text(model.text("Planning with Files بيحفظ الخطة والنتائج والتقدم على ملفات المشروع. لما تكون ذاكرة المشروع متسطّبة، الفواعلي يرفق الملاحظات الجذرية الصغيرة للفواعليه داخل المشروع المصرّح به. ده مش تسجيل تلقائي لكل محادثاتك ولا ضمان إن أي موديل هيلتزم بكل التعليمات.", "Planning with Files keeps plans, findings and progress on project files. When project memory is installed, Fawaly attaches small root planning notes to delegated workers in the approved project. This does not record every chat or guarantee model compliance.")).font(.caption)
                     Text(model.text("بنمنع استبدال ملفات أو سكيلز موجودة، وننبّه للتداخلات المعروفة في قواعد التخطيط والتصميم والاختبارات. الفحص مش ضمان لاكتشاف كل تعارض معنوي. اكتشاف التثبيت العام يراجع مسارات السكيلز المعتادة؛ إضافات المتاجر قد تحتاج فحصًا في أجنتها.", "Existing files and skills are never replaced. Known planning, design and test-rule overlaps are highlighted; not every semantic conflict can be detected. Global detection checks standard skill folders; marketplace plugins may need their agent's own status view.")).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Link("Claude-Mem", destination: URL(string: "https://github.com/thedotmack/claude-mem")!)

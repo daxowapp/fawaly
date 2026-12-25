@@ -15,7 +15,14 @@ struct AssistantModelPicker: View {
     private var usual: String? { agent.isNative ? nil : (try? APIAssistantStore(root: model.dataDirectory).load(agent))?.model }
     private var values: [String] { Set(known + (saved.isEmpty ? [] : [saved])).subtracting(usual.map { $0 == saved ? [] : [$0] } ?? []).sorted() }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        // Until it is connected there is nothing to choose, and a dimmed menu is hard to read.
+        if model.nativeAgents.contains(agent) { picker } else {
+            Text(saved.isEmpty ? usual ?? model.text("الموديل الافتراضي", "Default model") : saved).font(.caption).foregroundStyle(Workshop.quiet).lineLimit(1)
+        }
+    }
+
+    private var picker: some View {
         Picker(selection: Binding(get: { saved }, set: { value in
             if value == Self.other { typed = saved; typing = true } else { save(value) }
         })) {
@@ -25,10 +32,9 @@ struct AssistantModelPicker: View {
             Text(model.text("اكتب اسم موديل…", "Enter a model name…")).tag(Self.other)
         } label: { Text(model.text("موديل \(agent.label)", "\(agent.label) model")) }
             .labelsHidden().controlSize(.small).fixedSize()
-            .disabled(!model.nativeAgents.contains(agent) || model.busy)
+            .disabled(model.busy)
             .task(id: agent.rawValue + model.billing(agent)) {
                 known = []
-                guard model.nativeAgents.contains(agent) else { return }
                 known = (try? await NativeModelCatalog.models(agent, root: model.dataDirectory)) ?? []
             }
             .alert(model.text("موديل \(agent.label)", "\(agent.label) model"), isPresented: $typing) {

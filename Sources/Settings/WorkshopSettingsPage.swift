@@ -35,7 +35,7 @@ struct WorkshopSettingsPage: View {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("التنبيهات والشغل في الخلفية", "Notifications and background work")).font(.headline)
-                    Toggle(model.text("نبّهني لما العامل يخلص", "Notify me when a worker finishes"), isOn: Binding(get: { preferences.notifications }, set: setNotifications))
+                    Toggle(model.text("نبّهني لما مهمة تخلص", "Notify me when a task finishes"), isOn: Binding(get: { preferences.notifications }, set: setNotifications))
                         .disabled(requestingNotifications || sendingTestNotification)
                     if preferences.notifications {
                         HStack {
@@ -147,7 +147,7 @@ struct WorkshopSettingsPage: View {
             }
             Button(model.text("إلغاء", "Cancel"), role: .cancel) { pendingBackup = nil }
         } message: {
-            Text(model.text("هتتغيّر اللغة وسياسة المستشار وترتيب العمال المرتبطين حاليًا وموديلات المساعدين وموعد الفحص. راجع النسخة قبل التأكيد.", "This changes language, advisor policy, the order of currently assigned workers, assistant models, and check time."))
+            Text(model.text("هتتغيّر اللغة وسياسة المستشار وترتيب الفواعليه المرتبطين حاليًا وموديلات المساعدين وموعد الفحص. راجع النسخة قبل التأكيد.", "This changes language, advisor policy, the order of currently assigned workers, assistant models, and check time."))
         }
     }
     private func save(_ update: (inout WorkshopPreferences) -> Void) {

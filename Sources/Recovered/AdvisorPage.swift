@@ -189,7 +189,7 @@ struct AdvisorPage: View {
                             if let summary = consult.summary { Text(model.text("القرار: ", "Decision: ") + summary).font(.caption.bold()) }
                         }
                     }
-                    Divider()
+                    if consult.id != model.consults.last?.id { Divider() }
                 }
             }
         }

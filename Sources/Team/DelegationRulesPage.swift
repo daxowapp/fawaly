@@ -164,6 +164,11 @@ struct WorkerPlace: View {
     }
 }
 
+/// The "more" button, as large as the arrows it stands beside.
+struct MoreIcon: View {
+    var body: some View { Image(systemName: "ellipsis").font(.caption.weight(.semibold)).frame(width: 20, height: 22).contentShape(Rectangle()) }
+}
+
 /// Moves one worker a place up or down.
 struct MoveButtons: View {
     @EnvironmentObject private var model: AppModel

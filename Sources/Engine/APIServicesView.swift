@@ -8,8 +8,7 @@ struct APIServicesView: View {
     var body: some View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 14) {
-                Text(model.text("أضف مساعدًا", "Add an assistant")).font(.headline)
-                Text(model.text("اربط مفتاح خدمتك أو موديل شغّال على الماك، وبعدها عيّنه مستشار أو فواعلي. المفتاح في Keychain، ومفيش تحويل مدفوع تلقائي لو خدمة وقفت.", "Connect your service key or a model running on this Mac, then assign it as advisor or worker. Keys stay in Keychain. A failure never triggers automatic paid fallback.")).font(.caption).foregroundStyle(.secondary)
+                Text(model.text("اربط مفتاح خدمتك أو موديل شغّال على الماك، وبعدها عيّنه مستشار أو فواعلي. المفتاح في Keychain، ومفيش تحويل مدفوع تلقائي لو خدمة وقفت.", "Connect your service key or a model running on this Mac, then assign it as advisor or worker. Keys stay in Keychain. A failure never triggers automatic paid fallback.")).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
                 ForEach(EngineAgent.allCases.filter { !$0.isNative && !configured.contains($0) }, id: \.self) { agent in
                     HStack {
                         VStack(alignment: .leading) {

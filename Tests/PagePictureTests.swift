@@ -4,7 +4,8 @@ import Testing
 @testable import FawalyApp
 
 /// Draws every page with a made-up team, in both languages, so that a change can be looked
-/// at before anyone uses it. Nothing is sent and nothing of the user's is read.
+/// at before anyone uses it. Nothing is sent and nothing of the user's is read;
+/// the news page reads its public feeds.
 ///
 ///     TEST_RUNNER_FAWALY_PICTURES=/tmp/pages xcodebuild test -only-testing:…/PagePictures …
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["FAWALY_PICTURES"] != nil))
@@ -21,7 +22,11 @@ struct PagePictures {
         state.delegationPolicy = DelegationPolicy()
         state.delegationPolicy?.orders = ["code": [.minimax, .zai, .kimi, .ollama]]
         try WorkshopStore(root: root).save(state)
-        for agent in [EngineAgent.zai, .minimax, .ollama] { try APIAssistantStore(root: root).save(.suggested(agent)) }
+        for agent in [EngineAgent.zai, .minimax, .ollama] {
+            var assistant = APIAssistant.suggested(agent)
+            if assistant.model.isEmpty { assistant.model = "llama3.2" }
+            try APIAssistantStore(root: root).save(assistant)
+        }
         var asked = ConsultRecord(caller: .claude, reason: .plan, provider: EngineAgent.codex.providerID, model: "gpt", modeAtStart: .important,
                                   question: arabic ? "نقسّم صفحة الدفع لخطوتين ولا نسيبها صفحة واحدة؟" : "Split the checkout in two steps, or keep one page?", context: nil,
                                   rounds: [ConsultRound(index: 1, prompt: "", advice: arabic ? "صفحة واحدة، مع ملخص ثابت." : "One page, with a summary that stays in view.", status: "completed", startedAt: Date(), finishedAt: Date())], created: Date())

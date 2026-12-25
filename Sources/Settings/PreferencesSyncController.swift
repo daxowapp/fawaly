@@ -102,7 +102,7 @@ struct PreferencesSyncView: View {
                 Text(WorkshopCopy.time(pending.updatedAt, arabic: model.arabic)).font(.caption)
                 Text(model.text("اللغة: ", "Language: ") + (pending.preferences.arabic ? "العربية" : "English"))
                 Text(model.text("وضع المستشار: ", "Advisor mode: ") + pending.preferences.advisorMode.rawValue).font(.caption)
-                Text(model.text("هيتغيّر كمان ترتيب العمال والموديلات ومظهر الورشة وموعد الفحص. الأدوار والصلاحيات الحالية بتفضل زي ما هي.", "Worker order, model choices, appearance and check time also change. Current roles and permissions are preserved.")).font(.caption)
+                Text(model.text("هيتغيّر كمان ترتيب الفواعليه والموديلات ومظهر الورشة وموعد الفحص. الأدوار والصلاحيات الحالية بتفضل زي ما هي.", "Worker order, model choices, appearance and check time also change. Current roles and permissions are preserved.")).font(.caption)
                 HStack {
                     Button(model.text("طبّق الإعدادات دي", "Apply these preferences")) {
                         do {

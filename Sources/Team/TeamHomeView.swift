@@ -167,7 +167,7 @@ struct TeamHomeView: View {
             if role != .worker { Menu(model.text("حط حد مكانه", "Put another in its place")) { choices(role) } }
             Divider()
             Button(model.text("شيله من الدور ده", "Remove from this role"), role: .destructive) { model.remove(agent, from: role) }
-        } label: { Image(systemName: "ellipsis") }
+        } label: { MoreIcon() }
             .menuStyle(.button).menuIndicator(.hidden).fixedSize()
             .help(model.text("خيارات \(agent.label)", "Options for \(agent.label)")).accessibilityLabel(model.text("خيارات \(agent.label)", "Options for \(agent.label)"))
     }
@@ -261,14 +261,12 @@ private struct TeamMemberView: View {
 
     private var agent: EngineAgent { member.agent }
     private var issues: [TeamIssue] { (model.health ?? []).filter { $0.agent == agent && ($0.stopsItsAgent || $0.offersPlan) } }
-    /// Just added, and its check has not come back yet.
-    private var unknown: Bool { member.doing == .ready && !model.nativeAgents.contains(agent) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(agent.label).font(.callout.weight(.semibold))
-                if unknown { StatusPill(model.text("بنتأكد منه…", "Checking…"), Workshop.quiet) } else { StatusPill(member.label(arabic: model.arabic), member.color) }
+                StatusPill(member.label(arabic: model.arabic), member.color)
                 Spacer(minLength: 0)
             }
             if connected {
@@ -279,14 +277,14 @@ private struct TeamMemberView: View {
             }
             switch member.doing {
             case .resting, .waitingTurn, .working, .setAside: note
-            case .ready, .needsUser: EmptyView()
+            case .ready, .checking, .needsUser: EmptyView()
             }
             if !issues.isEmpty { TeamIssueList(issues: issues, open: open, narrow: true).font(.callout) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Nothing pays for an assistant that is not connected yet, and it has no models to offer.
-    private var connected: Bool { !unknown && !issues.contains { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) } }
+    private var connected: Bool { member.doing != .checking && !issues.contains { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) } }
 
     private var note: some View {
         Text(member.text(arabic: model.arabic)).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)

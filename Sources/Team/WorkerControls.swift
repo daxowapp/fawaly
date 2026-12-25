@@ -13,7 +13,7 @@ struct RunningWorkerControls: View {
             Button(role: .destructive) {
                 do { try model.stopJob(job.id); requested = true } catch { model.report(error) }
             } label: {
-                Text(model.text(requested ? "جاري الإيقاف…" : "إيقاف العامل", requested ? "Stopping…" : "Stop worker")).foregroundStyle(Workshop.danger)
+                Text(model.text(requested ? "جاري الإيقاف…" : "وقّف المهمة", requested ? "Stopping…" : "Stop this task")).foregroundStyle(Workshop.danger)
             }.controlSize(.small).disabled(requested)
         }
     }
@@ -66,8 +66,7 @@ private struct CrewRow: View {
                 StatusPill(member.label(arabic: model.arabic), member.color)
             }
             Group {
-                // "Ready" says it all. The rest have a reason, a time or a task to show.
-                if member.doing != .ready { Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if explains { Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(isWorking ? Color.primary : Workshop.quiet) }
                 if let limits = model.limits[member.agent]?.line(arabic: model.arabic) { Text(limits).font(.caption).foregroundStyle(Workshop.quiet) }
                 if case .working(let job) = member.doing {
@@ -77,6 +76,15 @@ private struct CrewRow: View {
             }.padding(.leading, 24)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// "Ready" says it all, and what needs the user is told in full at the top of the page.
+    private var explains: Bool {
+        switch member.doing {
+        case .ready, .checking: false
+        case .needsUser(let issue): !model.needs.contains(.issue(issue))
+        default: true
+        }
     }
 
     private var isWorking: Bool { if case .working = member.doing { true } else { false } }
@@ -89,7 +97,7 @@ extension CrewMember {
         case .ready: Workshop.success
         case .resting, .waitingTurn: Workshop.warning
         case .needsUser: Workshop.danger
-        case .setAside: Workshop.quiet
+        case .setAside, .checking: Workshop.quiet
         }
     }
 }

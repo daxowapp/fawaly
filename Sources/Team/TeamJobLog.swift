@@ -63,7 +63,7 @@ struct TeamJob: Codable, Identifiable, Equatable, Sendable {
         case "reviewed": arabic ? "اتراجعت واتقبلت" : "Reviewed and accepted"
         case "changes_requested": arabic ? "محتاجة تعديل" : "Changes requested"
         case "rejected": arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
-        case "handed_over": arabic ? "اتنقلت لـ\(handedTo?.label ?? "عامل تاني")" : "Handed to \(handedTo?.label ?? "another worker")"
+        case "handed_over": arabic ? "اتنقلت لـ\(handedTo?.label ?? "واحد تاني")" : "Handed to \(handedTo?.label ?? "another worker")"
         case "interrupted": arabic ? "اتقطعت قبل ما تخلص" : "Interrupted"
         default: arabic ? "ما اكتملتش" : "Failed"
         }

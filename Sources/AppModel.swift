@@ -274,11 +274,11 @@ final class AppModel: ObservableObject {
 
     /// Everyone on the team and what each is doing now.
     var crew: [CrewMember] {
-        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })) } ?? []
+        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })).map { $0.seen(connected: nativeAgents) } } ?? []
     }
 
     func member(_ agent: EngineAgent) -> CrewMember {
-        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [])
+        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? []).seen(connected: nativeAgents)
     }
 
     /// Who rests now, read at every check because a rest starts and ends by itself.
@@ -764,6 +764,9 @@ final class AppModel: ObservableObject {
     }
 
     func refreshEngine() {
+        #if DEBUG
+        if posing { return }
+        #endif
         nativeAgents = EngineAgent.allCases.filter(engine.isReady)
     }
     

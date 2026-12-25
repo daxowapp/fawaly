@@ -115,11 +115,11 @@ struct WorkshopUpdatesView: View {
     let arabic: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(arabic ? "عِدّة جديدة للفواعلي" : "Fresh tools for Sudo Interns").font(.headline)
-            Text(AppIdentity.version + " · " + AppIdentity.build).font(.caption).foregroundStyle(.secondary)
-            Text(arabic ? "التحديثات موقّعة، وباختيارك. الشغل لازم يخلص قبل بدء التحديث، والمهام الجديدة بتستنى لحد ما تقفل نافذته أو تعيد تشغيل الفواعلي." : "Updates are signed and started by you. Finish work before checking; new work waits until you dismiss the update or restart Sudo Interns.").font(.caption).foregroundStyle(.secondary)
+            Text(arabic ? "التحديثات" : "Updates").font(.headline)
+            Text(AppIdentity.version + " · " + AppIdentity.build).font(.callout).foregroundStyle(Workshop.quiet)
+            Text(arabic ? "التحديثات موقّعة، وباختيارك. الشغل لازم يخلص قبل بدء التحديث، والمهام الجديدة بتستنى لحد ما تقفل نافذته أو تعيد تشغيل الفواعلي." : "Updates are signed and started by you. Finish work before checking; new work waits until you dismiss the update or restart Sudo Interns.").font(.callout).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
             Button(arabic ? "افحص التحديثات" : "Check for updates") { updates.check(arabic: arabic) }.disabled(updates.checking)
-            if updates.installationPending { Text(arabic ? "التحديث جاهز. أعد تشغيل الفواعلي لإكماله." : "An update is ready. Restart Sudo Interns to finish.").font(.caption) }
+            if updates.installationPending { Text(arabic ? "التحديث جاهز. أعد تشغيل الفواعلي لإكماله." : "An update is ready. Restart Sudo Interns to finish.").font(.callout) }
             if updates.unreachable { Text(arabic ? "ما قدرناش نعرف لو فيه نسخة أحدث. هنجرّب تاني لوحدنا، أو نزّل آخر نسخة من الموقع." : "We could not find out whether there is a newer version. We will try again, or get the latest one from the website.").font(.caption).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true) }
             if let message = updates.message { Text(message).font(.caption).textSelection(.enabled) }
             Link(arabic ? "موقع الفواعلي والتنزيل" : "Sudo Interns website & download", destination: URL(string: "https://daxow.com/fawaly")!)

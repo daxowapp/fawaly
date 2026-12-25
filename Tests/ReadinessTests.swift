@@ -83,6 +83,13 @@ private func temporaryRoot() throws -> URL {
     #expect(crew.map(\.doing) == [.ready, .setAside, .ready] && crew[1].label(arabic: true) == "متوقف باختيارك")
 }
 
+/// Two pages once said "ready" and "checking" about the same worker at the same moment.
+@Test func aWorkerIsReadyOnlyOnceItsConnectionWasSeen() {
+    let issue = TeamIssue(problem: .signInNeeded, agent: .minimax)
+    let crew = CrewMember.crew(TeamSettings(primary: .claude, advisor: nil, workers: [.kimi, .zai, .minimax]), policy: nil, jobs: [], cooldowns: [:], issues: [issue])
+    #expect(crew.map { $0.seen(connected: [.zai]).doing } == [.checking, .ready, .needsUser(issue)])
+}
+
 @Test func aTaskPastItsTimeIsReported() async throws {
     let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     var job = TeamJob(primary: .claude, worker: .kimi, title: "slow"); job.timeout = 600

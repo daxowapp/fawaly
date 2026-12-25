@@ -54,7 +54,7 @@ enum LedgerStatus: String, Equatable, Sendable {
         case .rejected: arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
         case .failed: arabic ? "فاشلة" : "Failed"
         case .cancelled: arabic ? "اتلغت" : "Cancelled"
-        case .handedOver: arabic ? "اتنقلت لعامل تاني" : "Handed to another worker"
+        case .handedOver: arabic ? "اتنقلت لواحد تاني" : "Handed to another worker"
         }
     }
 }
@@ -303,7 +303,7 @@ struct TasksLedger: View {
     private func chip(_ item: LedgerFilter, _ count: Int) -> some View {
         let selected = filter == item
         return Button { filter = item } label: {
-            Text("\(item.label(model.arabic)) \(count)")
+            HStack(spacing: 6) { Text(item.label(model.arabic)); Text("\(count)").monospacedDigit().opacity(0.7) }
                 .font(.callout)
                 .padding(.horizontal, 11).padding(.vertical, 5)
                 .foregroundStyle(selected ? Color.black.opacity(0.85) : .primary)
@@ -395,7 +395,7 @@ private struct LedgerEntryRow: View {
     }
 
     private func workerLine(_ worker: String) -> String {
-        var line = model.text("العامل: ", "Worker: ") + worker
+        var line = model.text("نفّذها: ", "Worker: ") + worker
         if let primary = entry.primaryLabel {
             line += " · " + model.text("الأساسي: ", "Primary: ") + primary
         }
@@ -414,7 +414,7 @@ private struct LedgerEntryRow: View {
 
     private func resultSection(_ result: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(entry.isTeamJob ? model.text("تقرير العامل", "Worker report") : model.text("النتيجة", "Result")).font(.caption.weight(.semibold))
+            Text(entry.isTeamJob ? model.text("التقرير", "Worker report") : model.text("النتيجة", "Result")).font(.caption.weight(.semibold))
             Text((try? AttributedString(markdown: result, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(result))
                 .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -423,7 +423,7 @@ private struct LedgerEntryRow: View {
     /// A worker can say it finished without changing anything.
     @ViewBuilder private func changesSection(_ files: [String], total: Int) -> some View {
         if total == 0 {
-            Label(model.text("العامل ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
+            Label(model.text("المهمة دي ما غيّرتش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
                 .font(.callout).foregroundStyle(Workshop.warning)
         } else {
             DisclosureGroup(model.text("الملفات المتغيرة: \(total)", "Changed files: \(total)")) {

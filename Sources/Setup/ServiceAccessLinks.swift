@@ -5,14 +5,13 @@ struct ServiceAccessLinks: View {
     let arabic: Bool
     var region = KimiRegion.global
     var endpoint: URL? = nil
+    /// Inside a menu each link is a row of its own.
+    var inMenu = false
     private func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
-    var body: some View {
-        HStack {
-            ForEach(links, id: \.url) { item in
-                Link(item.label, destination: item.url)
-            }
-        }.font(.caption).tint(Workshop.info)
+    @ViewBuilder var body: some View {
+        if inMenu { rows } else { HStack { rows }.font(.caption).tint(Workshop.info) }
     }
+    private var rows: some View { ForEach(links, id: \.url) { Link($0.label, destination: $0.url) } }
     private struct Item { let label: String; let url: URL }
     private func link(_ ar: String, _ en: String, _ url: String) -> Item { Item(label: text(ar, en), url: URL(string: url)!) }
     private var links: [Item] {
