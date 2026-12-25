@@ -133,7 +133,7 @@ private actor SetupFixture {
         #expect(config.hasNativeSignIn(agent))
     }
     let invocation = try AgentWorker.invocation(.claude, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: root, workspace: nil,
-                                              codexHome: config.codexHome, token: nil, claudeHome: config.nativeAuthDirectory(.claude))
+                                              codexHome: config.codexHome, claudeHome: config.nativeAuthDirectory(.claude))
     #expect(invocation.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
     #expect(invocation.environment["CLAUDE_CONFIG_DIR"] == config.nativeAuthDirectory(.claude).path)
 }

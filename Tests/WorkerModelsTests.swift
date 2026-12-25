@@ -29,9 +29,9 @@ import Testing
 @Test func modelArgumentsCannotBecomeCLIOptionsAndListsExcludeCredentialMetadata() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("fawaly-model-invocation-" + UUID().uuidString)
     #expect(throws: FawalyError.self) {
-        try AgentWorker.invocation(.codex, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: root, workspace: nil, codexHome: root, token: nil, model: "--help")
+        try AgentWorker.invocation(.codex, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: root, workspace: nil, codexHome: root, model: "--help")
     }
-    let invocation = try AgentWorker.invocation(.codex, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: root, workspace: nil, codexHome: root, token: nil, model: "fixture-model")
+    let invocation = try AgentWorker.invocation(.codex, executable: URL(fileURLWithPath: "/usr/bin/true"), directory: root, workspace: nil, codexHome: root, model: "fixture-model")
     #expect(invocation.arguments.suffix(3) == ["--model", "fixture-model", "-"])
     let response = Data(#"{"providers":{"fixture":{"oauth":{"key":"CREDENTIAL_STORAGE_NAME"}}},"models":{"kimi-code/k3":{},"invalid option --help":{}}}"#.utf8)
     #expect(NativeModelCatalog.kimiModels(response) == ["kimi-code/k3"])

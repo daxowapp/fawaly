@@ -121,7 +121,7 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     let configuration = EngineConfiguration(root: root)
     #expect(configuration.runner(.zai) == .claude && configuration.billingLabel(.zai) == "subscription")
     #expect(configuration.runner(.minimax) == nil && configuration.billingLabel(.minimax) == "provider_account")
-    let invocation = try AgentWorker.invocation(.claude, executable: root, directory: root, workspace: nil, codexHome: root, token: nil,
+    let invocation = try AgentWorker.invocation(.claude, executable: root, directory: root, workspace: nil, codexHome: root,
                                                 model: plan.model, plan: .init(plan, key: "plan-key"))
     #expect(invocation.environment["ANTHROPIC_BASE_URL"] == "https://api.z.ai/api/anthropic")
     #expect(invocation.environment["ANTHROPIC_AUTH_TOKEN"] == "plan-key")

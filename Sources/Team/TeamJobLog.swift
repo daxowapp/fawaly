@@ -88,13 +88,20 @@ struct TeamJobLog: Sendable {
 
     func recent(limit: Int? = 50) throws -> [TeamJob] { try load(limit: limit).jobs }
 
+    /// The unfinished jobs, without decoding a history that may be long.
+    func running() throws -> [TeamJob] {
+        try load(limit: nil, "WHERE instr(CAST(payload AS TEXT), '\"status\":\"running\"') > 0").jobs.filter { $0.status == "running" }
+    }
+
+    func get(_ id: UUID) throws -> TeamJob? { try load(limit: 1, "WHERE id = '\(id.uuidString)'").jobs.first }
+
     /// A row this version cannot decode (damaged, or written by a newer
     /// version) is skipped and counted, so it cannot hide the rest of the
     /// history. The limit counts readable jobs, newest first.
-    func load(limit: Int? = 50) throws -> (jobs: [TeamJob], unreadable: Int) {
+    func load(limit: Int? = 50, _ filter: String = "") throws -> (jobs: [TeamJob], unreadable: Int) {
         try database { handle in
             var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs ORDER BY started DESC", -1, &statement, nil) == SQLITE_OK,
+            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs \(filter) ORDER BY started DESC", -1, &statement, nil) == SQLITE_OK,
                   let statement else { throw failure }
             defer { sqlite3_finalize(statement) }
             let wanted = limit.map { max(1, $0) }
@@ -128,12 +135,12 @@ struct TeamJobLog: Sendable {
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
         // A job is logged moments before its worker takes the lock.
         let settled = now.addingTimeInterval(-60)
-        func running() -> [TeamJob] { ((try? recent(limit: nil)) ?? []).filter { $0.status == "running" && $0.started < settled } }
-        for agent in Set(running().map(\.worker)) {
+        func open() -> [TeamJob] { ((try? running()) ?? []).filter { $0.started < settled } }
+        for agent in Set(open().map(\.worker)) {
             guard let locks = try? configuration.lockAssistant(agent) else { continue }
             defer { locks.forEach { close($0) } }
             // Read again, because it may have finished just before the lock was taken.
-            for job in running() where job.worker == agent { interrupt(job) }
+            for job in open() where job.worker == agent { interrupt(job) }
         }
         func interrupt(_ job: TeamJob) {
             var job = job
@@ -197,13 +204,16 @@ struct TeamJobLog: Sendable {
 }
 
 /// What the workshop window shows about team work. It is read away from the
-/// main thread, because the history grows without bound and the window asks
-/// for it every few seconds.
+/// main thread, because the history can be long and the window asks for it
+/// every few seconds.
 struct TeamActivitySnapshot: Sendable {
+    /// Long work alone can save thousands of jobs. The window shows the newest.
+    static let mostJobs = 1_000
     struct Logs: Sendable {
         let jobs: [TeamJob]
         let consults: [ConsultRecord]
         let unreadable: Int
+        let longWork: [LongWorkStatus]
         /// Set only when the work log did not change while it was being read.
         let signature: WorkLogSignature?
     }
@@ -220,13 +230,13 @@ struct TeamActivitySnapshot: Sendable {
         let before = WorkLog(root: root).signature
         if let known, before == known { return snapshot }
         do {
-            let jobs = try TeamJobLog(root: root).load(limit: nil)
-            let consults = try ConsultLog(root: root).load()
+            let jobs = try TeamJobLog(root: root).load(limit: mostJobs)
+            let consults = try ConsultLog(root: root).load(), long = try LongWorkStatus.current(root: root)
             // The two reads use separate connections. A commit between them, or
             // between the first check and the reads, changes the file, so the
             // signature is kept only when it is the same before and after.
             let after = WorkLog(root: root).signature
-            snapshot.logs = Logs(jobs: jobs.jobs, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable,
+            snapshot.logs = Logs(jobs: jobs.jobs, consults: consults.records, unreadable: jobs.unreadable + consults.unreadable, longWork: long,
                                  signature: before == after ? after : nil)
         } catch { snapshot.failure = error.localizedDescription }
         return snapshot

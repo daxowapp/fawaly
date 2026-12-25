@@ -44,6 +44,7 @@ struct WorkshopSettingsPage: View {
                             ForEach(0..<24) { hour in Text(String(format: "%02d:00", hour)).tag(hour) }
                         }
                     }
+                    Toggle(model.text("خلّي الماك صاحي وهو في الشاحن لحد ما الشغل الطويل يخلص", "Keep my Mac awake on power until long work is finished"), isOn: Binding(get: { preferences.keepAwake ?? true }, set: { value in save { $0.keepAwake = value } }))
                     Toggle(model.text("افتح الفواعلي مع تسجيل الدخول للماك", "Open Fawaly when I log in to my Mac"), isOn: Binding(get: { launchAtLogin }, set: { enabled in
                         do { try WorkshopLoginItem.setEnabled(enabled); launchAtLogin = WorkshopLoginItem.enabled } catch { model.report(error) }
                     }))

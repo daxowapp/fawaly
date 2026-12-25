@@ -181,7 +181,7 @@ struct LongWorkStore: Sendable {
             }
         }
         let log = TeamJobLog(root: root), ids = Set(try recent(limit: 200).map(\.id))
-        for var job in try log.recent(limit: 500) where job.status == "running" && job.part.map({ ids.contains($0.batch) }) == true {
+        for var job in try log.running() where job.part.map({ ids.contains($0.batch) }) == true {
             job.status = "interrupted"
             job.finished = Date()
             job.result = "The app or the Mac was closed while this part was under way. The part starts again by itself."
@@ -281,4 +281,46 @@ struct LongWorkStore: Sendable {
     }
 
     private static var failure: FawalyError { .invalid("Long work could not be saved or loaded.") }
+}
+
+/// Long work as the user sees it.
+struct LongWorkStatus: Identifiable, Equatable, Sendable {
+    let work: LongWork
+    let progress: LongWorkProgress
+    var id: UUID { work.id }
+
+    /// What is open, and what ended in the last day.
+    static func current(root: URL, now: Date = Date()) throws -> [LongWorkStatus] {
+        let store = LongWorkStore(root: root)
+        return try store.recent().filter { $0.finished.map { now.timeIntervalSince($0) < 86_400 } ?? true }
+            .map { LongWorkStatus(work: $0, progress: try store.progress($0.id, now: now)) }
+    }
+
+    func label(arabic: Bool) -> String {
+        switch work.state {
+        case .running: work.waiting == nil ? (arabic ? "شغّال" : "Running") : work.waiting?.needsUser == true ? (arabic ? "محتاجك" : "Needs you") : (arabic ? "مستني" : "Waiting")
+        case .paused: arabic ? "واقف مؤقتًا" : "Paused"
+        case .stopped: arabic ? "اتوقف" : "Stopped"
+        case .finished: progress.failed > 0 ? (arabic ? "خلص وناقصه حاجات" : "Ended with gaps") : (arabic ? "خلص" : "Finished")
+        }
+    }
+
+    func summary(arabic: Bool) -> String {
+        var parts = [arabic ? "خلص \(progress.done) من \(progress.total)" : "\(progress.done) of \(progress.total) done"]
+        if progress.running > 0 { parts.append(arabic ? "\(progress.running) شغالين دلوقتي" : "\(progress.running) under way") }
+        if progress.failed > 0 { parts.append(arabic ? "\(progress.failed) ما نفعوش" : "\(progress.failed) did not work out") }
+        if progress.skipped > 0 { parts.append(arabic ? "\(progress.skipped) اتوقفوا" : "\(progress.skipped) stopped") }
+        if work.state == .running, work.waiting == nil, let seconds = progress.secondsLeft, seconds >= 60 {
+            let time = Self.duration(seconds, arabic: arabic)
+            parts.append(arabic ? "فاضل حوالي \(time)" : "about \(time) left")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func duration(_ seconds: Int, arabic: Bool) -> String {
+        let minutes = seconds / 60, hours = Int((Double(seconds) / 3_600).rounded()), days = Int((Double(seconds) / 86_400).rounded())
+        if minutes < 90 { return arabic ? "\(minutes) دقيقة" : "\(minutes) min" }
+        if hours < 48 { return arabic ? "\(hours) ساعة" : "\(hours) hours" }
+        return arabic ? "\(days) يوم" : "\(days) days"
+    }
 }

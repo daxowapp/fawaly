@@ -37,7 +37,7 @@ struct AgentWorker: Sendable {
 
     static func invocation(
         _ agent: EngineAgent, executable: URL, directory: URL, workspace: URL?,
-        codexHome: URL, token: String?, claudeHome: URL? = nil, kimiHome: URL? = nil, model: String? = nil,
+        codexHome: URL, claudeHome: URL? = nil, kimiHome: URL? = nil, model: String? = nil,
         plan: PlanCredential? = nil
     ) throws -> Invocation {
         var environment = [
@@ -72,8 +72,7 @@ struct AgentWorker: Sendable {
             if let workspace { arguments += ["--add-dir", workspace.path] }
         case .claude:
             if let plan { environment.merge(plan.environment) { _, new in new } }
-            else if token == nil && claudeHome == nil { throw FawalyError.invalid("Open Fawaly Services and connect Claude Code.") }
-            if let token { environment["CLAUDE_CODE_OAUTH_TOKEN"] = token }
+            else if claudeHome == nil { throw FawalyError.invalid("Open Fawaly Services and connect Claude Code.") }
             environment["CLAUDE_CONFIG_DIR"] = (claudeHome ?? directory.appendingPathComponent("claude-config")).path
             arguments = ["--print", "--safe-mode", "--setting-sources", "", "--strict-mcp-config",
                          "--mcp-config", "{\"mcpServers\":{}}", "--no-session-persistence", "--output-format", "json",
@@ -136,7 +135,6 @@ struct AgentWorker: Sendable {
         }
         // A plan carries its own key and must never see the user's Claude sign-in.
         let claudeHome = plan == nil && configuration.hasNativeSignIn(.claude) ? configuration.nativeAuthDirectory(.claude) : nil
-        let token = agent == .claude && claudeHome == nil ? try EngineKeychain.claudeToken() : nil
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("fawaly-worker-" + UUID().uuidString, isDirectory: true).resolvingSymlinksInPath()
         try Paths.ensurePrivateDirectory(directory)
@@ -148,7 +146,7 @@ struct AgentWorker: Sendable {
         else if let preference = WorkerContext.modelPreference, preference.agent == agent { requestedModel = preference.model }
         else { requestedModel = try WorkshopStore(root: configuration.root).load().workerModels?[agent.rawValue] }
         let invocation = try Self.invocation(runner, executable: executable, directory: directory,
-                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, token: token, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel, plan: plan)
+                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel, plan: plan)
         let profile = directory.appendingPathComponent("worker.sb")
         let comparisonMetadata = managedSnapshot ? authorizedWorkspace.map { [$0.deletingLastPathComponent().appendingPathComponent("baseline.git")] } ?? [] : []
         try Self.sandboxProfile(invocation: invocation, directory: directory, workspace: authorizedWorkspace,

@@ -207,6 +207,74 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     #expect(try FileManager.default.contentsOfDirectory(atPath: records.path).isEmpty)
 }
 
+@Test func thePrimaryHandsOverLongWorkAndReadsItLater() async throws {
+    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let server = EngineMCP(bridge: EngineBridge(configuration: fixture.configuration, client: .claude, worker: { _, _, _, _ in "" }, ready: { _ in true }))
+    func call(_ name: String, _ arguments: [String: Any]) async throws -> (failed: Bool, value: [String: Any], text: String) {
+        var initialized = true
+        let frame = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]] as [String: Any])
+        let reply = await server.handle(frame, initialized: &initialized)
+        let result = try #require(reply?["result"] as? [String: Any])
+        return (result["isError"] as? Bool == true, result["structuredContent"] as? [String: Any] ?? [:], (result["content"] as? [[String: Any]])?.first?["text"] as? String ?? "")
+    }
+    func task(_ number: Int) -> [String: Any] { ["brief": "text \(number).", "files": ["out/\(number).txt"]] }
+
+    let clash = try await call("delegate_long", ["cwd": fixture.project.path, "tasks": [task(1), ["brief": "b", "files": ["OUT"]]]])
+    #expect(clash.failed && clash.text.contains("Parts 1 and 2 would both change"))
+    #expect(try fixture.store.recent().isEmpty)
+
+    let started = try await call("delegate_long", ["title": "Many texts", "instructions": "Translate it.", "cwd": fixture.project.path, "tasks": (1...25).map(task)])
+    #expect(!started.failed, "\(started.text)")
+    let id = try #require(started.value["workId"] as? String), work = try #require(UUID(uuidString: id))
+    let again = try await call("delegate_long", ["workId": id, "tasks": [task(3)]])
+    #expect(again.failed && again.text.contains("Parts 3 and 26"), "a file belongs to one part, also in a later call")
+    #expect(try await !call("delegate_long", ["workId": id, "tasks": [task(26)]]).failed)
+    #expect(try fixture.store.progress(work).total == 26)
+
+    try await fixture.runner { _, prompt, _ in if prompt.contains("text 7.") { throw FawalyError.invalid("cannot read it") }; return String(repeating: "x", count: 5_000) }.run()
+    let roster = try await call("roster_get", [:])
+    #expect(((roster.value["longWork"] as? [[String: Any]])?.first?["workId"] as? String) == id, "a new conversation finds it")
+    let list = try await call("long_work", ["workId": id])
+    let status = try #require((list.value["work"] as? [[String: Any]])?.first), parts = try #require(status["parts"] as? [[String: Any]])
+    #expect(status["state"] as? String == "finished" && parts.count == 20 && status["nextFrom"] as? Int == 21)
+    #expect((status["nextStep"] as? String)?.contains("1 parts were not finished") == true && list.text.utf8.count < 60_000)
+    #expect(parts[6]["status"] as? String == "failed" && (parts[6]["result"] as? String)?.contains("cannot read it") == true)
+    let rest = try await call("long_work", ["workId": id, "from": "21"])
+    #expect((((rest.value["work"] as? [[String: Any]])?.first?["parts"] as? [[String: Any]])?.count) == 6)
+
+    #expect(try await call("long_work", ["workId": id, "action": "pause"]).failed, "it is finished")
+    let review = try await call("review", ["workId": id, "decision": "accepted", "summary": "Read them", "verification": "Compared five texts with the source."])
+    #expect(review.value["reviewedParts"] as? Int == 25, "\(review.text)")
+    #expect(try TeamJobLog(root: fixture.root).recent(limit: nil).filter { $0.status == "reviewed" }.count == 25)
+    #expect(try await !call("long_work", ["workId": id, "action": "retry"]).failed)
+    #expect(try fixture.store.work(work)?.state == .running && fixture.store.progress(work).waiting == 1)
+}
+
+@Test func longWorkIsStartedInAProcessOfItsOwn() async throws {
+    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let host = LongWorkHost(configuration: fixture.configuration), launcher = ClientLauncher(root: fixture.root).url
+    #expect(!host.ensureRunning(), "nothing to do")
+    try fixture.save(1)
+    #expect(!host.ensureRunning(), "the app has not prepared its launcher yet")
+    try Paths.ensurePrivateDirectory(launcher.deletingLastPathComponent())
+    let seen = fixture.root.appendingPathComponent("seen")
+    try "#!/bin/sh\necho \"$1 $PWD $(ps -o sess= -p $$ | tr -d ' ') $$ [$SECRET]\" > '\(seen.path).new'\nmv '\(seen.path).new' '\(seen.path)'\n".write(to: launcher, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
+    setenv("SECRET", "theirs", 1); defer { unsetenv("SECRET") }
+    #expect(host.ensureRunning())
+    #expect(try await eventually { FileManager.default.fileExists(atPath: seen.path) })
+    let words = try String(contentsOf: seen, encoding: .utf8).trimmingCharacters(in: .newlines).split(separator: " ").map(String.init)
+    #expect(words.first == "work" && words[1] == "/" && words.last == "[]", "it gets none of its starter's variables: \(words)")
+    #expect(!host.ensureRunning(), "one that ends at once is not started again and again")
+    host.forgetStart()
+    let held = try #require(try fixture.configuration.lockLongWork())
+    try FileManager.default.removeItem(at: seen)
+    #expect(host.ensureRunning(), "someone does it already")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!FileManager.default.fileExists(atPath: seen.path))
+    close(held)
+}
+
 private final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var state: Bool

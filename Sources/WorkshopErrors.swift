@@ -13,6 +13,9 @@ extension WorkshopCopy {
         "The Fawaly application could not be located.": "ما لقيناش مكان التطبيق على الماك. افتحه من فولدر Applications.",
         "Finish active work before updating Sudo Interns.": "استنى لحد ما الشغل اللي شغّال يخلص، وبعدها حدّث التطبيق.",
         "The local work log could not be opened.": "سجل الشغل المحلي ما اتفتحش.",
+        "Your settings were saved by a newer version of the app. Update the app to open them.": "إعداداتك محفوظة بنسخة أحدث من التطبيق. حدّث التطبيق عشان تفتحها.",
+        "Long work could not be saved or loaded.": "ما قدرناش نحفظ الشغل الطويل أو نقراه. جرّب تاني.",
+        "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
         "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
         "This project is already in use by another task. Retry when it finishes.": "فيه مهمة تانية شغّالة في المشروع ده دلوقتي. استنى لما تخلص وجرّب تاني.",

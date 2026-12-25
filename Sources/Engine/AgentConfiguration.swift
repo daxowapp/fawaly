@@ -100,7 +100,7 @@ struct EngineConfiguration: Sendable {
                   let values = try? auth.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { return false }
             return values.isRegularFile == true && (values.fileSize ?? 0) > 0
         case .claude:
-            return hasNativeSignIn(.claude) || (try? EngineKeychain.claudeToken()) != nil
+            return hasNativeSignIn(.claude)
         case .kimi:
             return hasNativeSignIn(.kimi) && KimiWorker.hasCredentials(nativeAuthDirectory(.kimi))
         case .gemini: return hasNativeSignIn(.gemini)
@@ -270,35 +270,8 @@ enum EngineKeychain {
         return URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath()
     }
 
-    static func claudeToken() throws -> String? {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        request[kSecUseAuthenticationContext as String] = context
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let bytes = item as? Data, let token = String(data: bytes, encoding: .utf8) else {
-            throw FawalyError.invalid("Fawaly could not read its Claude Code token from Keychain.")
-        }
-        return token
-    }
-
-    static func saveClaudeToken(_ value: String) throws {
-        let token = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty, token.utf8.count <= 8_192, !token.contains(where: \.isWhitespace) else {
-            throw FawalyError.invalid("Paste the single token printed by Claude Code’s setup-token command.")
-        }
-        let changes = [kSecValueData as String: Data(token.utf8)]
-        var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(changes) { _, new in new } as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw FawalyError.invalid("Fawaly could not save the token in Keychain.") }
-    }
-
+    /// Early versions could keep a Claude Code token. Nothing reads one any more, and one
+    /// that is left is deleted.
     static func forgetClaudeToken() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

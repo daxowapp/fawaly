@@ -90,7 +90,9 @@ struct LongWorkRunner: Sendable {
                 let open = try store.open()
                 leaving = leaving || replaced()
                 if active.isEmpty, open.isEmpty || leaving { return leaving }
-                keepAwake(true)
+                // A Mac that waits for its user may sleep. One that waits for a plan may not,
+                // because nobody would be there to wake it.
+                keepAwake(!active.isEmpty || open.contains { $0.waiting?.needsUser != true })
                 try stopWhatTheUserStopped(active, open)
                 if offline { offline = !online() }
                 var taken = Set<String>()
@@ -114,7 +116,12 @@ struct LongWorkRunner: Sendable {
                         }
                     }
                 }
-                if !ticking { ticking = true; group.addTask { [tick] in try await Task.sleep(for: tick); return .tick } }
+                if !ticking {
+                    ticking = true
+                    // While everyone waits, looking less often is soon enough.
+                    let pause = active.isEmpty ? tick * 5 : tick
+                    group.addTask { try await Task.sleep(for: pause); return .tick }
+                }
                 guard let event = try await group.next() else { return leaving }
                 switch event {
                 case .tick: ticking = false; continue
@@ -195,7 +202,7 @@ struct LongWorkRunner: Sendable {
         guard !closed.isEmpty else { return }
         let stopped = try Set(closed.filter { try store.work($0)?.state == .stopped })
         guard !stopped.isEmpty else { return }
-        for job in try TeamJobLog(root: configuration.root).recent(limit: 200) where job.status == "running" && job.part.map({ stopped.contains($0.batch) }) == true {
+        for job in try TeamJobLog(root: configuration.root).running() where job.part.map({ stopped.contains($0.batch) }) == true {
             try? configuration.requestStop(job.id)
         }
     }

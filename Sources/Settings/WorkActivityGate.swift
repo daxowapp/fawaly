@@ -49,6 +49,8 @@ final class WorkshopLifecycle: NSObject, NSApplicationDelegate, UNUserNotificati
         if Self.allowQuitOnce { Self.allowQuitOnce = false; return .terminateNow }
         // The updater already owns the exclusive lease; workers cannot start.
         if model.updates.installationPending { return .terminateNow }
+        // Long work has a process of its own and goes on without the app.
+        if model.onlyLongWorkRuns, !model.busy, !model.setup.busy { return .terminateNow }
         do {
             let lease = try WorkActivityLease(root: model.dataDirectory)
             withExtendedLifetime(lease) {}

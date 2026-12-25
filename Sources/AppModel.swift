@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var state = WorkshopState()
     @Published private(set) var teamJobs: [TeamJob] = []
     @Published private(set) var consults: [ConsultRecord] = []
+    @Published private(set) var longWork: [LongWorkStatus] = []
     @Published private(set) var nativeAgents: [EngineAgent] = []
     @Published private(set) var loaded = false
     @Published private(set) var busy = false
@@ -55,6 +56,11 @@ final class AppModel: ObservableObject {
     private var lastActivityFailure: String?
     private var reportedUnreadable = false
     private var consultsRevision = 0
+    /// Everything under way belongs to long work, so closing the app interrupts nothing.
+    var onlyLongWorkRuns: Bool {
+        let running = teamJobs.filter { $0.status == "running" }
+        return !running.isEmpty && running.count == activeWorkCount && running.allSatisfy { job in longWork.contains { $0.id == job.part?.batch } }
+    }
     var activeWorkCount: Int { teamJobs.filter { $0.status == "running" }.count + activeComparisons + (skillActivity.active == nil ? 0 : 1) }
 
     @Published var problem: String?
@@ -113,6 +119,10 @@ final class AppModel: ObservableObject {
     func load() {
         refreshEngine()
         do {
+            if let made = try store.repair() {
+                notice = text("ملف الإعدادات كان تالف، فرجّعنا آخر نسخة سليمة منه (\(made.formatted(date: .abbreviated, time: .shortened))). راجع فريقك وإعداداتك.",
+                              "The settings file was damaged, so its latest good copy was restored (\(made.formatted(date: .abbreviated, time: .shortened))). Check your team and settings.")
+            }
             state = try store.load()
             loaded = true
             showOnboarding = state.onboardingVersion != 2
@@ -130,7 +140,7 @@ final class AppModel: ObservableObject {
         do {
             try consultLog.expireOpen(now: Date())
             let records = try consultLog.load()
-            let jobs = try TeamJobLog(root: engine.root).load(limit: nil)
+            let jobs = try TeamJobLog(root: engine.root).load(limit: TeamActivitySnapshot.mostJobs)
             consults = records.records
             consultsRevision += 1
             teamJobs = jobs.jobs
@@ -157,7 +167,7 @@ final class AppModel: ObservableObject {
         await refreshCooldowns()
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
-        for job in logs.jobs where job.finished != nil && job.handedTo == nil {
+        for job in logs.jobs where job.finished != nil && job.handedTo == nil && !logs.longWork.contains(where: { $0.id == job.part?.batch }) {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
             let language = arabic
@@ -165,6 +175,7 @@ final class AppModel: ObservableObject {
                 failed: ["failed", "cancelled"].contains(job.status), arabic: language) }
         }
         if logs.jobs != teamJobs { teamJobs = logs.jobs }
+        if logs.longWork != longWork { announce(logs.longWork); longWork = logs.longWork }
         // A consultation saved here while the read was running is newer than
         // the snapshot; keep it and read again on the next check.
         if revision == consultsRevision {
@@ -172,6 +183,24 @@ final class AppModel: ObservableObject {
             activitySignature = logs.signature
         } else { activitySignature = nil }
         noteUnreadable(logs.unreadable)
+    }
+
+    /// Hundreds of parts are one piece of news: that all of it ended, or that it needs the user.
+    private func announce(_ now: [LongWorkStatus]) {
+        guard state.preferences?.notifications == true else { return }
+        for status in now {
+            let before = longWork.first { $0.id == status.id }
+            let ended = status.work.state == .finished && before != nil && before?.work.state != .finished
+            let stuck = status.work.state == .running && status.work.waiting?.needsUser == true && before?.work.waiting?.needsUser != true
+            guard ended || stuck else { continue }
+            let language = arabic
+            Task { await WorkshopNotifications.longWork(status, arabic: language) }
+        }
+    }
+
+    func changeLongWork(_ id: UUID, _ action: EngineBridge.LongAction) {
+        do { try EngineBridge(configuration: engine, client: state.team?.primary).change(id, action) } catch { report(error) }
+        Task { await refreshTeamActivity(force: true) }
     }
 
     /// Everyone on the team and what each is doing now.
@@ -460,6 +489,10 @@ final class AppModel: ObservableObject {
                 }
                 await self.refreshTeamActivity()
                 self.refreshClientLauncher()
+                if self.longWork.contains(where: { $0.work.state == .running }) {
+                    let host = LongWorkHost(configuration: self.engine)
+                    await Task.detached(priority: .utility) { _ = host.ensureRunning() }.value
+                }
                 await self.checkAccountsIfDue()
                 await self.keepOneCopy()
                 await self.watchTeam()

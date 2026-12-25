@@ -41,8 +41,7 @@ struct WorkOrder: Sendable {
             text += "\n\nAnother worker started this task and stopped before finishing it."
                 + (touched.isEmpty ? " It left no changed files." : " These files may be half done: \(touched.prefix(50).joined(separator: ", ")). Check them first and keep what is right.")
                 + " Complete the whole task."
-        }
-        else if interrupted {
+        } else if interrupted {
             text += "\n\nThis task was started before and interrupted. Some of its files may be half done or already finished. Check them first, keep what is right and complete the rest."
         }
         return text
@@ -205,7 +204,8 @@ extension EngineBridge {
     }
 
     /// The paths each part may change, relative to the project. No path belongs to two parts.
-    static func scopes(_ parts: [BatchPart], _ workspace: URL?) throws -> [[String]] {
+    /// Parts that run one after the other may share one.
+    static func scopes(_ parts: [BatchPart], _ workspace: URL?, shared: Bool = false) throws -> [[String]] {
         guard let workspace else {
             guard parts.allSatisfy({ $0.files?.isEmpty != false }) else { throw FawalyError.invalid("Pass cwd when a part may change files.") }
             return parts.map { _ in [] }
@@ -223,20 +223,28 @@ extension EngineBridge {
                 return path
             }
         }
+        if shared { return scopes }
+        func clash(_ a: Int, _ b: Int, _ path: String) -> FawalyError {
+            .invalid("Parts \(min(a, b) + 1) and \(max(a, b) + 1) would both change \(path). Give each file to one part.")
+        }
+        // The Mac's own file system does not tell upper and lower case apart.
+        var owners: [String: Int] = [:]
         for (index, scope) in scopes.enumerated() {
-            for other in scopes.indices where other > index {
-                for a in scope { for b in scopes[other] where overlap(a, b) {
-                    throw FawalyError.invalid("Parts \(index + 1) and \(other + 1) would both change \(a.count > b.count ? a : b). Give each file to one part.")
-                } }
+            for path in scope {
+                if let other = owners[path.lowercased()], other != index { throw clash(index, other, path) }
+                owners[path.lowercased()] = index
+            }
+        }
+        for (index, scope) in scopes.enumerated() {
+            for path in scope {
+                var folder = path.lowercased()
+                while let slash = folder.lastIndex(of: "/") {
+                    folder = String(folder[..<slash])
+                    if let other = owners[folder], other != index { throw clash(index, other, path) }
+                }
             }
         }
         return scopes
-    }
-
-    /// The Mac's own file system does not tell upper and lower case apart.
-    private static func overlap(_ a: String, _ b: String) -> Bool {
-        let a = a.lowercased() + "/", b = b.lowercased() + "/"
-        return a.hasPrefix(b) || b.hasPrefix(a)
     }
 
     // MARK: Shared parts

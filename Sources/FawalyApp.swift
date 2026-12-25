@@ -6,7 +6,7 @@ enum FawalyEntry {
     @MainActor
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if let command = arguments.first, ["mcp", "hook", "status", "codex-login", "claude-setup-token", "allow-workspace", "deny-workspace", "--help"].contains(command) {
+        if let command = arguments.first, ["mcp", "work", "hook", "status", "codex-login", "allow-workspace", "deny-workspace", "--help"].contains(command) {
             let code = await EngineCLI.run(arguments)
             exit(code)
         }
@@ -212,6 +212,7 @@ struct WorkshopWindow: View {
         VStack(alignment: .leading, spacing: 18) {
             TeamHealthCard { page = $0 }
             TeamPulseCard()
+            LongWorkCard()
             TeamCrewCard()
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 homeLink(.connection, subtitle: model.state.team?.primary.label ?? model.text("اربط الأساسي", "Connect your primary"))

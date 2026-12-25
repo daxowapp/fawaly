@@ -10,6 +10,7 @@ struct WorkshopMenu: View {
         if let team = model.state.team {
             Text(model.text("الأساسي: ", "Primary: ") + team.primary.label)
         }
+        ForEach(model.longWork.filter { [.running, .paused].contains($0.work.state) }) { Text($0.work.title.prefix(40) + ": " + $0.summary(arabic: model.arabic)) }
         Text(model.activeWorkCount > 0
              ? model.text("مهام شغّالة: \(model.activeWorkCount)", "Active work: \(model.activeWorkCount)")
              : model.health?.contains(where: { !$0.advisory }) == true ? model.text("فيه حاجة ناقصة. افتح الورشة.", "Something is missing. Open the workshop.")
@@ -21,7 +22,7 @@ struct WorkshopMenu: View {
         Button(model.text("الإعدادات", "Settings")) { show(.settings) }
         Divider()
         Button(model.text("إنهاء الفواعلي…", "Quit Fawaly…")) {
-            if model.activeWorkCount > 0 { show(.worklog); model.confirmQuit = true }
+            if model.activeWorkCount > 0, !model.onlyLongWorkRuns { show(.worklog); model.confirmQuit = true }
             else { NSApp.terminate(nil) }
         }.keyboardShortcut("q")
     }

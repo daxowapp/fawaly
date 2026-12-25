@@ -6,6 +6,8 @@ struct WorkshopPreferences: Codable, Equatable, Sendable {
     var morningCheck = false
     var morningHour = 9
     var appearance: String?
+    /// Keep a plugged-in Mac awake while long work is running. Nil means yes.
+    var keepAwake: Bool?
 
     func checkIsDue(now: Date, last: Date?, calendar: Calendar = .current) -> Bool {
         guard morningCheck, (0...23).contains(morningHour), calendar.component(.hour, from: now) >= morningHour else { return false }
@@ -78,6 +80,16 @@ enum WorkshopNotifications {
         content.body = message
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fawaly-warning", content: content, trigger: nil))
+    }
+    static func longWork(_ status: LongWorkStatus, arabic: Bool) async {
+        let content = UNMutableNotificationContent()
+        content.title = arabic ? "الفواعلي" : WorkshopCopy.englishName
+        content.sound = .default
+        let progress = status.progress
+        content.body = status.work.state == .finished
+            ? (arabic ? "الشغل الطويل خلص: \(progress.done) من \(progress.total). ارجع للأساسي عشان يراجعه." : "Long work is finished: \(progress.done) of \(progress.total). Go back to your primary to review it.")
+            : (arabic ? "الشغل الطويل محتاجك عشان يكمّل. افتح الورشة." : "Long work needs you to go on. Open Sudo Interns.")
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fawaly-long-" + status.id.uuidString, content: content, trigger: nil))
     }
     static func completed(agent: EngineAgent, needsReview: Bool, failed: Bool = false, arabic: Bool) async {
         let content = UNMutableNotificationContent()

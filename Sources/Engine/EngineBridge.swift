@@ -94,6 +94,8 @@ struct EngineBridge: Sendable {
         /// Every folder the user lets workers change.
         let approvedProjects: [String]
         let active: [String]
+        /// Work that goes on without a conversation, open or ended in the last days.
+        let longWork: [LongWorkReport]
         let language: String
         let schema = "delegate-relay.availability.v1"
         let version = "rebuilt-0.9.0"
@@ -119,7 +121,7 @@ struct EngineBridge: Sendable {
             } ?? []
         }
         return Status(providers: providers, advisor: advisor, team: state.team, delegation: state.delegationPolicy ?? DelegationPolicy(), projectDirectory: state.projectDirectory?.path, approvedProjects: try configuration.approvedWorkspaces(),
-                      active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, language: state.arabic ? "ar" : "en")
+                      active: try TeamJobLog(root: configuration.root).recent().filter { $0.status == "running" }.map { $0.id.uuidString }, longWork: try currentLongWork(), language: state.arabic ? "ar" : "en")
     }
 
     func consult(question: String, context: String, reason: ConsultReason, provider: String?, continuing id: UUID? = nil) async throws -> ConsultRecord {

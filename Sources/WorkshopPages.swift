@@ -18,7 +18,7 @@ struct PrimaryConnectionPage: View {
             DisclosureGroup(model.text("تفاصيل الربط", "Connection details")) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(model.text("ربط MCP محفوظ أثناء الإعداد. توفر الحساب محليًا وحده مش إثبات تنفيذ؛ التقارير وأدلة المراجعة بتظهر في السجل.", "MCP is saved during setup. Local account availability alone does not prove execution; inspect reports and review evidence in the ledger."))
-                    Text("roster_get · delegate · delegate_batch · consult · consult_decide · review · stop").monospaced().textSelection(.enabled)
+                    Text("roster_get · delegate · delegate_batch · delegate_long · long_work · consult · consult_decide · review · stop").monospaced().textSelection(.enabled)
                 }.font(.caption).foregroundStyle(.secondary).padding(.top, 6)
             }.font(.callout).padding(.horizontal, 4)
         }

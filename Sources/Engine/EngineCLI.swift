@@ -24,18 +24,23 @@ enum EngineCLI {
                 else if arguments.count == 3, arguments[1] == "--client", let value = EngineAgent(rawValue: arguments[2]), EngineAgent.primaryAgents.contains(value) { client = value }
                 else { throw FawalyError.invalid("Use: fawaly mcp --client codex|claude|gemini") }
                 let server = EngineMCP(bridge: EngineBridge(configuration: configuration, client: client))
-                signal(SIGPIPE, SIG_IGN)
-                signal(SIGTERM, SIG_IGN)
-                signal(SIGINT, SIG_IGN)
-                let runner = Task.detached { try await server.serve() }
-                let sources = [SIGTERM, SIGINT].map { value in
-                    let source = DispatchSource.makeSignalSource(signal: value, queue: .global())
-                    source.setEventHandler { runner.cancel() }
-                    source.resume()
-                    return source
-                }
-                defer { sources.forEach { $0.cancel() } }
-                try await runner.value
+                try await untilTerminated { try await server.serve() }
+            case "work":
+                // Started by the app or the primary's connection to do the saved long work.
+                var previousInteraction: DarwinBoolean = true
+                try preventKeychainPrompts(&previousInteraction)
+                defer { SecKeychainSetUserInteractionAllowed(previousInteraction.boolValue) }
+                let host = LongWorkHost(configuration: configuration), awake = SleepGuard()
+                var runner = LongWorkRunner(configuration: configuration, bridge: { EngineBridge(configuration: configuration, client: $0) })
+                runner.online = SystemState.online
+                runner.keepAwake = { awake.keepAwake($0 && (try? WorkshopStore(root: configuration.root).load())?.preferences?.keepAwake != false) }
+                runner.replaced = SystemState.replacementCheck(Bundle.main.executableURL)
+                defer { host.forgetStart() }
+                try await untilTerminated { [runner] in _ = try await runner.run() }
+                // Whatever is left goes to the version of the app that replaced this one.
+                host.forgetStart()
+                host.ensureRunning()
+                return 0
             case "hook":
                 // Started by Claude Code or Gemini around its own work. It must never get in the
                 // way of the user's session, so every problem ends quietly.
@@ -78,24 +83,6 @@ enum EngineCLI {
                 process.waitUntilExit()
                 if process.terminationStatus == 0 { try configuration.requireNativeSignIn(.codex, required: false) }
                 return process.terminationStatus
-            case "claude-setup-token":
-                guard let executable = EngineAgent.claude.executable() else { throw FawalyError.invalid("Install the Claude Code CLI first.") }
-                let setup = configuration.root.appendingPathComponent("claude-setup")
-                try Paths.ensurePrivateDirectory(setup)
-                let process = Process()
-                process.executableURL = executable
-                process.currentDirectoryURL = setup
-                process.arguments = ["setup-token"]
-                process.environment = [
-                    "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
-                    "CLAUDE_CONFIG_DIR": setup.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "xterm-256color"
-                ]
-                process.standardInput = FileHandle.standardInput
-                process.standardOutput = FileHandle.standardOutput
-                process.standardError = FileHandle.standardError
-                try process.run()
-                process.waitUntilExit()
-                return process.terminationStatus
             case "allow-workspace", "deny-workspace":
                 guard arguments.count == 2 else { throw FawalyError.invalid("Pass the absolute path of one project directory.") }
                 if arguments[0] == "allow-workspace" {
@@ -106,7 +93,7 @@ enum EngineCLI {
                     print("Workspace removed from Fawaly’s allowlist.")
                 }
             default:
-                print("Usage: fawaly mcp --client codex|claude|gemini, status, codex-login, claude-setup-token, allow-workspace PATH, deny-workspace PATH")
+                print("Usage: fawaly mcp --client codex|claude|gemini, work, status, codex-login, allow-workspace PATH, deny-workspace PATH")
                 return arguments.first == "--help" ? 0 : 64
             }
             return 0
@@ -116,6 +103,23 @@ enum EngineCLI {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             return 1
         }
+    }
+
+    /// Runs until it is done or the process is asked to end, and then cancels it, so that
+    /// its workers are closed too.
+    private static func untilTerminated(_ work: @escaping @Sendable () async throws -> Void) async throws {
+        signal(SIGPIPE, SIG_IGN)
+        signal(SIGTERM, SIG_IGN)
+        signal(SIGINT, SIG_IGN)
+        let runner = Task.detached { try await work() }
+        let sources = [SIGTERM, SIGINT].map { value in
+            let source = DispatchSource.makeSignalSource(signal: value, queue: .global())
+            source.setEventHandler { runner.cancel() }
+            source.resume()
+            return source
+        }
+        defer { sources.forEach { $0.cancel() } }
+        try await runner.value
     }
 
     /// SecItem's LAContext flag does not suppress prompts for legacy file-based Mac
@@ -221,7 +225,7 @@ struct EngineMCP: Sendable {
             result = ["protocolVersion": versions.contains(requested) ? requested : versions[0],
                       "capabilities": ["tools": ["listChanged": false]],
                       "serverInfo": ["name": displayName, "title": displayName, "version": "0.9.0"],
-                      "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate bounded pieces to the workers, each with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the changed files yourself, run checks and repair findings, then call review with the jobId, decision and your own observed evidence. A worker report is a claim, not proof. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk, whatever the worker says. You own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. The user's worker order applies per kind (general, code, research, review): leave provider out. If the roster has team.designer, every UI/UX part (screens, layout, colours, components, usability, visual review) goes to it: delegate with kind design, never do it yourself, and if it is unavailable ask the user first. Follow a result's nextStep. Work that divides into independent parts (many texts, files or subtasks) goes in one delegate_batch call, so several workers run at once. When a worker reaches a limit or fails, the next one takes over by itself: never wait for it. Keep working until the goal is complete. Workers cannot delegate again."]
+                      "instructions": "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. If your edit tools are denied, delegate. Without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate bounded pieces to the workers, each with a precise deliverable, allowed files, constraints, acceptance checks and a title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the changed files yourself, run checks and repair findings, then call review with the jobId, decision and your own observed evidence. A worker report is a claim, not proof. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk. You own the plan, integration and final decision; do not delegate the whole goal or your final review. The user's worker order applies per kind (general, code, research, review): leave provider out. If the roster has team.designer, every UI/UX part (screens, layout, colours, usability, visual review) goes to it: delegate with kind design, never do it yourself, and if it is unavailable ask the user first. Follow a result's nextStep. Independent parts (texts, files, subtasks) go in one delegate_batch call, so several workers run at once. More than 20 parts, or over an hour of work, goes to delegate_long: it goes on after this chat, so do not wait. roster_get lists it as longWork; when the user returns, read it with long_work and review it. When a worker reaches a limit or fails, the next one takes over by itself. Keep working until the goal is complete."]
         case "ping":
             result = [:]
         case "tools/list" where initialized:
@@ -276,15 +280,13 @@ struct EngineMCP: Sendable {
             return try await object(bridge.delegate(brief: brief, cwd: args["cwd"] as? String,
                                                     provider: args["provider"] as? String, timeout: try (args["timeout"] as? String).map { try Self.seconds($0) }, kind: args["kind"] as? String, title: args["title"] as? String))
         case "delegate_batch":
-            let tasks = (args["tasks"] as? [Any] ?? []).map { $0 as? [String: Any] ?? [:] }
-            let parts = try tasks.enumerated().map { index, task -> EngineBridge.BatchPart in
-                guard Set(task.keys).isSubset(of: ["brief", "title", "kind", "files"]), let brief = task["brief"] as? String, !brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      brief.utf8.count <= 120 * 1_024, task["files"] == nil || task["files"] is [String] else {
-                    throw FawalyError.invalid("Task \(index + 1) needs a brief of up to 120 KB, and may have a title, a kind and files (a list of paths).")
-                }
-                return .init(brief: brief, title: task["title"] as? String, kind: task["kind"] as? String, files: task["files"] as? [String])
-            }
-            return try await object(bridge.delegate(parts: parts, cwd: args["cwd"] as? String, timeout: try (args["timeout"] as? String).map { try Self.seconds($0) }, inOrder: args["inOrder"] as? Bool ?? false))
+            return try await object(bridge.delegate(parts: Self.parts(args), cwd: args["cwd"] as? String, timeout: try (args["timeout"] as? String).map { try Self.seconds($0) }, inOrder: args["inOrder"] as? Bool ?? false))
+        case "delegate_long":
+            return try object(bridge.startLongWork(title: args["title"] as? String, instructions: args["instructions"] as? String, parts: Self.parts(args), cwd: args["cwd"] as? String,
+                                                   timeout: (args["timeout"] as? String).map { try Self.seconds($0) }, inOrder: args["inOrder"] as? Bool ?? false, adding: Self.id(args["workId"] as? String)))
+        case "long_work":
+            guard let from = Int(args["from"] as? String ?? "1"), from > 0 else { throw FawalyError.invalid("Use a part number for from, such as 21.") }
+            return try object(bridge.longWork(Self.id(args["workId"] as? String), EngineBridge.LongAction(rawValue: args["action"] as? String ?? "") ?? .status, from: from))
         case "consult":
             let reasonValue = args["reason"] as? String ?? ConsultReason.userRequest.rawValue
             guard let reason = ConsultReason(rawValue: reasonValue), let question = args["question"] as? String else {
@@ -300,16 +302,18 @@ struct EngineMCP: Sendable {
             try bridge.configuration.requestStop(id, primary: client)
             return ["jobId": id.uuidString, "status": "stop_requested"]
         case "review":
-            guard let id = try Self.id(args["jobId"] as? String),
+            let work = try Self.id(args["workId"] as? String)
+            guard let id = try work ?? Self.id(args["jobId"] as? String), args["workId"] == nil || args["jobId"] == nil,
                   let decision = TeamReview.Decision(rawValue: args["decision"] as? String ?? ""),
                   let summary = args["summary"] as? String, let verification = args["verification"] as? String else {
-                throw FawalyError.invalid("Use a jobId, decision, summary, and independent verification evidence.")
+                throw FawalyError.invalid("Use a jobId or a workId, a decision, a summary, and independent verification evidence.")
             }
             let score: Int?
             if let value = args["score"] as? String {
                 guard let number = Int(value), (1...5).contains(number) else { throw FawalyError.invalid("Review scores range from 1 to 5.") }
                 score = number
             } else { score = nil }
+            if work != nil { return try bridge.reviewLongWork(id, decision: decision, summary: summary, verification: verification, score: score) }
             return try object(bridge.review(id: id, decision: decision, summary: summary, verification: verification, score: score))
         case "consult_decide":
             guard let id = try Self.id(args["consultId"] as? String),
@@ -330,6 +334,16 @@ struct EngineMCP: Sendable {
 
     private func rpcError(_ id: Any, _ code: Int, _ message: String) -> [String: Any] {
         ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
+    }
+
+    private static func parts(_ args: [String: Any]) throws -> [EngineBridge.BatchPart] {
+        try (args["tasks"] as? [Any] ?? []).map { $0 as? [String: Any] ?? [:] }.enumerated().map { index, task in
+            guard Set(task.keys).isSubset(of: ["brief", "title", "kind", "files"]), let brief = task["brief"] as? String, !brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  brief.utf8.count <= 120 * 1_024, task["files"] == nil || task["files"] is [String] else {
+                throw FawalyError.invalid("Task \(index + 1) needs a brief of up to 120 KB, and may have a title, a kind and files (a list of paths).")
+            }
+            return .init(brief: brief, title: task["title"] as? String, kind: task["kind"] as? String, files: task["files"] as? [String])
+        }
     }
 
     static func seconds(_ value: String?) throws -> Int {
@@ -360,15 +374,23 @@ struct EngineMCP: Sendable {
                 properties["provider"]?["description"] = "A worker's provider name from roster_get. Omit to follow the user's order, which is what they expect. Name one only if the user did."
                 properties["cwd"]?["description"] = "Absolute path of a project the user approved. Omit for work that changes no files."
             }
-            if name == "delegate_batch" {
-                let text = ["type": "string"]
-                properties["tasks"] = ["type": "array", "minItems": EngineBridge.batchSize.lowerBound, "maxItems": EngineBridge.batchSize.upperBound,
+            if ["delegate_batch", "delegate_long"].contains(name) {
+                let text = ["type": "string"], long = name == "delegate_long"
+                properties["tasks"] = ["type": "array", "minItems": long ? 1 : EngineBridge.batchSize.lowerBound, "maxItems": long ? 500 : EngineBridge.batchSize.upperBound,
                                        "items": ["type": "object", "additionalProperties": false, "required": ["brief"],
                                                  "properties": ["brief": text, "title": text, "kind": text,
                                                                 "files": ["type": "array", "items": text, "description": "Files or folders in cwd that only this part may create or change. No two parts may share one. Omit for a part that changes nothing."] as [String: Any]] as [String: Any]] as [String: Any]]
                 properties["cwd"]?["description"] = "Absolute path of a project the user approved. Omit when no part changes files."
                 properties["timeout"]?["description"] = "Per part, e.g. 15m. Omit to use the saved worker timeout."
                 properties["inOrder"]?["description"] = "true when each part needs the one before it. They then run one after the other."
+                properties["instructions"]?["description"] = "What holds for every task, up to 32 KB: the goal, the rules, the format, the glossary. Each worker gets it before its own brief, so do not repeat it there."
+                properties["workId"]?["description"] = "Adds the tasks to this long work instead of starting new work. Pass only tasks with it. Use it when the tasks do not fit in one call."
+            }
+            if name == "long_work" {
+                properties["action"]?["enum"] = EngineBridge.LongAction.allCases.map(\.rawValue)
+                properties["action"]?["description"] = "status is the default. retry gives the failed and skipped parts to the team again."
+                properties["workId"]?["description"] = "Omit to list the latest long work."
+                properties["from"]?["description"] = "The part number to show results from. Use nextFrom for the next page."
             }
             if name == "consult" { properties["reason"]?["enum"] = ConsultReason.allCases.map(\.rawValue) }
             if name == "review" { properties["decision"]?["enum"] = TeamReview.Decision.allCases.map(\.rawValue) }
@@ -379,7 +401,7 @@ struct EngineMCP: Sendable {
              "annotations": ["readOnlyHint": readOnly, "openWorldHint": openWorld]]
             // Claude Code hides MCP tools behind a search unless a tool asks to stay
             // visible, and a model does not use a team it cannot see.
-            if ["roster_get", "delegate", "delegate_batch", "consult", "review"].contains(name) { spec["_meta"] = ["anthropic/alwaysLoad": true] }
+            if ["roster_get", "delegate", "delegate_batch", "delegate_long", "consult", "review"].contains(name) { spec["_meta"] = ["anthropic/alwaysLoad": true] }
             return spec
         }
         return [
@@ -390,12 +412,16 @@ struct EngineMCP: Sendable {
                           "kind": "string", "title": "string"], required: ["brief"], openWorld: true),
             tool("delegate_batch", "Split one request into 2 to 20 independent parts and run them on several workers at the same time. Use it whenever work divides well, such as translating many texts or building separate modules. A part whose worker reaches a limit or fails goes to the others by itself. Make parts of similar size, more parts than workers when there is much to do, and have parts with long output write files. Returns every part's result once all are finished.",
                  fields: ["tasks": "array", "cwd": "string", "timeout": "string", "inOrder": "boolean"], required: ["tasks"], openWorld: true),
+            tool("delegate_long", "Hand over work that is too big for one conversation, such as translating hundreds of texts: more than 20 parts, or longer than an hour. Returns at once with a workId. The parts are saved and done one by one by every free worker, and that goes on when this chat is closed, when plans run out (it waits and continues by itself) and after a restart. Give each part its own files so that parts can run at the same time.",
+                 fields: ["title": "string", "instructions": "string", "tasks": "array", "cwd": "string", "timeout": "string", "inOrder": "boolean", "workId": "string"], required: ["tasks"], openWorld: true),
+            tool("long_work", "See how far long work is, read its results page by page, or pause, resume, stop or retry it. Look when the user asks or comes back, not in a loop.",
+                 fields: ["workId": "string", "action": "string", "from": "string"]),
             tool("consult", "Ask the configured Fawaly advisor for a text-only second opinion. Send only context approved by the user.",
                  fields: ["question": "string", "context": "string", "reason": "string", "advisor": "string", "consultId": "string"],
                  required: ["question"], openWorld: true),
             tool("stop", "Request a stop for this primary’s running worker job. File edits may be partial and must be reviewed. Other processes are not stopped.", fields: ["jobId": "string"], required: ["jobId"]),
-            tool("review", "Record the primary’s independent review of a finished worker job. Inspect actual files and run appropriate checks first. Decisions: accepted, changes_requested, rejected. Evidence must describe your observations, not repeat the worker’s claims.",
-                 fields: ["jobId": "string", "decision": "string", "summary": "string", "verification": "string", "score": "string"], required: ["jobId", "decision", "summary", "verification"]),
+            tool("review", "Record the primary’s independent review of a finished worker job. Inspect actual files and run appropriate checks first. Decisions: accepted, changes_requested, rejected. Evidence must describe your observations, not repeat the worker’s claims. Pass a workId instead of a jobId to review all finished parts of long work that have no review yet.",
+                 fields: ["jobId": "string", "workId": "string", "decision": "string", "summary": "string", "verification": "string", "score": "string"], required: ["decision", "summary", "verification"]),
             tool("consult_decide", "Record the primary agent’s decision for an open consultation.",
                  fields: ["consultId": "string", "decision": "string", "summary": "string"], required: ["consultId", "decision"])
         ]
