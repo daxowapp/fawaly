@@ -16,7 +16,7 @@ struct ToolGuideView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     step(1, model.text("افتح إعدادات MCP في برنامجك، وضيف السطور دي. لو عندك أدوات تانية هناك، ضيف fawaly_team بس جنبهم.", "Open the MCP settings of your program and add these lines. If other tools are already there, add only fawaly_team next to them."), guide.settings)
-                    step(2, model.text("لو البرنامج بيطلب أمر واحد بدل الإعدادات، استخدم ده.", "If the program asks for one command instead, use this."), guide.command, oneLine: true)
+                    step(2, model.text("لو البرنامج بيطلب أمر واحد بدل الإعدادات، استخدم ده.", "If the program asks for one command instead, use this."), guide.command, typed: true)
                     step(3, model.text("حط التعليمات دي في ملف القواعد بتاع البرنامج (زي AGENTS.md أو Rules)، عشان يوزّع الشغل من نفسه.", "Put these instructions in the program's rules file, such as AGENTS.md or Rules, so that it hands work out by itself."), ToolGuide.instructions)
                     step(4, model.text("ابدأ محادثة جديدة هناك واطلب أي شغل. أول ما البرنامج يفتح الربط هنقولك هنا.", "Start a new conversation there and ask for something. As soon as the program opens the connection, you see it here."), nil)
                     if let seen {
@@ -42,7 +42,7 @@ struct ToolGuideView: View {
         }
     }
 
-    private func step(_ number: Int, _ text: String, _ content: String?, oneLine: Bool = false) -> some View {
+    private func step(_ number: Int, _ text: String, _ content: String?, typed: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(number)").font(.callout.weight(.bold).monospacedDigit())
@@ -57,12 +57,12 @@ struct ToolGuideView: View {
                 }
             }
             if let content {
-                let code = Text(content).font(.caption.monospaced()).textSelection(.enabled)
                 Group {
-                    // Broken over two lines, an option such as --client reads as two words.
-                    if oneLine { ScrollView(.horizontal) { code.fixedSize().padding(.bottom, 4) } } else { code }
+                    // Broken over two lines, an option such as --client reads as two words. What keeps
+                    // it whole must not be copied, so only the button copies this one.
+                    if typed { Text(content.replacingOccurrences(of: "-", with: "-\u{2060}")) } else { Text(content).textSelection(.enabled) }
                 }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    .font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                     .environment(\.layoutDirection, .leftToRight)
             }
         }

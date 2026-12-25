@@ -156,7 +156,7 @@ private func temporaryRoot() throws -> URL {
     #expect(WorkshopCopy.ordered("اربط Kimi") == "اربط Kimi" && WorkshopCopy.ordered("Kimi") == "Kimi" && WorkshopCopy.ordered("3 مهام") == "3 مهام")
     #expect(WorkshopCopy.line(["Claude Code", "جولتين"], arabic: true) == "\u{200F}\u{2068}Claude Code\u{2069} · \u{2068}جولتين\u{2069}")
     #expect(WorkshopCopy.names(["Codex", "Zed"], arabic: true) == "\u{2068}Codex\u{2069}، \u{2068}Zed\u{2069}" && WorkshopCopy.names(["Codex", "Zed"], arabic: false) == "Codex, Zed")
-    #expect(TeamIssue(problem: .hooksNeedApproval, agent: .codex).text(arabic: true).hasSuffix("اكتب \u{2066}/\u{2060}hooks\u{2069}."))
+    #expect(TeamIssue(problem: .hooksNeedApproval, agent: .codex).text(arabic: true).hasSuffix("اكتب \u{2066}/\u{2060}hooks\u{2069} في الـTerminal."), "a full stop right after the command would read as part of it")
     #expect(WorkshopCopy.line(["Claude Code", "2 rounds"], arabic: false) == "Claude Code · 2 rounds" && WorkshopCopy.number(4_000) == "4,000")
 }
 
