@@ -147,32 +147,27 @@ class Hooks(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.folder = self.temporary.name
-        os.mkdir(os.path.join(self.folder, "repo"))
-        os.mkdir(os.path.join(self.folder, "repo", ".git"))
 
     def run_hook(self, event, remote="true", **data):
         environment = dict(os.environ, TMPDIR=self.folder, CLAUDE_CODE_REMOTE=remote)
-        data = dict({"session_id": "s1", "cwd": os.path.join(self.folder, "repo")}, **data)
+        data = dict({"session_id": "s1", "cwd": self.folder}, **data)
         done = subprocess.run([sys.executable, os.path.join(PLUGIN, "hooks", "cloud.py"), event], input=json.dumps(data), text=True, stdout=subprocess.PIPE, env=environment, check=True)
         return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout else None
 
-    def write(self, lines, name="repo/src/a.py", **options):
-        return self.run_hook("pre-tool-use", tool_name="Write", tool_input={"file_path": os.path.join(self.folder, name), "content": "x\n" * lines}, **options)
+    def steps(self, number, tool="Read", **options):
+        return [bool(self.run_hook("post-tool-use", tool_name=tool, **options)) for _ in range(number)]
 
-    def test_long_writing_is_held_once_per_request(self):
-        self.assertIsNone(self.write(5))
-        self.assertEqual(self.write(80)["permissionDecision"], "deny")
-        self.assertIsNone(self.write(80))
+    def test_a_request_gets_one_nudge_after_many_steps_alone(self):
+        self.assertEqual(self.steps(12), [False] * 7 + [True] + [False] * 4)
         self.assertIn("Fawaly", self.run_hook("prompt")["additionalContext"])
-        self.assertEqual(self.write(80)["permissionDecision"], "deny")
+        self.assertEqual(self.steps(8)[-1], True)
 
-    def test_nothing_is_held_after_handing_work_over(self):
-        self.assertIsNone(self.run_hook("pre-tool-use", tool_name="mcp__remote-devices__plugin_fawaly_team__delegate", tool_input={}))
-        self.assertIsNone(self.write(80))
+    def test_there_is_no_nudge_after_handing_work_over(self):
+        self.steps(1, tool="mcp__remote-devices__plugin_fawaly_team__delegate")
+        self.assertEqual(self.steps(12), [False] * 12)
 
-    def test_it_leaves_other_folders_and_the_users_own_computer_alone(self):
-        self.assertIsNone(self.write(80, name="notes.md"))
-        self.assertIsNone(self.write(80, remote=""))
+    def test_it_says_nothing_on_the_users_own_computer(self):
+        self.assertEqual(self.steps(12, remote=""), [False] * 12)
         self.assertIsNone(self.run_hook("session-start", remote=""))
         self.assertIn("delegate", self.run_hook("session-start")["additionalContext"])
 

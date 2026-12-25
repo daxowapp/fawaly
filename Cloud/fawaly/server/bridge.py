@@ -21,15 +21,16 @@ HOME = os.path.expanduser("~")
 LAUNCHER = os.environ.get("FAWALY_LAUNCHER") or os.path.join(HOME, "Library/Application Support/Fawaly Rebuilt/launchers/fawaly-team")
 BASE = os.environ.get("FAWALY_CLOUD_FOLDER") or os.path.join(HOME, "Fawaly Cloud")
 REMOTE = os.environ.get("FAWALY_CLOUD_REMOTE") or "https://github.com/{}.git"
-# How long one call may take before it answers "running".
-WAIT = float(os.environ.get("FAWALY_CLOUD_WAIT") or 230)
+# How long one call may take before it answers "running". The Claude app gives a call three
+# minutes, and then closes this program and every job in it.
+WAIT = float(os.environ.get("FAWALY_CLOUD_WAIT") or 150)
 SLOTS = 4
 KEPT_DAYS = 7
 LONGEST_ANSWER = 6000
 PATH = ":".join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
 
 INSTRUCTIONS = ("The user's Fawaly team on their own Mac. It writes code and text with the user's other subscriptions, so that Claude "
-                "spends fewer tokens. Delegate bounded pieces, apply the patch you get back, review the diff and run the checks yourself.")
+                "spends fewer tokens. Delegate whole tasks, not single edits, apply the patch you get back, review the diff and run the checks yourself.")
 
 
 def text(description):
@@ -38,7 +39,7 @@ def text(description):
 
 TOOLS = [
     {"name": "delegate",
-     "description": "Give one bounded piece of work to a Fawaly worker on the user's Mac. For work on code, push your branch and pass repo, "
+     "description": "Give one whole task to a Fawaly worker on the user's Mac. For work on code, push your branch and pass repo, "
                     "branch and commit: the worker edits its own copy and you receive a patch file. Leave them out for text-only work. "
                     "Several calls can run at the same time.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["brief"], "properties": {
