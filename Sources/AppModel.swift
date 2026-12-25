@@ -390,17 +390,19 @@ final class AppModel: ObservableObject {
         guard let application = Bundle.main.executableURL else { return }
         moveApp { [root = engine.root, arabic] in
             let removal = AppRemoval(link: ClientLink(root: root, application: application))
+            let paused = (try? LongWorkStore(root: root).open().isEmpty) == false
+                ? (arabic ? " الشغل الطويل واقف مؤقتًا، وتقدر تكمّله من الرئيسية." : " Long work is paused. You can resume it on Home.") : ""
             do {
                 try await removal.settle()
                 let left = await removal.disconnect()
                 guard left.isEmpty else {
                     let names = left.map(\.label).joined(separator: arabic ? "، " : ", ")
-                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه. راجع إعداداتهم وجرّب تاني." : "Could not disconnect: \(names). The app is still here. Check their settings and try again.")
+                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه، والباقي اتفصل. راجع إعداداتهم وجرّب تاني، أو اربط الفريق من «افحص النظام»." + paused : "Could not disconnect: \(names). The app is still here, and the others were disconnected. Check their settings and try again, or connect the team again from Check the system." + paused)
                 }
                 if withData { await removal.signOut { try await NativeSignIn(configuration: EngineConfiguration(root: root)).signOut($0) } }
                 if WorkshopLoginItem.enabled { try? WorkshopLoginItem.setEnabled(false) }
                 try AppInstaller.removeRunningCopy(data: withData ? root : nil)
-            } catch { failed(WorkshopCopy.problem(error, arabic: arabic)) }
+            } catch { failed(WorkshopCopy.problem(error, arabic: arabic) + paused) }
         }
     }
 

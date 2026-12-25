@@ -14,7 +14,7 @@ struct AppRemovalView: View {
             Toggle(model.text("امسح كمان إعداداتي وسجل الشغل والحسابات والمفاتيح اللي في التطبيق", "Also delete my settings, history, and the accounts and keys in the app"), isOn: $withData)
             Text(withData ? model.text("الإعدادات والسجل هيروحوا لسلة المهملات. المفاتيح هتتمسح نهائي، وهتحتاج تدخلها تاني لو رجعت.", "Settings and history move to the Trash. Keys are deleted for good, and you would enter them again if you come back.")
                 : model.text("إعداداتك ومفاتيحك هتفضل على الماك، ولو نزّلت التطبيق تاني هتلاقيها.", "Your settings and keys stay on this Mac, ready if you install the app again."))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
             if let problem { Text(problem).font(.callout).foregroundStyle(Workshop.danger).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button(model.text("إلغاء", "Cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -26,6 +26,8 @@ struct AppRemovalView: View {
                 }.tint(Workshop.danger)
             }
             .disabled(model.movingApp)
-        }.padding(24).frame(width: 520).interactiveDismissDisabled(model.movingApp)
+        }.padding(24).frame(width: 520)
+            .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
+            .interactiveDismissDisabled(model.movingApp)
     }
 }

@@ -98,11 +98,9 @@ struct WorkshopSettingsPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("الورشة على الماك ده", "Your workshop on this Mac")).font(.headline)
                     Text(model.text("الشغل وسجله محفوظين محليًا. عند تنفيذ مهمة، السياق والملفات اللي سمحت بيها ممكن تتبعت لمزوّد المساعد المختار.", "Work and history are saved locally. During a task, authorized context and files may be sent to the selected assistant’s provider.")).font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
-                        Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
-                        ReadinessButton()
-                        Button(model.text("بلّغ عن مشكلة…", "Report a problem…")) { problemReport = model.problemReport() }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { workshopButtons; helpButtons }
+                        VStack(alignment: .leading) { HStack { workshopButtons }; HStack { helpButtons } }
                     }
                     DisclosureGroup(model.text("تفاصيل التخزين", "Storage details")) {
                         Text(model.dataDirectory.path).font(.caption.monospaced()).textSelection(.enabled)
@@ -144,6 +142,14 @@ struct WorkshopSettingsPage: View {
         } message: {
             Text(model.text("هتتغيّر اللغة وسياسة المستشار وترتيب العمال المرتبطين حاليًا وموديلات المساعدين وموعد الفحص. راجع النسخة قبل التأكيد.", "This changes language, advisor policy, the order of currently assigned workers, assistant models, and check time."))
         }
+    }
+    @ViewBuilder private var workshopButtons: some View {
+        Button(model.text("افتح ملفات الورشة", "Open workshop files")) { NSWorkspace.shared.open(model.dataDirectory) }
+        Button(model.text("إعداد الفريق", "Team setup")) { model.editTeam() }.disabled(model.busy)
+    }
+    @ViewBuilder private var helpButtons: some View {
+        ReadinessButton()
+        Button(model.text("بلّغ عن مشكلة…", "Report a problem…")) { problemReport = model.problemReport() }
     }
     private func save(_ update: (inout WorkshopPreferences) -> Void) {
         var value = preferences; update(&value)
