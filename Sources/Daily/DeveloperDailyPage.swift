@@ -107,17 +107,11 @@ struct DeveloperDailyPage: View {
                     if let issue = daily.issue { Label(issue.label(model.arabic), systemImage: "exclamationmark.circle").font(.caption) }
                 }
             }
+            searchField
             ViewThatFits(in: .horizontal) {
-                HStack { topicFilter; Toggle(model.text("المحفوظة", "Saved"), isOn: $savedOnly).toggleStyle(.checkbox); searchField }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { topicFilter; Toggle(model.text("المحفوظة", "Saved"), isOn: $savedOnly).toggleStyle(.checkbox) }
-                    searchField
-                }
+                HStack(spacing: 14) { topicFilter.fixedSize(); sourceFilter.fixedSize(); savedFilter }
+                VStack(alignment: .leading, spacing: 8) { topicFilter; sourceFilter; savedFilter }
             }
-            Picker(model.text("المصدر", "Source"), selection: $sourceID) {
-                Text(model.text("كل المصادر", "All sources")).tag(Optional<String>.none)
-                ForEach(DailySource.all) { Text($0.name).tag(Optional($0.id)) }
-            }.frame(maxWidth: 360)
             if savedOnly {
                 Text(model.text("محفوظة للقراءة لاحقًا", "Saved for later")).font(.title2.weight(.semibold))
                 ForEach(articles) { articleCard($0) }
@@ -166,8 +160,15 @@ struct DeveloperDailyPage: View {
         Picker(model.text("الموضوع", "Topic"), selection: $topic) {
             Text(model.text("كل المواضيع", "All topics")).tag(Optional<DailyTopic>.none)
             ForEach(DailyTopic.allCases) { Text($0.title(model.arabic)).tag(Optional($0)) }
-        }.frame(maxWidth: 250)
+        }
     }
+    private var sourceFilter: some View {
+        Picker(model.text("المصدر", "Source"), selection: $sourceID) {
+            Text(model.text("كل المصادر", "All sources")).tag(Optional<String>.none)
+            ForEach(DailySource.all) { Text($0.name).tag(Optional($0.id)) }
+        }
+    }
+    private var savedFilter: some View { Toggle(model.text("المحفوظة بس", "Saved only"), isOn: $savedOnly).toggleStyle(.checkbox) }
     private var searchField: some View {
         WorkshopField(model.text("ابحث في العناوين والمصادر", "Search headlines and sources"), text: $search, arabic: model.arabic).textFieldStyle(.roundedBorder).frame(minWidth: 150)
     }
@@ -185,7 +186,6 @@ struct DeveloperDailyPage: View {
                     VStack(alignment: .leading, spacing: 5) { metadata(article) }
                 }
                 Text(article.title).font(.title3.weight(.semibold)).textSelection(.enabled)
-                Text(model.text("اقتراح من الفواعلي · ", "Fawaly suggestion · ") + article.topic.nextStep(model.arabic)).font(.callout).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
                     HStack { actions(article) }
                     VStack(alignment: .leading) { actions(article) }
@@ -199,10 +199,13 @@ struct DeveloperDailyPage: View {
             .accessibilityLabel(model.text("اقرأ المصدر: ", "Read original: ") + article.title)
         Button(model.text("جهّز مهمة لفريقي", "Prepare a team task")) {
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(article.taskPrompt(arabic: model.arabic), forType: .string); copied = article.id
-        }.accessibilityLabel(model.text("جهّز مهمة لفريقي: ", "Prepare a team task: ") + article.title)
-        Button(daily.reading.saved.contains(article.id) ? model.text("إلغاء الحفظ", "Unsave") : model.text("احفظ لوقت لاحق", "Save for later")) { daily.toggle(article, saved: true, root: model.dataDirectory) }.disabled(!daily.readingAvailable)
-            .accessibilityLabel((daily.reading.saved.contains(article.id) ? model.text("إلغاء الحفظ: ", "Unsave: ") : model.text("احفظ لوقت لاحق: ", "Save for later: ")) + article.title)
-        Button(daily.reading.read.contains(article.id) ? model.text("علّمه غير مقروء", "Mark unread") : model.text("علّمه مقروء", "Mark read")) { daily.toggle(article, saved: false, root: model.dataDirectory) }.disabled(!daily.readingAvailable)
-            .accessibilityLabel((daily.reading.read.contains(article.id) ? model.text("علّمه غير مقروء: ", "Mark unread: ") : model.text("علّمه مقروء: ", "Mark read: ")) + article.title)
+        }.help(article.topic.nextStep(model.arabic)).accessibilityLabel(model.text("جهّز مهمة لفريقي: ", "Prepare a team task: ") + article.title)
+        Menu { keeping(article) } label: { MoreIcon() }
+            .menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(!daily.readingAvailable)
+            .help(model.text("احفظه أو علّمه مقروء", "Save it or mark it read")).accessibilityLabel(model.text("خيارات: ", "Options: ") + article.title)
+    }
+    @ViewBuilder private func keeping(_ article: DailyArticle) -> some View {
+        Button(daily.reading.saved.contains(article.id) ? model.text("إلغاء الحفظ", "Unsave") : model.text("احفظ لوقت لاحق", "Save for later")) { daily.toggle(article, saved: true, root: model.dataDirectory) }
+        Button(daily.reading.read.contains(article.id) ? model.text("علّمه غير مقروء", "Mark unread") : model.text("علّمه مقروء", "Mark read")) { daily.toggle(article, saved: false, root: model.dataDirectory) }
     }
 }

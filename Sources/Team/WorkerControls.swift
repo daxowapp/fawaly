@@ -13,7 +13,7 @@ struct RunningWorkerControls: View {
             Button(role: .destructive) {
                 do { try model.stopJob(job.id); requested = true } catch { model.report(error) }
             } label: {
-                Text(model.text(requested ? "جاري الإيقاف…" : "إيقاف العامل", requested ? "Stopping…" : "Stop worker")).foregroundStyle(Workshop.danger)
+                Text(model.text(requested ? "جاري الإيقاف…" : "وقّف المهمة", requested ? "Stopping…" : "Stop this task")).foregroundStyle(Workshop.danger)
             }.controlSize(.small).disabled(requested)
         }
     }
@@ -38,7 +38,7 @@ struct TeamCrewCard: View {
                         if member.id != crew.first?.id { Divider() }
                         CrewRow(member: member)
                     }
-                    Button(model.text("جرّب: مين هيستلم لو حد وقف؟", "Try it: who takes over if one stops?")) { showsRelay = true }
+                    Button(model.text("مين هيستلم لو حد وقف؟", "Who takes over if one stops?")) { showsRelay = true }
                         .popover(isPresented: $showsRelay, arrowEdge: .bottom) { RelayView().environmentObject(model) }
                 }
             }
@@ -63,12 +63,11 @@ private struct CrewRow: View {
                 Text(member.agent.label).font(.callout.weight(.semibold))
                 if member.place == nil { Text(model.text("مستشار التصميم", "Design advisor")).font(.caption).foregroundStyle(Workshop.quiet) }
                 Spacer(minLength: 8)
-                Text(member.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(member.color)
-                    .padding(.horizontal, 9).padding(.vertical, 3).background(member.color.opacity(0.15), in: Capsule())
+                StatusPill(member.label(arabic: model.arabic), member.color)
             }
             Group {
-                Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(isWorking ? Color.primary : Workshop.quiet)
+                if explains { Text(member.text(arabic: model.arabic, named: true)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(isWorking ? Color.primary : Workshop.quiet) }
                 if let limits = model.limits[member.agent]?.line(arabic: model.arabic) { Text(limits).font(.caption).foregroundStyle(Workshop.quiet) }
                 if case .working(let job) = member.doing {
                     if let note = job.note(arabic: model.arabic) { Text(note).font(.caption).foregroundStyle(Workshop.quiet) }
@@ -77,6 +76,15 @@ private struct CrewRow: View {
             }.padding(.leading, 24)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// "Ready" says it all, and what needs the user is told in full at the top of the page.
+    private var explains: Bool {
+        switch member.doing {
+        case .ready, .checking: false
+        case .needsUser(let issue): !model.needs.contains(.issue(issue))
+        default: true
+        }
     }
 
     private var isWorking: Bool { if case .working = member.doing { true } else { false } }
@@ -89,7 +97,7 @@ extension CrewMember {
         case .ready: Workshop.success
         case .resting, .waitingTurn: Workshop.warning
         case .needsUser: Workshop.danger
-        case .setAside: Workshop.quiet
+        case .setAside, .checking: Workshop.quiet
         }
     }
 }

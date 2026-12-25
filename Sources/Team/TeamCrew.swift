@@ -5,6 +5,8 @@ struct CrewMember: Identifiable, Equatable, Sendable {
     enum Doing: Equatable, Sendable {
         case working(TeamJob)
         case ready
+        /// Just added, and its check has not come back yet.
+        case checking
         /// Its last task failed. It is asked after the others for a while.
         case waitingTurn(Cooldown)
         /// It reached a limit and gets no work until this ends.
@@ -40,6 +42,11 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         return CrewMember(agent: agent, place: place, doing: cooldown.refused ? .resting(cooldown) : .waitingTurn(cooldown), replacedBy: heir)
     }
 
+    /// Ready means that its connection was seen to work, on every page alike.
+    func seen(connected: [EngineAgent]) -> CrewMember {
+        doing == .ready && !connected.contains(agent) ? CrewMember(agent: agent, place: place, doing: .checking) : self
+    }
+
     /// `named` is for a place that already shows the assistant's name.
     func text(arabic: Bool, named: Bool = false) -> String {
         func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
@@ -48,6 +55,7 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         switch doing {
         case .working(let job): return job.title
         case .ready: return text("جاهز ومستني شغل.", "Ready for work.")
+        case .checking: return text("بنتأكد إنه متوصل.", "Checking its connection.")
         case .waitingTurn(let rest): return text("آخر مهمة ما كملتش معاه، فهيتسأل بعد الباقيين لحد \(time(rest.until)).", "Its last task did not finish, so it is asked after the others until \(time(rest.until)).") + heir
         case .resting(let rest):
             return (rest.reason == .plan
@@ -65,6 +73,7 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         switch doing {
         case .working: WorkshopCopy.text("شغّال", "Working", arabic: arabic)
         case .ready: WorkshopCopy.text("جاهز", "Ready", arabic: arabic)
+        case .checking: WorkshopCopy.text("بنتأكد منه…", "Checking…", arabic: arabic)
         case .waitingTurn: WorkshopCopy.text("بعد الباقيين", "After the others", arabic: arabic)
         case .resting: WorkshopCopy.text("في راحة", "Resting", arabic: arabic)
         case .needsUser: WorkshopCopy.text("محتاجك", "Needs you", arabic: arabic)

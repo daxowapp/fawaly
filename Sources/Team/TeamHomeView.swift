@@ -16,13 +16,8 @@ struct TeamHomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             primary
-            HStack(alignment: .top, spacing: 14) {
-                single(.designer, team.designer, title: model.text("مستشار التصميم", "Design advisor"), icon: "paintbrush.fill",
-                       detail: model.text("كل شاشة أو ألوان أو تجربة استخدام بتروحله", "Takes every screen, colour and usability task"))
-                single(.advisor, team.advisor, title: model.text("المستشار", "Advisor"), icon: "bubble.left.and.bubble.right.fill",
-                       detail: model.text("رأي تاني قبل القرارات المهمة", "A second opinion before important decisions"))
-            }.fixedSize(horizontal: false, vertical: true)
             workers
+            advisors
             project
         }
         .assistantEditor($editing)
@@ -44,9 +39,8 @@ struct TeamHomeView: View {
                 HStack(spacing: 14) {
                     icon("crown.fill", size: 46, strong: true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(model.text("الأساسي", "Primary")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Text(team.primary.name(arabic: model.arabic)).font(.title2.weight(.semibold))
-                        Text(model.text("بتكلمه إنت، وهو بيوزّع الشغل على الفريق ويراجعه", "You talk to it. It hands work to the team and reviews it")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(model.text("الأساسي: \(team.primary.name(arabic: true))", "Primary: \(team.primary.name(arabic: false))")).font(.title3.weight(.semibold))
+                        Text(model.text("بتكلمه إنت، وهو بيوزّع الشغل ويراجعه.", "You talk to it. It hands out the work and reviews it.")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
                     Button(model.text("غيّره", "Change")) { model.editTeam() }.disabled(locked)
@@ -70,47 +64,11 @@ struct TeamHomeView: View {
         }
     }
 
-    /// A role one assistant holds. Empty, it offers the assistants who can take it.
-    private func single(_ role: TeamSettings.Role, _ agent: EngineAgent?, title: String, icon name: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                icon(name, size: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            if let agent {
-                TeamMemberView(member: model.member(agent), open: open)
-                Spacer(minLength: 0)
-                HStack {
-                    addMenu(role, title: model.text("غيّره", "Change"))
-                    Button(model.text("شيله", "Remove")) { model.remove(agent, from: role) }.disabled(locked)
-                        .accessibilityLabel(model.text("شيل \(agent.label) من \(title)", "Remove \(agent.label) as \(title)"))
-                }
-            } else {
-                Spacer(minLength: 0)
-                addMenu(role, title: model.text("اختار \(title)", "Choose a \(title.lowercased())"), empty: true)
-            }
-        }
-        .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Workshop.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(agent == nil ? 0.22 : 0.09), style: StrokeStyle(lineWidth: 1, dash: agent == nil ? [5, 4] : [])))
-        .accessibilityElement(children: .contain)
-    }
-
     private var workers: some View {
         let crew = model.crew.filter { $0.place != nil }
         return WorkshopCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 10) {
-                    icon("hammer.fill", size: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.text("الفواعليه", "Workers")).font(.headline)
-                        Text(model.text("الشغل بيبدأ برقم 1، ولو وقف أو خلص حده اللي بعده بيستلم على طول", "Work starts with number 1. If it stops or runs out, the next one takes over at once")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 12) {
+                heading(model.text("الفواعليه", "Workers"), model.text("الشغل بيبدأ برقم 1، ولو وقف أو خلص حده اللي بعده بيستلم.", "Work starts with number 1. If it stops or runs out, the next one takes over.")) {
                     addMenu(.worker, title: model.text("ضيف فواعلي", "Add a worker"), empty: team.workers.isEmpty)
                 }
                 if crew.isEmpty {
@@ -118,34 +76,57 @@ struct TeamHomeView: View {
                         .font(.callout).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(Array(crew.enumerated()), id: \.element.id) { index, member in
+                    Divider()
                     HStack(alignment: .top, spacing: 12) {
-                        Text("\(index + 1)").font(.callout.weight(.bold).monospacedDigit())
-                            .frame(width: 30, height: 30)
-                            .background(index == 0 ? Workshop.yellow.opacity(0.3) : .primary.opacity(0.055), in: Circle())
+                        WorkerPlace(place: index + 1)
                         TeamMemberView(member: member, open: open)
-                        HStack(spacing: 4) {
-                            rowButton("chevron.up", model.text("قدّم \(member.agent.label)", "Move \(member.agent.label) earlier")) { model.moveWorker(member.agent, by: -1) }.disabled(locked || index == 0)
-                            rowButton("chevron.down", model.text("أخّر \(member.agent.label)", "Move \(member.agent.label) later")) { model.moveWorker(member.agent, by: 1) }.disabled(locked || index == crew.count - 1)
-                            rowButton("xmark", model.text("شيل \(member.agent.label) من الفريق", "Remove \(member.agent.label) from the team")) { model.remove(member.agent, from: .worker) }.disabled(locked)
-                        }
-                    }
-                    .padding(12).background(index == 0 ? Workshop.yellow.opacity(0.08) : .primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityElement(children: .contain)
+                        HStack(spacing: 6) {
+                            if crew.count > 1 { MoveButtons(name: member.agent.label, first: index == 0, last: index == crew.count - 1) { model.moveWorker(member.agent, by: $0) } }
+                            more(member.agent, .worker)
+                        }.disabled(locked)
+                    }.accessibilityElement(children: .contain)
                 }
             }
         }
     }
 
+    private var advisors: some View {
+        WorkshopCard {
+            VStack(alignment: .leading, spacing: 12) {
+                heading(model.text("المستشارين", "Advisors"), model.text("مش لازم تعيّنهم، بس بيحسّنوا النتيجة.", "Optional, and they make the result better.")) { EmptyView() }
+                Divider()
+                seat(.designer, team.designer, title: model.text("مستشار التصميم", "Design advisor"), icon: "paintbrush.fill", detail: model.text("بياخد كل شغل الشاشات وتجربة الاستخدام.", "Takes all screen and usability work."))
+                Divider()
+                seat(.advisor, team.advisor, title: model.text("المستشار", "Advisor"), icon: "bubble.left.and.bubble.right.fill", detail: model.text("رأي تاني قبل القرارات المهمة.", "A second opinion before important decisions."))
+            }
+        }
+    }
+
+    /// A role one assistant holds. Empty, it offers the assistants who can take it.
+    private func seat(_ role: TeamSettings.Role, _ agent: EngineAgent?, title: String, icon name: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            icon(name, size: 28)
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.callout.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                if let agent { TeamMemberView(member: model.member(agent), open: open) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if let agent { more(agent, role).disabled(locked) } else { addMenu(role, title: model.text("اختار", "Choose")).accessibilityLabel(model.text("اختار \(title)", "Choose: \(title)")) }
+        }.accessibilityElement(children: .contain)
+    }
+
     private var project: some View {
         WorkshopCard {
             HStack(spacing: 10) {
-                icon("folder.fill", size: 34)
+                icon("folder.fill", size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.text("فولدر المشروع", "Project folder")).font(.headline)
                     if let project = model.state.projectDirectory {
                         Text(project.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled).environment(\.layoutDirection, .leftToRight)
                     } else {
-                        Text(model.text("الفواعليه بيشتغلوا جوّه الفولدر اللي تسمح بيه بس", "Workers only work inside the folder you allow")).font(.caption).foregroundStyle(.secondary)
+                        Text(model.text("الفواعليه بيشتغلوا جوّه الفولدر اللي تسمح بيه بس.", "Workers only work inside the folder you allow.")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)
@@ -168,23 +149,44 @@ struct TeamHomeView: View {
             .accessibilityHidden(true)
     }
 
-    private func rowButton(_ image: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: image).font(.caption.weight(.semibold)).frame(width: 20, height: 22).contentShape(Rectangle()) }
-            .buttonStyle(.bordered).help(label).accessibilityLabel(label)
+    private func heading(_ title: String, _ detail: String, @ViewBuilder action: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(detail).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            action()
+        }
+    }
+
+    /// What is seldom done to a member: its key, someone else in its place, and leaving.
+    private func more(_ agent: EngineAgent, _ role: TeamSettings.Role) -> some View {
+        Menu {
+            if !agent.isNative { Button(model.text("إعدادات الربط…", "Connection settings…")) { editing = AssistantEdit(agent: agent) } }
+            if role != .worker { Menu(model.text("حط حد مكانه", "Put another in its place")) { choices(role) } }
+            Divider()
+            Button(model.text("شيله من الدور ده", "Remove from this role"), role: .destructive) { model.remove(agent, from: role) }
+        } label: { MoreIcon() }
+            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+            .help(model.text("خيارات \(agent.label)", "Options for \(agent.label)")).accessibilityLabel(model.text("خيارات \(agent.label)", "Options for \(agent.label)"))
     }
 
     private func addMenu(_ role: TeamSettings.Role, title: String, empty: Bool = false) -> some View {
-        let choices = team.candidates(for: role, from: model.selectableAssistants)
-        let ready = choices.filter(model.nativeAgents.contains), others = choices.filter { !model.nativeAgents.contains($0) }
-        let menu = Menu {
-            if !ready.isEmpty { Section(model.text("متوصلين وجاهزين", "Connected and ready")) { ForEach(ready, id: \.self) { choice($0, role) } } }
-            if !others.isEmpty { Section(model.text("محتاجين ربط الأول", "Need connecting first")) { ForEach(others, id: \.self) { choice($0, role) } } }
-            Divider()
-            Button(model.text("خدمة تانية…", "Another service…")) { open(.contractors) }
+        let menu = Menu { choices(role)
         } label: { Text(title) }
             .menuStyle(.button).fixedSize().disabled(locked)
         // An empty role stands out, because filling it is the next thing to do.
         return Group { if empty { menu.buttonStyle(WorkshopPrimaryButtonStyle()) } else { menu } }
+    }
+
+    @ViewBuilder private func choices(_ role: TeamSettings.Role) -> some View {
+        let all = team.candidates(for: role, from: model.selectableAssistants)
+        let ready = all.filter(model.nativeAgents.contains), others = all.filter { !model.nativeAgents.contains($0) }
+        if !ready.isEmpty { Section(model.text("متوصلين وجاهزين", "Connected and ready")) { ForEach(ready, id: \.self) { choice($0, role) } } }
+        if !others.isEmpty { Section(model.text("محتاجين ربط الأول", "Need connecting first")) { ForEach(others, id: \.self) { choice($0, role) } } }
+        Divider()
+        Button(model.text("خدمة تانية…", "Another service…")) { open(.contractors) }
     }
 
     private func choice(_ agent: EngineAgent, _ role: TeamSettings.Role) -> some View {
@@ -259,14 +261,12 @@ private struct TeamMemberView: View {
 
     private var agent: EngineAgent { member.agent }
     private var issues: [TeamIssue] { (model.health ?? []).filter { $0.agent == agent && ($0.stopsItsAgent || $0.offersPlan) } }
-    /// Just added, and its check has not come back yet.
-    private var unknown: Bool { member.doing == .ready && !model.nativeAgents.contains(agent) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(agent.label).font(.title3.weight(.semibold))
-                if unknown { pill(model.text("بنتأكد منه…", "Checking…"), .secondary) } else { pill(member.label(arabic: model.arabic), member.color) }
+                Text(agent.label).font(.callout.weight(.semibold))
+                StatusPill(member.label(arabic: model.arabic), member.color)
                 Spacer(minLength: 0)
             }
             if connected {
@@ -277,26 +277,30 @@ private struct TeamMemberView: View {
             }
             switch member.doing {
             case .resting, .waitingTurn, .working, .setAside: note
-            case .ready, .needsUser: EmptyView()
+            case .ready, .checking, .needsUser: EmptyView()
             }
             if !issues.isEmpty { TeamIssueList(issues: issues, open: open, narrow: true).font(.callout) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Nothing pays for an assistant that is not connected yet, and it has no models to offer.
-    private var connected: Bool { !unknown && !issues.contains { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) } }
+    private var connected: Bool { member.doing != .checking && !issues.contains { [.signInNeeded, .keyNeeded, .toolMissing].contains($0.problem) } }
 
     private var note: some View {
         Text(member.text(arabic: model.arabic)).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func pill(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.caption.weight(.medium)).foregroundStyle(color).padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.15), in: Capsule())
-    }
+    private var payment: some View { PaymentLabel(agent: agent) }
+}
 
-    private var payment: some View { billing.font(.caption.weight(.medium)).lineLimit(1).fixedSize() }
+/// What pays for an assistant's work.
+struct PaymentLabel: View {
+    @EnvironmentObject private var model: AppModel
+    let agent: EngineAgent
 
-    @ViewBuilder private var billing: some View {
+    var body: some View { label.font(.caption.weight(.medium)).lineLimit(1).fixedSize() }
+
+    @ViewBuilder private var label: some View {
         switch model.billing(agent) {
         case "subscription": Label(model.text("اشتراك", "Subscription"), systemImage: "checkmark.seal.fill").foregroundStyle(Workshop.success)
         case "local_endpoint": Label(model.text("على الماك", "On this Mac"), systemImage: "desktopcomputer").foregroundStyle(.secondary)

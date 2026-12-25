@@ -63,7 +63,7 @@ struct ClaudeHookResponder {
         switch (workers.isEmpty, state.arabic) {
         case (false, true): notice = "الفواعلي شغّال. \(lead) هيوزّع الشغل على: \(names(workers))."
         case (false, false): notice = "Sudo Interns is on. \(lead) will hand work to: \(names(workers))."
-        case (true, true): notice = "الفواعلي متوصل، بس مفيش عامل جاهز، فالشغل مش هيتوزّع. افتح التطبيق واضغط «صلّح كل حاجة»."
+        case (true, true): notice = "الفواعلي متوصل، بس مفيش حد من الفريق جاهز، فالشغل مش هيتوزّع. افتح التطبيق واضغط «صلّح كل حاجة»."
         case (true, false): notice = "Sudo Interns is connected, but no worker is ready, so no work will be handed over. Open the app and press Fix everything."
         }
         if let designer = team.designer {
@@ -79,7 +79,7 @@ struct ClaudeHookResponder {
             if folder.approved == false {
                 notice += state.arabic ? " الفولدر ده لسه مش مسموح للفواعليه يعدّلوا فيه، فهيرجّعوا شغلهم نص بس. اسمح بيه من التطبيق: «فولدر المشروع»." : " Workers may not edit this folder yet, so they only send text back. Allow it in the app under Project folder."
             } else if (try? configuration.approvedWorkspaces().isEmpty) == true {
-                notice += state.arabic ? " لسه مفيش فولدر مشروع مسموح للعمال يعدّلوا فيه." : " No project folder is approved for workers to edit yet."
+                notice += state.arabic ? " لسه مفيش فولدر مشروع مسموح للفواعليه يعدّلوا فيه." : " No project folder is approved for workers to edit yet."
             }
         }
         return ["systemMessage": notice, "hookSpecificOutput": ["hookEventName": "SessionStart", "additionalContext": text]]

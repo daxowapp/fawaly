@@ -274,11 +274,11 @@ final class AppModel: ObservableObject {
 
     /// Everyone on the team and what each is doing now.
     var crew: [CrewMember] {
-        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })) } ?? []
+        state.team.map { CrewMember.crew($0, policy: state.delegationPolicy, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [], aside: Set($0.workers.filter { engine.isSetAside($0, state) })).map { $0.seen(connected: nativeAgents) } } ?? []
     }
 
     func member(_ agent: EngineAgent) -> CrewMember {
-        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? [])
+        crew.first { $0.agent == agent } ?? .member(agent, place: nil, jobs: teamJobs, cooldowns: cooldowns, issues: health ?? []).seen(connected: nativeAgents)
     }
 
     /// Who rests now, read at every check because a rest starts and ends by itself.
@@ -317,8 +317,21 @@ final class AppModel: ObservableObject {
         if latest != pulse { pulse = latest }
     }
 
+    #if DEBUG
+    /// Shows a made-up team, for pictures of the pages. Nothing is checked or repaired then.
+    private var posing = false
+    func pose(agents: [EngineAgent], health: [TeamIssue], jobs: [TeamJob], cooldowns: [EngineAgent: Cooldown], limits: [EngineAgent: PlanLimits]) {
+        posing = true
+        nativeAgents = agents; self.health = health; teamJobs = jobs; savedJobs = jobs.count
+        self.cooldowns = cooldowns; self.limits = limits; week = WeekReport(jobs)
+    }
+    #endif
+
     private var teamHealth: TeamHealth? {
-        Bundle.main.executableURL.map {
+        #if DEBUG
+        if posing { return nil }
+        #endif
+        return Bundle.main.executableURL.map {
             var health = TeamHealth(link: ClientLink(root: engine.root, application: $0))
             health.placement = { AppInstaller.placement() }
             return health
@@ -751,6 +764,9 @@ final class AppModel: ObservableObject {
     }
 
     func refreshEngine() {
+        #if DEBUG
+        if posing { return }
+        #endif
         nativeAgents = EngineAgent.allCases.filter(engine.isReady)
     }
     

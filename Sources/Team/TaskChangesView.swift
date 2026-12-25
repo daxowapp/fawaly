@@ -48,7 +48,7 @@ struct TaskChangesView: View {
                 Button(model.text("تم", "Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if record.uncertain == true {
-                Label(model.text("العامل ده اتقطع قبل ما يخلص، فممكن تلاقي هنا تعديلات عملتها إنت بعدها.", "This worker was cut off, so changes you made after it may be in here too."), systemImage: "exclamationmark.triangle")
+                Label(model.text("المهمة دي اتقطعت قبل ما تخلص، فممكن تلاقي هنا تعديلات عملتها إنت بعدها.", "This worker was cut off, so changes you made after it may be in here too."), systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .top, spacing: 12) {

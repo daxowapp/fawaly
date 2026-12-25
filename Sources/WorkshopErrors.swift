@@ -77,8 +77,10 @@ extension WorkshopCopy {
         "Codex did not finish saving the team’s task duration. Please retry setup.": "Codex ما كملش حفظ مدة المهام. جرّب الإعداد تاني.",
         "Choose a different agent for each team role.": "اختار أجنت مختلف لكل دور في الفريق.",
         // Keys and services
-        "No key is saved for this service. Enter it in Assistants & plans.": "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة المساعدين والاشتراكات.",
-        "Keychain access is unavailable. In Fawaly, open Assistants & plans, manage this service, and choose Save & test to approve access or enter its key again. No provider request was sent.": "الماك مش سامح نقرا المفتاح المحفوظ. من صفحة المساعدين والاشتراكات افتح الخدمة واضغط حفظ واختبار عشان توافق، أو اكتب المفتاح تاني. ما اتبعتش أي طلب.",
+        "No key is saved for this service. Enter it on the Accounts page.": "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة الحسابات.",
+        // As earlier versions said it, in tasks that are still in the history.
+        "No key is saved for this service. Enter it in Assistants & plans.": "مفيش مفتاح محفوظ للخدمة دي. اكتبه من صفحة الحسابات.",
+        "Keychain access is unavailable. In Fawaly, open Accounts, manage this service, and choose Save & test to approve access or enter its key again. No provider request was sent.": "الماك مش سامح نقرا المفتاح المحفوظ. من صفحة الحسابات افتح الخدمة واضغط حفظ واختبار عشان توافق، أو اكتب المفتاح تاني. ما اتبعتش أي طلب.",
         "Background Keychain access could not be prepared. Open Fawaly and retry from the account editor.": "الماك ما سمحش نستخدم المفتاح في الخلفية. افتح إعدادات الخدمة واحفظ المفتاح تاني.",
         "This is your pay-per-use key. Enter the key from your MiniMax subscription page.": "ده مفتاح الدفع بالاستخدام نفسه. حط المفتاح اللي في صفحة اشتراكك في MiniMax.",
         "The sign-in check did not finish. Check again.": "فحص تسجيل الدخول ما كملش. افحص تاني.",
@@ -112,9 +114,9 @@ extension WorkshopCopy {
         "The service reached its reply limit before finishing. Any earlier edits need review. Shorten or split the task, or raise this assistant's reply limit in Fawaly if its model allows more.": "رد الخدمة وصل حده قبل ما يخلص. راجع أي تعديلات اتعملت، وقسّم المهمة أو زوّد حد الرد من إعدادات المساعد لو الموديل بيسمح.",
         // Starting workers
         "The worker was closed before it finished.": "برنامج العامل اتقفل قبل ما يخلّص.",
-        "Open Fawaly Services and connect Kimi.": "اربط Kimi من صفحة المساعدين والاشتراكات.",
-        "Open Fawaly Services and connect Claude Code.": "اربط Claude Code من صفحة المساعدين والاشتراكات.",
-        "Open Fawaly Services and connect Codex.": "اربط Codex من صفحة المساعدين والاشتراكات.",
+        "Open Fawaly Services and connect Kimi.": "اربط Kimi من صفحة الحسابات.",
+        "Open Fawaly Services and connect Claude Code.": "اربط Claude Code من صفحة الحسابات.",
+        "Open Fawaly Services and connect Codex.": "اربط Codex من صفحة الحسابات.",
         "Connect this assistant in Fawaly first.": "اربط المساعد ده في الفواعلي الأول.",
         "Fawaly could not start the worker process.": "العامل ما بدأش. جرّب تاني.",
         "Fawaly lost the worker process.": "الاتصال بالعامل اتقطع. راجع المشروع قبل ما تجرّب تاني.",
@@ -162,7 +164,8 @@ extension WorkshopCopy {
     ]
 
     private static let refusal = [
-        ("The service rejected the key. Check it in Assistants & plans.", "الخدمة رفضت المفتاح. راجعه من صفحة المساعدين والاشتراكات."),
+        ("The service rejected the key. Check it on the Accounts page.", "الخدمة رفضت المفتاح. راجعه من صفحة الحسابات."),
+        ("The service rejected the key. Check it in Assistants & plans.", "الخدمة رفضت المفتاح. راجعه من صفحة الحسابات."),
         ("The account has no balance left.", "رصيد الحساب خلص."),
         ("The service does not know this address or model.", "الخدمة مش عارفة الرابط أو الموديل ده."),
         ("The account reached a limit at the service, or its balance ran out.", "الحساب وصل حد عند الخدمة، أو رصيده خلص."),

@@ -41,8 +41,6 @@ struct SkillsPage: View {
         VStack(alignment: .leading, spacing: 16) {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(model.text("سكيلز على مقاس مشروعك", "Skills for your project")).font(.headline)
-                    Text(model.text("اختار لكل مهارة: تثبيت لكل المشاريع على الماك، أو لمشروع تحدده. تعليماتك وإعدادات الفواعلي الحالية تفضل محفوظة. افتح محادثة جديدة في أجنتك بعد التثبيت.", "For each skill, choose all local projects or a specific project folder. Existing instructions and Fawaly settings stay intact. Start a new agent chat after installation.")).font(.callout)
                     Picker(model.text("اعرض حالة التثبيت في", "Show installation state for"), selection: $scope) {
                         ForEach([SkillInstallScope.project, .allProjects].segments(arabic: model.arabic), id: \.self) {
                             Text($0 == .project ? model.text("المشروع المختار", "Selected project") : model.text("كل المشاريع", "All projects")).tag($0)
@@ -77,14 +75,13 @@ struct SkillsPage: View {
                             Text(item.license)
                             if item.stars > 0 { Label(item.stars.formatted(), systemImage: "star") }
                         }.font(.caption).foregroundStyle(.secondary)
-                        Text(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))")).font(.caption2).foregroundStyle(.secondary)
+                            .help(model.text("لقطة GitHub: \(item.checked) · إصدار \(item.revision.prefix(8))", "GitHub snapshot: \(item.checked) · revision \(item.revision.prefix(8))"))
                         if item.hasScripts || item.hasHooks { Label(model.text("يتضمن سكربتات أو Hooks؛ راجعها قبل التثبيت", "Includes scripts or hooks; review before installing"), systemImage: "info.circle").font(.caption).foregroundStyle(Workshop.warning) }
                         HStack {
                             Button(model.text("المصدر والكريدت", "Source & credit")) { NSWorkspace.shared.open(item.sourceURL) }.buttonStyle(.link).tint(Workshop.info)
                                 .accessibilityLabel(model.text("المصدر والكريدت: ", "Source & credit: ") + item.title(model.arabic))
                             Spacer()
                             Button([.installed, .modified, .external].contains(statuses[item.id] ?? .absent) ? model.text("اختيار نطاق التثبيت…", "Choose installation scope…") : statuses[item.id] == .incomplete ? model.text("راجع وأكمل التثبيت…", "Review and resume…") : model.text("راجع وثبّت…", "Review & install…")) { selecting = item }
-                                .buttonStyle(WorkshopPrimaryButtonStyle())
                                 .disabled(active != nil || model.busy || model.setup.busy)
                                 .accessibilityLabel(actionLabel(item) + " " + item.title(model.arabic))
                         }
@@ -94,7 +91,7 @@ struct SkillsPage: View {
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(model.text("عن الذاكرة والتعارض", "Memory & compatibility")).font(.headline)
-                    Text(model.text("Planning with Files بيحفظ الخطة والنتائج والتقدم على ملفات المشروع. لما تكون ذاكرة المشروع متسطّبة، الفواعلي يرفق الملاحظات الجذرية الصغيرة لعمال الفريق داخل المشروع المصرّح به. ده مش تسجيل تلقائي لكل محادثاتك ولا ضمان إن أي موديل هيلتزم بكل التعليمات.", "Planning with Files keeps plans, findings and progress on project files. When project memory is installed, Fawaly attaches small root planning notes to delegated workers in the approved project. This does not record every chat or guarantee model compliance.")).font(.caption)
+                    Text(model.text("Planning with Files بيحفظ الخطة والنتائج والتقدم على ملفات المشروع. لما تكون ذاكرة المشروع متسطّبة، الفواعلي يرفق الملاحظات الجذرية الصغيرة للفواعليه داخل المشروع المصرّح به. ده مش تسجيل تلقائي لكل محادثاتك ولا ضمان إن أي موديل هيلتزم بكل التعليمات.", "Planning with Files keeps plans, findings and progress on project files. When project memory is installed, Fawaly attaches small root planning notes to delegated workers in the approved project. This does not record every chat or guarantee model compliance.")).font(.caption)
                     Text(model.text("بنمنع استبدال ملفات أو سكيلز موجودة، وننبّه للتداخلات المعروفة في قواعد التخطيط والتصميم والاختبارات. الفحص مش ضمان لاكتشاف كل تعارض معنوي. اكتشاف التثبيت العام يراجع مسارات السكيلز المعتادة؛ إضافات المتاجر قد تحتاج فحصًا في أجنتها.", "Existing files and skills are never replaced. Known planning, design and test-rule overlaps are highlighted; not every semantic conflict can be detected. Global detection checks standard skill folders; marketplace plugins may need their agent's own status view.")).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Link("Claude-Mem", destination: URL(string: "https://github.com/thedotmack/claude-mem")!)

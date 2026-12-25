@@ -250,7 +250,7 @@ struct ConnectionList: View {
                         }
                     }
                 }
-                if !named { Divider() }
+                if !named, agent != agents.last { Divider() }
             }
         }
         .disabled(model.busy)

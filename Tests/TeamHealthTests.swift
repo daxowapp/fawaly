@@ -283,5 +283,5 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
 @Test func aRefusedRequestNamesTheProblemAndHidesTheKey() {
     let body = Data(#"{"error":{"message":"Insufficient balance for key service-key-1"}}"#.utf8)
     #expect(APIWorker.refusal(402, body, key: "service-key-1") == "The account has no balance left. It said: Insufficient balance for key •••")
-    #expect(APIWorker.refusal(401, Data("<html>private</html>".utf8), key: "") == "The service rejected the key. Check it in Assistants & plans.")
+    #expect(APIWorker.refusal(401, Data("<html>private</html>".utf8), key: "") == "The service rejected the key. Check it on the Accounts page.")
 }

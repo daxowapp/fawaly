@@ -51,7 +51,7 @@ struct LongWait: Codable, Equatable, Sendable {
         case .offline: return arabic ? "مفيش إنترنت. الشغل هيكمّل أول ما يرجع." : "There is no internet. Work goes on when it is back."
         case .project: return arabic ? "فيه شغل تاني ماسك المشروع دلوقتي." : "Other work has the project right now."
         case .access: return arabic ? "محتاجك: اسمح للفواعليه يعدّلوا في فولدر المشروع." : "Needs you: allow the workers to change the project folder."
-        case .workers: return arabic ? "محتاجك: مفيش عامل متوصل ومسموح له يكمّل." : "Needs you: no worker is connected and allowed to go on."
+        case .workers: return arabic ? "محتاجك: مفيش حد من الفريق متوصل ومسموح له يكمّل." : "Needs you: no worker is connected and allowed to go on."
         }
     }
 }

@@ -54,7 +54,7 @@ enum LedgerStatus: String, Equatable, Sendable {
         case .rejected: arabic ? "مرفوضة بعد المراجعة" : "Rejected after review"
         case .failed: arabic ? "فاشلة" : "Failed"
         case .cancelled: arabic ? "اتلغت" : "Cancelled"
-        case .handedOver: arabic ? "اتنقلت لعامل تاني" : "Handed to another worker"
+        case .handedOver: arabic ? "اتنقلت لواحد تاني" : "Handed to another worker"
         }
     }
 }
@@ -222,6 +222,7 @@ struct TasksLedger: View {
     @EnvironmentObject private var model: AppModel
     @State private var filter = LedgerFilter.all
     @State private var search = ""
+    @State private var opened: Set<UUID> = []
 
     /// What the search found. Nil without one.
     @State private var found: Set<UUID>?
@@ -243,8 +244,10 @@ struct TasksLedger: View {
             if entries.isEmpty {
                 emptyState(all)
             } else {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(entries) { entry in LedgerEntryRow(entry: entry) }
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(entries) { entry in
+                        LedgerEntryRow(entry: entry, open: opened.contains(entry.id)) { if opened.remove(entry.id) == nil { opened.insert(entry.id) } }
+                    }
                 }
             }
         }.task(id: Search(words: search, work: model.state.work, jobs: model.teamJobs, older: older?.count)) { await look() }
@@ -273,12 +276,14 @@ struct TasksLedger: View {
 
     private func controls(_ all: [LedgerEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            WorkshopField(model.text("ابحث في النتايج وأدلة المراجعة…", "Search results and review evidence…"), text: $search, arabic: model.arabic)
+            WorkshopField(model.text("ابحث في المهام…", "Search tasks…"), text: $search, arabic: model.arabic)
                 .textFieldStyle(.roundedBorder)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(LedgerFilter.allCases) { item in
-                        chip(item, all.reduce(0) { $0 + ($1.matches(item) ? 1 : 0) })
+                        let count = all.reduce(0) { $0 + ($1.matches(item) ? 1 : 0) }
+                        // The rest show up once there is something under them.
+                        if count > 0 || item == filter || item == .all { chip(item, count) }
                     }
                 }
                 .padding(.vertical, 2)
@@ -298,7 +303,7 @@ struct TasksLedger: View {
     private func chip(_ item: LedgerFilter, _ count: Int) -> some View {
         let selected = filter == item
         return Button { filter = item } label: {
-            Text("\(item.label(model.arabic)) \(count)")
+            HStack(spacing: 6) { Text(item.label(model.arabic)); Text("\(count)").monospacedDigit().opacity(0.7) }
                 .font(.callout)
                 .padding(.horizontal, 11).padding(.vertical, 5)
                 .foregroundStyle(selected ? Color.black.opacity(0.85) : .primary)
@@ -313,10 +318,10 @@ struct TasksLedger: View {
         WorkshopCard {
             VStack(alignment: .leading, spacing: 6) {
                 if all.isEmpty {
-                    Label(model.text("السجل فاضي لسه", "The ledger is empty"), systemImage: "tray")
+                    Label(model.text("لسه مفيش مهام", "No tasks yet"), systemImage: "tray")
                         .font(.headline)
-                    Text(model.text("نفّذ معاينة محلية أو اطلب من الأساسي يفوّض شغل، وهتلاقي تقرير العامل ومراجعة الأساسي هنا.",
-                                    "Run a local preview or ask your primary to delegate work; the worker report and primary review will appear here."))
+                    Text(model.text("اكتب شغلك للأساسي كالعادة. كل مهمة يوزّعها هتظهر هنا بنتيجتها.",
+                                    "Ask your primary for work as usual. Every task it hands out shows here with its result."))
                         .foregroundStyle(.secondary)
                 } else if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Label(model.text("مفيش عناصر تحت الفلتر ده", "Nothing under this filter yet"), systemImage: "line.3.horizontal.decrease.circle")
@@ -336,62 +341,65 @@ struct TasksLedger: View {
 
 private struct LedgerEntryRow: View {
     let entry: LedgerEntry
+    let open: Bool
+    let toggle: () -> Void
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         WorkshopCard {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        Text(timestampLine).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    statusBadge
+            VStack(alignment: .leading, spacing: 10) {
+                Button(action: toggle) {
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(entry.title).font(.callout.weight(.semibold)).lineLimit(open ? nil : 2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Text(summaryLine).font(.caption).foregroundStyle(Workshop.quiet)
+                        }
+                        Spacer(minLength: 8)
+                        StatusPill(entry.status.label(model.arabic), statusColor)
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Workshop.quiet).padding(.top, 5).accessibilityHidden(true)
+                    }.contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+                .accessibilityValue(open ? model.text("مفتوح", "Expanded") : model.text("مقفول", "Collapsed"))
                 if case .job(let job) = entry, job.status == "running" { RunningWorkerControls(job: job) }
-                if !entry.detail.isEmpty {
-                    Text(entry.detail).font(.callout).foregroundStyle(.secondary)
-                }
-                if case .work(let item) = entry, item.completed == nil {
-                    Text(model.text("دي من الطابور القديم. اكتب شغلك للأساسي في محادثته.", "This is from the old queue. Give your work to your primary in its chat.")).font(.caption).foregroundStyle(Workshop.quiet)
-                    Button(model.text("شيلها", "Remove")) { do { try model.removeTask(item.id) } catch { model.report(error) } }.controlSize(.small)
-                }
-                if let worker = entry.workerLabel {
-                    Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)
-                    if case .job(let job) = entry, let note = job.note(arabic: model.arabic) { Text(note).font(.caption.weight(.medium)) }
-                }
-                if let result = entry.resultText, !result.isEmpty {
-                    resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
-                }
-                if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
-                if case .job(let job) = entry, job.changedFileCount ?? 0 > 0, job.finished != nil { TaskChangesButton(job: job) }
-                if entry.isTeamJob {
-                    reviewSection
-                }
+                if open { Divider(); details }
             }
         }
     }
 
-    private var timestampLine: String {
-        let when = WorkshopCopy.time(entry.sortDate, arabic: model.arabic)
-        return entry.sourceLabel(model.arabic) + " · " + when
+    @ViewBuilder private var details: some View {
+        if !entry.detail.isEmpty {
+            Text(entry.detail).font(.callout).foregroundStyle(.secondary)
+        }
+        if case .work(let item) = entry, item.completed == nil {
+            Text(model.text("دي من الطابور القديم. اكتب شغلك للأساسي في محادثته.", "This is from the old queue. Give your work to your primary in its chat.")).font(.caption).foregroundStyle(Workshop.quiet)
+            Button(model.text("شيلها", "Remove")) { do { try model.removeTask(item.id) } catch { model.report(error) } }.controlSize(.small)
+        }
+        if let worker = entry.workerLabel {
+            Text(workerLine(worker)).font(.caption).foregroundStyle(.secondary)
+            if case .job(let job) = entry, let note = job.note(arabic: model.arabic) { Text(note).font(.caption.weight(.medium)) }
+        }
+        if let result = entry.resultText, !result.isEmpty {
+            resultSection(entry.isTeamJob && entry.reviews.isEmpty ? WorkshopCopy.report(result, arabic: model.arabic) : result)
+        }
+        if case .job(let job) = entry, let total = job.changedFileCount { changesSection(job.changedFiles ?? [], total: total) }
+        if case .job(let job) = entry, job.changedFileCount ?? 0 > 0, job.finished != nil { TaskChangesButton(job: job) }
+        if entry.isTeamJob {
+            reviewSection
+        }
+    }
+
+    /// Two short facts that never change places: who did it, and when.
+    private var summaryLine: String {
+        WorkshopCopy.line([entry.workerLabel ?? entry.sourceLabel(model.arabic), WorkshopCopy.time(entry.sortDate, arabic: model.arabic, year: false)], arabic: model.arabic)
     }
 
     private func workerLine(_ worker: String) -> String {
-        var line = model.text("العامل: ", "Worker: ") + worker
+        var line = model.text("نفّذها: ", "Worker: ") + worker
         if let primary = entry.primaryLabel {
             line += " · " + model.text("الأساسي: ", "Primary: ") + primary
         }
         return line
-    }
-
-    private var statusBadge: some View {
-        Text(entry.status.label(model.arabic))
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(statusColor.opacity(0.15), in: Capsule())
-            .foregroundStyle(statusColor)
     }
 
     private var statusColor: Color {
@@ -400,21 +408,22 @@ private struct LedgerEntryRow: View {
         case .needsReview, .changesRequested: Workshop.warning
         case .completed, .accepted: Workshop.success
         case .rejected, .failed: Workshop.danger
-        case .queued, .cancelled, .handedOver: .secondary
+        case .queued, .cancelled, .handedOver: Workshop.quiet
         }
     }
 
     private func resultSection(_ result: String) -> some View {
-        DisclosureGroup(entry.isTeamJob ? model.text("تقرير العامل", "Worker report") : model.text("النتيجة", "Result")) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(entry.isTeamJob ? model.text("التقرير", "Worker report") : model.text("النتيجة", "Result")).font(.caption.weight(.semibold))
             Text((try? AttributedString(markdown: result, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(result))
-                .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     /// A worker can say it finished without changing anything.
     @ViewBuilder private func changesSection(_ files: [String], total: Int) -> some View {
         if total == 0 {
-            Label(model.text("العامل ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
+            Label(model.text("المهمة دي ما غيّرتش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
                 .font(.callout).foregroundStyle(Workshop.warning)
         } else {
             DisclosureGroup(model.text("الملفات المتغيرة: \(total)", "Changed files: \(total)")) {

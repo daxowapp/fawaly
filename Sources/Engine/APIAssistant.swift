@@ -187,7 +187,7 @@ enum APIAssistantKeychain {
     /// owns the item and its background process can read it without asking.
     static func restoreAccess(_ assistant: APIAssistant) throws {
         let key = try read(assistant, allowInteraction: true)
-        guard !key.isEmpty else { throw FawalyError.invalid("No key is saved for this service. Enter it in Assistants & plans.") }
+        guard !key.isEmpty else { throw FawalyError.invalid("No key is saved for this service. Enter it on the Accounts page.") }
         try remove(assistant)
         try save(key, for: assistant)
     }
@@ -211,7 +211,7 @@ enum APIAssistantKeychain {
         let result = SecItemCopyMatching(value as CFDictionary, &data)
         if result == errSecItemNotFound { return "" }
         guard result == errSecSuccess, let bytes = data as? Data, let key = String(data: bytes, encoding: .utf8) else {
-            throw FawalyError.invalid("Keychain access is unavailable. In Fawaly, open Assistants & plans, manage this service, and choose Save & test to approve access or enter its key again. No provider request was sent.")
+            throw FawalyError.invalid("Keychain access is unavailable. In Fawaly, open Accounts, manage this service, and choose Save & test to approve access or enter its key again. No provider request was sent.")
         }
         return key
     }

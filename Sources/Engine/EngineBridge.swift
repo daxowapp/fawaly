@@ -319,7 +319,7 @@ struct EngineBridge: Sendable {
     }
 
     private static func paidUse(_ agent: EngineAgent) -> FawalyError {
-        .invalid("\(agent.label) bills per use, and the user has not allowed that. No request was sent. Use another worker. Only the user can change this: in Sudo Interns, switch \(agent.label) to a subscription under Assistants & plans, or allow paid workers in Delegation rules.")
+        .invalid("\(agent.label) bills per use, and the user has not allowed that. No request was sent. Use another worker. Only the user can change this: in Sudo Interns, switch \(agent.label) to a subscription on the Accounts page, or allow paid workers on the Rules page.")
     }
 
     private func hasCapacity(_ agent: EngineAgent) throws -> Bool {
