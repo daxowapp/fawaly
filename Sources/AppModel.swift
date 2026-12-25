@@ -397,7 +397,7 @@ final class AppModel: ObservableObject {
                 let left = await removal.disconnect()
                 guard left.isEmpty else {
                     let names = left.map(\.label).joined(separator: arabic ? "، " : ", ")
-                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه، والباقي اتفصل. راجع إعداداتهم وجرّب تاني، أو اربط الفريق من «افحص النظام»." + paused : "Could not disconnect: \(names). The app is still here, and the others were disconnected. Check their settings and try again, or connect the team again from Check the system." + paused)
+                    return failed(arabic ? "ما قدرناش نفصل: \(names). التطبيق لسه مكانه، والباقي اتفصل. راجع إعداداتهم وجرّب تاني، أو اربط الفريق من «فحص جاهزية النظام»." + paused : "Could not disconnect: \(names). The app is still here, and the others were disconnected. Check their settings and try again, or connect the team again from Check the system." + paused)
                 }
                 if withData { await removal.signOut { try await NativeSignIn(configuration: EngineConfiguration(root: root)).signOut($0) } }
                 if WorkshopLoginItem.enabled { try? WorkshopLoginItem.setEnabled(false) }
