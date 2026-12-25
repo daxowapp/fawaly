@@ -55,6 +55,8 @@ enum FawalyError: LocalizedError {
 /// What macOS and the Keychain know this app by. A development build is an app of its
 /// own, so it never reaches the settings, keys or connections of the installed one.
 enum AppIdentity {
+    /// Set in one place, the project's settings.
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     static let released = "com.daxow.fawaly.rebuilt"
     #if DEBUG
     static let bundle = "com.daxow.fawaly.dev"

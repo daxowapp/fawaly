@@ -397,6 +397,13 @@
 			"path" = "Sources/Setup/RuntimeInstaller.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"3A72C8EA2B82C217CF7BA90D" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "RuntimeUpdater.swift";
+			"path" = "Sources/Setup/RuntimeUpdater.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"4F2876FEBA29C72028431DC6" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -775,6 +782,13 @@
 			"path" = "Tests/RebuiltWorkflowTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"67E997020E98C6F4F0BDFEA9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "RuntimeUpdaterTests.swift";
+			"path" = "Tests/RuntimeUpdaterTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"F27C02509F8AEAB5393E2E3B" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1084,6 +1098,7 @@
 				"6979940B10BBE57E7E3DDE41",
 				"0B78388DB6026CBA93AD1315",
 				"3881AE624881E149F0A884DE",
+				"3A72C8EA2B82C217CF7BA90D",
 				"4F2876FEBA29C72028431DC6",
 				"CAB8C585E6A11BA33BD156E7",
 				"67736A7973E37EBFEBC79623",
@@ -1173,6 +1188,7 @@
 				"FFCFE2757FBD01EE4BE62D3D",
 				"3229C4A6FE538B4E23A1A02A",
 				"325E41880187346FA13640BC",
+				"67E997020E98C6F4F0BDFEA9",
 				"F27C02509F8AEAB5393E2E3B",
 				"94C629534A7CDDDA7F7E3D46",
 				"3326838B94BB4A61AADED755",
@@ -1612,6 +1628,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "3881AE624881E149F0A884DE";
 		};
+		"E6D3721507C45D8E8BF01FDE" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "3A72C8EA2B82C217CF7BA90D";
+		};
 		"CA2B960CD13ABD5FA5CF324A" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "4F2876FEBA29C72028431DC6";
@@ -1796,6 +1816,7 @@
 				"0E8FE29B18A6D9A18000C309",
 				"70E674C1269E911C5EF2C2CB",
 				"45934101173A24AF32C7E257",
+				"E6D3721507C45D8E8BF01FDE",
 				"CA2B960CD13ABD5FA5CF324A",
 				"BDC4A95D78D6AEA8BF236652",
 				"9FEB545AACA4E4AF0ED3B8BA",
@@ -2034,6 +2055,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "325E41880187346FA13640BC";
 		};
+		"6EB709D2C1D69D9A38E7F089" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "67E997020E98C6F4F0BDFEA9";
+		};
 		"CA5BC407AF13EAEC97C80C1D" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "F27C02509F8AEAB5393E2E3B";
@@ -2105,6 +2130,7 @@
 				"D56B911D8A2609A9C038A1D1",
 				"0380B0C09EF58C0B886D6B17",
 				"AC6C3EC48B8DF7738523C0E2",
+				"6EB709D2C1D69D9A38E7F089",
 				"CA5BC407AF13EAEC97C80C1D",
 				"53D26F81E3BF5667A0041B34",
 				"DC933812E1D1CF72FA88ED46",

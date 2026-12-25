@@ -98,7 +98,7 @@ struct EngineBridge: Sendable {
         let longWork: [LongWorkReport]
         let language: String
         let schema = "delegate-relay.availability.v1"
-        let version = "rebuilt-0.9.0"
+        let version = "rebuilt-" + AppIdentity.version
     }
 
     func status() throws -> Status {

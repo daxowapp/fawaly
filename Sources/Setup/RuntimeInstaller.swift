@@ -66,22 +66,42 @@ struct RuntimeInstaller: Sendable {
             try await verifyExecutable(target, agent: agent, directory: runtimes)
             return target
         }
-        let staging = runtimes.appendingPathComponent(".install-" + UUID().uuidString, isDirectory: true)
-        try Paths.ensurePrivateDirectory(staging)
+        let (candidate, staging, checksum) = try await fetch(agent, session: Self.session())
         defer { try? FileManager.default.removeItem(at: staging) }
+        try Task.checkCancellation()
+        if FileManager.default.fileExists(atPath: target.path) {
+            try await verifyExecutable(target, agent: agent, directory: runtimes)
+            return target
+        }
+        try FileManager.default.moveItem(at: candidate, to: target)
+        RuntimeUpdater(root: root).note(agent) { $0.installed = checksum; $0.checked = Date() }
+        return target
+    }
+
+    /// The release a publisher offers for this Mac now.
+    struct Offer: Sendable, Equatable {
+        let url: URL
+        var size: Int?
+        let checksum: String
+        /// The program's name inside an archive. Nil when the download is the program.
+        var entry: String?
+    }
+
+    /// Careful with someone's phone connection when nobody asked for the download.
+    static func session(unattended: Bool = false) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCredentialStorage = nil
         config.httpShouldSetCookies = false
-        config.timeoutIntervalForResource = 300
-        let guardrail = DownloadGuard()
-        let session = URLSession(configuration: config, delegate: guardrail, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        config.timeoutIntervalForResource = unattended ? 1_800 : 300
+        config.allowsConstrainedNetworkAccess = !unattended
+        config.allowsExpensiveNetworkAccess = !unattended
+        return URLSession(configuration: config, delegate: DownloadGuard(), delegateQueue: nil)
+    }
 
-        let candidate: URL
+    func offer(_ agent: EngineAgent, session: URLSession) async throws -> Offer {
         if agent == .codex || agent == .kimi {
             let repository = agent == .codex ? "openai/codex" : "MoonshotAI/kimi-code"
-            let request = URLRequest(url: URL(string: "https://api.github.com/repos/" + repository + "/releases/latest")!)
-            let data = try await Self.metadata(request.url!, session: session, limit: 2 * 1024 * 1024)
+            let data = try await Self.metadata(URL(string: "https://api.github.com/repos/" + repository + "/releases/latest")!, session: session, limit: 2 * 1024 * 1024)
             let release = try JSONDecoder().decode(Release.self, from: data)
             let name = agent == .codex ? "codex-" + Self.codexPlatform : "kimi"
             let archiveName = agent == .codex ? name + ".tar.gz" : "kimi-code-" + Self.claudePlatform + ".tar.gz"
@@ -91,44 +111,50 @@ struct RuntimeInstaller: Sendable {
                   let digest = asset.digest, digest.hasPrefix("sha256:"), asset.size <= 400_000_000 else {
                 throw FawalyError.invalid("The official service download could not be verified.")
             }
-            let archive = try await download(asset.browser_download_url, session: session, size: asset.size,
-                                             checksum: String(digest.dropFirst(7)), destination: staging.appendingPathComponent("runtime.tar.gz"))
-            candidate = try await extract(name, from: archive, in: staging)
-        } else if agent == .gemini {
+            return Offer(url: asset.browser_download_url, size: asset.size, checksum: String(digest.dropFirst(7)), entry: name)
+        }
+        if agent == .gemini {
             let data = try await Self.metadata(URL(string: "https://" + GeminiManifest.host + "/manifests/" + Self.geminiPlatform + ".json")!, session: session, limit: 64 * 1024)
             let manifest = try JSONDecoder().decode(GeminiManifest.self, from: data)
             guard manifest.official else { throw FawalyError.invalid("The official service download could not be verified.") }
-            let archive = try await download(manifest.url, session: session, size: nil, checksum: manifest.sha512, destination: staging.appendingPathComponent("runtime.tar.gz"))
-            candidate = try await extract("antigravity", from: archive, in: staging)
-        } else {
-            let base = "https://downloads.claude.ai/claude-code-releases"
-            let versionData = try await Self.metadata(URL(string: base + "/stable")!, session: session, limit: 128)
-            let version = String(decoding: versionData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil else {
-                throw FawalyError.invalid("The official Claude Code version could not be read.")
+            return Offer(url: manifest.url, checksum: manifest.sha512, entry: "antigravity")
+        }
+        let base = "https://downloads.claude.ai/claude-code-releases"
+        let versionData = try await Self.metadata(URL(string: base + "/stable")!, session: session, limit: 128)
+        let version = String(decoding: versionData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil else {
+            throw FawalyError.invalid("The official Claude Code version could not be read.")
+        }
+        let data = try await Self.metadata(URL(string: base + "/" + version + "/manifest.json")!, session: session, limit: 512 * 1024)
+        let manifest = try JSONDecoder().decode(ClaudeManifest.self, from: data)
+        guard let platform = manifest.platforms[Self.claudePlatform], platform.size <= 400_000_000 else {
+            throw FawalyError.invalid("Claude Code is unavailable for this Mac.")
+        }
+        return Offer(url: URL(string: base + "/" + version + "/" + Self.claudePlatform + "/claude")!, size: platform.size, checksum: platform.checksum)
+    }
+
+    /// Downloads and verifies the publisher's current release in a folder of its own, which
+    /// the caller deletes. Nothing of it was run yet.
+    func fetch(_ agent: EngineAgent, _ known: Offer? = nil, session: URLSession) async throws -> (program: URL, staging: URL, checksum: String) {
+        defer { session.invalidateAndCancel() }
+        let staging = root.appendingPathComponent("runtimes/.install-" + UUID().uuidString, isDirectory: true)
+        try Paths.ensurePrivateDirectory(staging)
+        do {
+            let offer = if let known { known } else { try await offer(agent, session: session) }
+            var candidate = try await download(offer.url, session: session, size: offer.size, checksum: offer.checksum,
+                                               destination: staging.appendingPathComponent(offer.entry == nil ? "claude" : "runtime.tar.gz"))
+            if let entry = offer.entry { candidate = try await extract(entry, from: candidate, in: staging) }
+            guard (try candidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).isRegularFile == true,
+                  candidate.resolvingSymlinksInPath().path == candidate.path else {
+                throw FawalyError.invalid("The downloaded service is not a regular executable.")
             }
-            let data = try await Self.metadata(URL(string: base + "/" + version + "/manifest.json")!, session: session, limit: 512 * 1024)
-            let manifest = try JSONDecoder().decode(ClaudeManifest.self, from: data)
-            guard let platform = manifest.platforms[Self.claudePlatform], platform.size <= 400_000_000 else {
-                throw FawalyError.invalid("Claude Code is unavailable for this Mac.")
-            }
-            candidate = try await download(URL(string: base + "/" + version + "/" + Self.claudePlatform + "/claude")!,
-                                           session: session, size: platform.size, checksum: platform.checksum,
-                                           destination: staging.appendingPathComponent("claude"))
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidate.path)
+            try await verifyExecutable(candidate, agent: agent, directory: staging)
+            return (candidate, staging, offer.checksum)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
         }
-        guard (try candidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).isRegularFile == true,
-              candidate.resolvingSymlinksInPath().path == candidate.path else {
-            throw FawalyError.invalid("The downloaded service is not a regular executable.")
-        }
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidate.path)
-        try await verifyExecutable(candidate, agent: agent, directory: staging)
-        try Task.checkCancellation()
-        if FileManager.default.fileExists(atPath: target.path) {
-            try await verifyExecutable(target, agent: agent, directory: runtimes)
-            return target
-        }
-        try FileManager.default.moveItem(at: candidate, to: target)
-        return target
     }
 
     private func extract(_ name: String, from archive: URL, in staging: URL) async throws -> URL {
