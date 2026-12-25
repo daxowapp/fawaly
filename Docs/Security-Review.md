@@ -51,3 +51,11 @@ The author read the changed engine, setup, storage and connection code again wit
 - **The first task** opens the page a worker made. It must be a regular file, so a link to something else is refused.
 
 Found and fixed in this review: the first task followed a link instead of refusing it, and long work accepted parts too long for any worker. Still open: the Windows/Linux preview was not reviewed again, and removing the app was tested on fixtures only.
+
+### What the plans allow (publishers' own pages, read 2026-12-25)
+
+- **Kimi Code**: plans are "for personal interactive use only", and "scripted batch execution" is named as outside normal use; accounts can be limited ([guidelines](https://www.kimi.com/en/help/kimi-code/community-guidelines)). So Kimi gets single tasks and batches that a person's conversation waits for, and never long work. Whether every batch counts as interactive is Kimi's call, not ours.
+- **MiniMax**: the plan key may be used in any compatible tool, is "designed for individual, interactive developer use", and pay-as-you-go is recommended for production ([FAQ](https://platform.minimax.io/docs/m-plan/faq.md)). Nothing forbids long work; requests may be slowed down. When a plan runs out MiniMax uses bought Credits unless the user turned that off in their account.
+- **ChatGPT**: `codex exec` is documented for scripts and scheduled jobs and reuses the saved sign-in, with API keys as the recommended default for automation ([docs](https://learn.chatgpt.com/docs/non-interactive-mode.md)).
+
+This is a reading of public pages, not legal advice, and publishers change them.

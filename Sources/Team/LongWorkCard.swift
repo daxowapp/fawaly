@@ -21,6 +21,10 @@ struct LongWorkCard: View {
                         if status.id != shown.first?.id { Divider() }
                         LongWorkRow(status: status)
                     }
+                    if all.contains(where: { $0.work.state == .running }), model.state.team?.workers.contains(where: { !$0.planAllowsLongWork }) == true {
+                        Text(model.text("Kimi مش بيشارك في الشغل الطويل: اشتراكه للاستخدام التفاعلي بس.", "Kimi takes no part in long work: its plan is for interactive use only."))
+                            .font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
+                    }
                     if all.count > Self.few {
                         Button(showAll ? model.text("اعرض أقل", "Show less") : model.text("اعرض الكل (\(all.count))", "Show all (\(all.count))")) { showAll.toggle() }
                             .buttonStyle(.link)

@@ -32,7 +32,7 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 ## Coming in 1.0
 
-- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
+- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker, except Kimi, whose plan is for interactive use only. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
 - **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
 - **A log that does not grow for ever.** Tasks, consultations and finished long work stay for 90 days at least, and the newest 5,000 tasks stay however old they are.
 - **Report a problem.** Settings writes a report you can read first. It leaves out your projects, files, tasks, accounts and keys. The app sends nothing itself: you copy it or open it on GitHub.

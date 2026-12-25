@@ -10,6 +10,12 @@ extension EngineConfiguration {
     var longProcesses: URL { root.appendingPathComponent("long-processes") }
 }
 
+extension EngineAgent {
+    /// Kimi Code's rules keep its plans for interactive use and name scripted batches as
+    /// what they are not for. The user's account is not this app's to risk.
+    var planAllowsLongWork: Bool { self != .kimi }
+}
+
 extension EngineBridge {
     enum LongChoice: Equatable, Sendable {
         case worker(EngineAgent), wait(LongWait)
@@ -21,7 +27,7 @@ extension EngineBridge {
     /// used-up plan, so a worker that rests is waited for however long that takes.
     func chooseForLongWork(_ order: WorkOrder, _ state: WorkshopState, taken: Set<EngineAgent>) -> LongChoice {
         guard let team = state.team else { return .wait(LongWait(reason: .workers)) }
-        let pool = (state.delegationPolicy ?? DelegationPolicy()).workers(kind: order.kind, team: team)
+        let pool = (state.delegationPolicy ?? DelegationPolicy()).workers(kind: order.kind, team: team).filter(\.planAllowsLongWork)
         let left = pool.filter { !order.tried.contains($0) }
         if left.isEmpty, !pool.isEmpty { return .exhausted }
         let standings = left.map { ($0, (try? standing($0, state)) ?? .notConnected) }

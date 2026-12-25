@@ -53,19 +53,19 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func longWorkIsDoneWithoutAConversationAndEveryPartOnce() async throws {
-    let fixture = try LongFixture([.kimi, .minimax]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini, .minimax]); defer { fixture.remove() }
     let work = try fixture.save(12), seen = Seen()
     #expect(try await fixture.runner { agent, prompt, _ in await seen.add(agent, prompt); return "did it" }.run())
     let progress = try fixture.store.progress(work.id)
     #expect(progress.total == 12 && progress.done == 12 && progress.fraction == 1 && progress.secondsLeft == nil)
     #expect(try fixture.store.work(work.id)?.state == .finished && fixture.store.work(work.id)?.finished != nil)
     for number in 1...12 { #expect(await seen.times("Translate it.\n\ntext \(number).") == 1) }
-    #expect(await Set(seen.agents) == [.kimi, .minimax], "it is split between the workers")
+    #expect(await Set(seen.agents) == [.gemini, .minimax], "it is split between the workers")
     #expect(try fixture.store.parts(work.id).allSatisfy { $0.result == "did it" && $0.job != nil })
 }
 
 @Test func whatWasFinishedBeforeAShutdownIsNotDoneAgain() async throws {
-    let fixture = try LongFixture([.kimi, .minimax]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini, .minimax]); defer { fixture.remove() }
     let work = try fixture.save(8, files: true), seen = Seen(), store = fixture.store
     // Two parts are finished, and then everything is closed in the middle of others.
     let first = Task { try await fixture.runner { agent, prompt, _ in
@@ -88,7 +88,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func whenEveryoneReachedALimitTheWorkWaitsAndThenGoesOn() async throws {
-    let fixture = try LongFixture([.kimi, .codex]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini, .codex]); defer { fixture.remove() }
     let work = try fixture.save(3), store = fixture.store, configuration = fixture.configuration, seen = Seen()
     let running = Task { try await fixture.runner { agent, prompt, _ in
         await seen.add(agent, prompt)
@@ -100,13 +100,13 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     #expect(waiting.until.map { $0 > Date() } == true && !waiting.needsUser && waiting.text(arabic: true).contains("هيكمّل لوحده"))
     #expect(try store.progress(work.id).failed == 0 && store.work(work.id)?.state == .running)
     // The plans are renewed.
-    for agent in [EngineAgent.kimi, .codex] { try FileManager.default.removeItem(at: configuration.root.appendingPathComponent("cooldowns/\(agent.rawValue).json")) }
+    for agent in [EngineAgent.gemini, .codex] { try FileManager.default.removeItem(at: configuration.root.appendingPathComponent("cooldowns/\(agent.rawValue).json")) }
     #expect(try await running.value)
     #expect(try store.progress(work.id).done == 3 && store.work(work.id)?.waiting == nil)
 }
 
 @Test func aPartNobodyCanDoIsReportedAndTheRestIsDone() async throws {
-    let fixture = try LongFixture([.kimi, .codex]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini, .codex]); defer { fixture.remove() }
     let work = try fixture.save(4), seen = Seen()
     try await fixture.runner { agent, prompt, _ in
         await seen.add(agent, prompt)
@@ -116,7 +116,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
     let progress = try fixture.store.progress(work.id)
     #expect(progress.done == 3 && progress.failed == 1 && progress.waiting == 0)
     let failed = try #require(try fixture.store.parts(work.id, .failed).first)
-    #expect(failed.number == 2 && failed.result?.contains("Kimi: cannot read it") == true && failed.result?.contains("Codex: cannot read it") == true)
+    #expect(failed.number == 2 && failed.result?.contains("Gemini: cannot read it") == true && failed.result?.contains("Codex: cannot read it") == true)
     #expect(await seen.times("text 2.") == 2 * LongWorkRunner.rounds)
     // The user fixes what was wrong and asks for it again.
     #expect(try fixture.store.retry(work.id) == 1)
@@ -126,7 +126,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func aLostConnectionIsNobodysFault() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let work = try fixture.save(2), store = fixture.store, seen = Seen()
     let online = Flag(false)
     let running = Task { try await fixture.runner(online: { online.value }) { agent, prompt, _ in
@@ -144,7 +144,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func pausingLetsTheCurrentPartsFinishAndResumingGoesOn() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let work = try fixture.save(5), store = fixture.store, seen = Seen()
     let slow: LongFixture.Work = { agent, prompt, _ in await seen.add(agent, prompt); try await Task.sleep(for: .milliseconds(50)); return "ok" }
     let running = Task { try await fixture.runner(slow).run() }
@@ -161,7 +161,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func onlyOneProcessDoesTheWorkAndPartsInOrderStayInOrder() async throws {
-    let fixture = try LongFixture([.kimi, .codex]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini, .codex]); defer { fixture.remove() }
     let work = try fixture.save(4, inOrder: true), seen = Seen()
     let held = try #require(try fixture.configuration.lockLongWork())
     #expect(try await !fixture.runner { _, _, _ in Issue.record("someone else has it"); return "" }.run())
@@ -179,7 +179,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func workInAProjectTheUserClosedWaitsForThem() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let work = try fixture.save(2, files: true), store = fixture.store, project = fixture.project
     try fixture.configuration.denyWorkspace(project.path)
     let running = Task { try await fixture.runner { _, _, _ in "ok" }.run() }
@@ -211,7 +211,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func filesWrittenBeforeACrashStillBelongToTheirPart() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let work = try fixture.save(1, files: true), store = fixture.store, file = fixture.project.appendingPathComponent("1.txt")
     let first = Task { try await fixture.runner { _, _, _ in try Data("done".utf8).write(to: file); try await Task.sleep(for: .seconds(60)); return "" }.run() }
     #expect(try await eventually { FileManager.default.fileExists(atPath: file.path) })
@@ -223,7 +223,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func aStoppedRunnerIsNotCalledRunning() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let work = try fixture.save(1), bridge = EngineBridge(configuration: fixture.configuration, client: .claude, worker: { _, _, _, _ in "" }, ready: { _ in true })
     #expect(try bridge.longWork(work.id, .status, from: 1).work.first?.nextStep?.contains("Nothing is being done right now") == true)
     let held = try #require(try fixture.configuration.lockLongWork()); defer { close(held) }
@@ -231,7 +231,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func thePrimaryHandsOverLongWorkAndReadsItLater() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let server = EngineMCP(bridge: EngineBridge(configuration: fixture.configuration, client: .claude, worker: { _, _, _, _ in "" }, ready: { _ in true }))
     func call(_ name: String, _ arguments: [String: Any]) async throws -> (failed: Bool, value: [String: Any], text: String) {
         var initialized = true
@@ -276,7 +276,7 @@ private func eventually(_ check: @Sendable () async throws -> Bool) async throws
 }
 
 @Test func longWorkIsStartedInAProcessOfItsOwn() async throws {
-    let fixture = try LongFixture([.kimi]); defer { fixture.remove() }
+    let fixture = try LongFixture([.gemini]); defer { fixture.remove() }
     let host = LongWorkHost(configuration: fixture.configuration), launcher = ClientLauncher(root: fixture.root).url
     #expect(!host.ensureRunning(), "nothing to do")
     try fixture.save(1)
@@ -319,4 +319,19 @@ private final class Flag: @unchecked Sendable {
         get { lock.withLock { state } }
         set { lock.withLock { state = newValue } }
     }
+}
+
+@Test func kimisPlanIsKeptOutOfLongWork() async throws {
+    let fixture = try LongFixture([.kimi, .codex]); defer { fixture.remove() }
+    let work = try fixture.save(4), seen = Seen()
+    try await fixture.runner { agent, prompt, _ in await seen.add(agent, prompt); return "ok" }.run()
+    #expect(await Set(seen.agents) == [.codex])
+    #expect(try fixture.store.progress(work.id).done == 4)
+
+    let alone = try LongFixture([.kimi]); defer { alone.remove() }
+    let bridge = EngineBridge(configuration: alone.configuration, client: .claude, worker: { _, _, _, _ in "" }, ready: { _ in true })
+    #expect { try bridge.startLongWork(title: nil, instructions: nil, parts: [.init(brief: "a", title: nil, kind: nil, files: nil)], cwd: nil, timeout: nil, inOrder: false, adding: nil) } throws: {
+        $0.localizedDescription == EngineBridge.onlyInteractive
+    }
+    #expect(try alone.store.recent().isEmpty, "said while the user is here, not after hours of waiting")
 }

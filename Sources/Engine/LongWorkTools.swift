@@ -31,6 +31,7 @@ struct LongWorkList: Encodable, Sendable { let work: [LongWorkReport] }
 extension EngineBridge {
     enum LongAction: String, CaseIterable, Sendable { case status, pause, resume, stop, retry }
     private static let page = 20, shortest = 2_000
+    static let onlyInteractive = "Kimi's plan is for interactive use only, so long work needs another worker. Ask the user to add one in Fawaly, or split the work into smaller requests while they are here."
     private var works: LongWorkStore { LongWorkStore(root: configuration.root) }
 
     func startLongWork(title: String?, instructions: String?, parts: [BatchPart], cwd: String?, timeout: Int?, inOrder: Bool, adding id: UUID?) throws -> LongWorkReport {
@@ -64,7 +65,10 @@ extension EngineBridge {
         // Something only the user can change is said now, while they are here.
         for kind in Set(new.map(\.kind)) {
             let order = WorkOrder(brief: "", title: "", kind: kind, timeout: work.timeout)
-            if case .wait(let wait) = chooseForLongWork(order, state, taken: []), wait.needsUser { _ = try select(nil, kind: kind); throw FawalyError.invalid(wait.text(arabic: false)) }
+            if case .wait(let wait) = chooseForLongWork(order, state, taken: []), wait.needsUser {
+                let worker = try select(nil, kind: kind)
+                throw worker.planAllowsLongWork ? FawalyError.invalid(wait.text(arabic: false)) : .invalid(Self.onlyInteractive)
+            }
         }
         if existing == nil { try works.create(work, parts: new) } else { try works.append(new, to: work.id) }
         let started = LongWorkHost(configuration: configuration).ensureRunning()
