@@ -20,7 +20,7 @@ enum NativeModelCatalog {
             return GeminiWorker.models(result.output)
         default:
             if let assistant = try APIAssistantStore(root: root).load(agent), assistant.usesPlan, let plan = APIAssistant.plan(agent) {
-                return Set([assistant.model, plan.model, plan.smallModel]).sorted()
+                return Set(plan.models + [assistant.model]).sorted()
             }
             return try await APIWorker(root: root).models(agent)
         }
@@ -52,6 +52,9 @@ struct WorkerModelsPage: View {
 
     private func source(_ agent: EngineAgent) -> String {
         guard model.nativeAgents.contains(agent) else { return model.text("اربط الحساب من صفحة المساعدين.", "Connect this account from Assistants & plans.") }
+        if APIAssistant.plan(agent) != nil, model.billing(agent) == "subscription" {
+            return model.text("موديلات اشتراكك، من صفحة الخدمة الرسمية. التغيير للطلبات الجديدة.", "The models in your plan, from the service’s own page. Applies to new requests.")
+        }
         switch agent {
         case .claude: return model.text("أسماء CLI المختصرة؛ الخدمة تختار نسختها الحالية. التغيير للطلبات الجديدة.", "CLI aliases resolve to the provider’s current version. Applies to new requests.")
         case .gemini: return model.text("القائمة من أداة جوجل، حسب حسابك وباقتك. التغيير للطلبات الجديدة.", "The list comes from Google's tool, for your account and plan. Applies to new requests.")

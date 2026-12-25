@@ -67,6 +67,10 @@ private func engineFixture() throws -> URL {
                                            codexHome: config.codexHome, claudeHome: directory)
     #expect(claude.environment["CLAUDE_CONFIG_DIR"] == directory.path)
     #expect(claude.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "a Claude sign-in stays where Claude Code keeps it")
+    #expect(claude.environment["CLAUDE_CODE_MAX_RETRIES"] == nil, "a task keeps Claude Code's own patience")
+    let test = try AgentWorker.invocation(.claude, executable: executable, directory: directory, workspace: nil,
+                                          codexHome: config.codexHome, claudeHome: directory, retries: 1)
+    #expect(test.environment["CLAUDE_CODE_MAX_RETRIES"] == "1", "a refusal reaches the user before the test's time runs out")
     #expect(claude.arguments.contains("--strict-mcp-config"))
     #expect(claude.arguments.contains("--safe-mode"))
     #expect(claude.arguments[try #require(claude.arguments.firstIndex(of: "--tools")) + 1].isEmpty)

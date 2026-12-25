@@ -38,7 +38,7 @@ struct AgentWorker: Sendable {
     static func invocation(
         _ agent: EngineAgent, executable: URL, directory: URL, workspace: URL?,
         codexHome: URL, claudeHome: URL? = nil, kimiHome: URL? = nil, model: String? = nil,
-        plan: PlanCredential? = nil
+        plan: PlanCredential? = nil, retries: Int? = nil
     ) throws -> Invocation {
         var environment = [
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
@@ -73,6 +73,7 @@ struct AgentWorker: Sendable {
         case .claude:
             if let plan { environment.merge(plan.environment) { _, new in new } }
             else if claudeHome == nil { throw FawalyError.invalid("Open Fawaly Services and connect Claude Code.") }
+            if let retries { environment["CLAUDE_CODE_MAX_RETRIES"] = String(retries) }
             environment["CLAUDE_CONFIG_DIR"] = (claudeHome ?? directory.appendingPathComponent("claude-config")).path
             arguments = ["--print", "--safe-mode", "--setting-sources", "", "--strict-mcp-config",
                          "--mcp-config", "{\"mcpServers\":{}}", "--no-session-persistence", "--output-format", "json",
@@ -95,7 +96,14 @@ struct AgentWorker: Sendable {
     /// The shortest request that proves an assistant answers.
     static let testPrompt = "Reply briefly: Fawaly connection ready."
 
-    func run(_ agent: EngineAgent, prompt: String, workspace: URL? = nil, timeout: Int = 120, managedSnapshot: Bool = false, planTest: (assistant: APIAssistant, key: String)? = nil) async throws -> String {
+    /// Asks an assistant for one short answer. Claude Code repeats a refused request ten
+    /// times, which takes about three minutes at a used-up plan. The test would run out of
+    /// time first and never show the refusal, so here it is repeated once.
+    func test(_ agent: EngineAgent, plan: (assistant: APIAssistant, key: String)? = nil) async throws {
+        _ = try await run(agent, prompt: Self.testPrompt, timeout: 90, planTest: plan, retries: 1)
+    }
+
+    func run(_ agent: EngineAgent, prompt: String, workspace: URL? = nil, timeout: Int = 120, managedSnapshot: Bool = false, planTest: (assistant: APIAssistant, key: String)? = nil, retries: Int? = nil) async throws -> String {
         guard !prompt.isEmpty, prompt.utf8.count <= 120 * 1_024 else { throw FawalyError.invalid("The worker brief must be 1 byte to 120 KB.") }
         guard ProcessInfo.processInfo.environment["DELEGATE_WORKER_DEPTH"]?.isEmpty != false else {
             throw FawalyError.invalid("Nested Fawaly delegation is disabled.")
@@ -146,7 +154,7 @@ struct AgentWorker: Sendable {
         else if let preference = WorkerContext.modelPreference, preference.agent == agent { requestedModel = preference.model }
         else { requestedModel = try WorkshopStore(root: configuration.root).load().workerModels?[agent.rawValue] }
         let invocation = try Self.invocation(runner, executable: executable, directory: directory,
-                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel, plan: plan)
+                                             workspace: authorizedWorkspace, codexHome: configuration.codexHome, claudeHome: claudeHome, kimiHome: kimiHome, model: requestedModel, plan: plan, retries: retries)
         let profile = directory.appendingPathComponent("worker.sb")
         let comparisonMetadata = managedSnapshot ? authorizedWorkspace.map { [$0.deletingLastPathComponent().appendingPathComponent("baseline.git")] } ?? [] : []
         try Self.sandboxProfile(invocation: invocation, directory: directory, workspace: authorizedWorkspace,

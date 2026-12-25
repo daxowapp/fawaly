@@ -391,7 +391,7 @@ final class AppModel: ObservableObject {
         Task { [engine] in
             var answered: Date?
             do {
-                _ = try await engine.notingCooldown(agent) { try await AgentWorker(configuration: engine).run(agent, prompt: AgentWorker.testPrompt, timeout: 90) }
+                try await engine.notingCooldown(agent) { try await AgentWorker(configuration: engine).test(agent) }
                 answered = Date()
                 assistantTests[agent] = nil
             } catch {

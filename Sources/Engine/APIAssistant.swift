@@ -57,13 +57,17 @@ struct APIAssistant: Codable, Equatable, Sendable {
         let model: String
         /// The plan's model for Claude Code's small background requests.
         let smallModel: String
+        /// The text models its publisher names for the plan. Neither has a list a plan key can ask for.
+        let models: [String]
         var messages: URL { URL(string: base + "/v1/messages")! }
     }
 
     static func plan(_ agent: EngineAgent) -> Plan? {
         switch agent {
-        case .zai: Plan(base: "https://api.z.ai/api/anthropic", model: "glm-5.4[1m]", smallModel: "glm-5.3-flash[1m]")
-        case .minimax: Plan(base: "https://api.minimax.io/anthropic", model: "MiniMax-M4[1m]", smallModel: "MiniMax-M4[1m]")
+        case .zai: Plan(base: "https://api.z.ai/api/anthropic", model: "glm-5.4[1m]", smallModel: "glm-5.3-flash[1m]",
+                         models: ["glm-5.4[1m]", "glm-5.3", "glm-5.3-flash[1m]"])
+        case .minimax: Plan(base: "https://api.minimax.io/anthropic", model: "MiniMax-M4[1m]", smallModel: "MiniMax-M4[1m]",
+                             models: ["MiniMax-M4[1m]", "MiniMax-M3.1-Flash[1m]", "DeepSeek-Flash[1m]"])
         default: nil
         }
     }

@@ -20,6 +20,11 @@ struct PlanLimits: Equatable, Sendable {
     /// The limits still running. One that has started over since it was read says nothing now.
     func current(_ now: Date = Date()) -> [Window] { windows.filter { $0.resets.map { $0 > now } ?? (now.timeIntervalSince(read) < 3_600) } }
 
+    /// The one that holds the work back, and the last to start over where there are several.
+    func usedUp(_ now: Date = Date()) -> Window? {
+        current(now).filter { $0.used >= 100 }.max { ($0.resets ?? .distantPast) < ($1.resets ?? .distantPast) }
+    }
+
     // MARK: Codex
 
     /// The three messages its documented app server needs. Nothing is sent to a model.
@@ -95,12 +100,18 @@ struct PlanLimitsReader: Sendable {
         case .minimax:
             guard let assistant = try? APIAssistantStore(root: configuration.root).load(.minimax), assistant.enabled, assistant.usesPlan,
                   let key = try? credential(assistant), !key.isEmpty else { return nil }
-            var request = URLRequest(url: PlanLimits.minimaxAddress, timeoutInterval: 20)
-            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            guard let (data, status) = try? await transport(request), status == 200 else { return nil }
-            return PlanLimits.minimax(data)
+            return await read(.minimax, key: key)
         default: return nil
         }
+    }
+
+    /// With a plan key that may not be saved yet.
+    func read(_ agent: EngineAgent, key: String) async -> PlanLimits? {
+        guard agent == .minimax else { return nil }
+        var request = URLRequest(url: PlanLimits.minimaxAddress, timeoutInterval: 20)
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        guard let (data, status) = try? await transport(request), status == 200 else { return nil }
+        return PlanLimits.minimax(data)
     }
 }
 
@@ -128,6 +139,19 @@ extension PlanLimits.Window {
 }
 
 extension PlanLimits {
+    /// After a connection test that the plan's limit refused. The service knew the key, so
+    /// it is saved, and what is missing is only time.
+    static func savedNote(_ limits: PlanLimits?, arabic: Bool, now: Date = Date()) -> String {
+        let window = limits?.usedUp(now)
+        let reason = window.map { window in
+            let name = window.name(arabic: arabic), renewal = window.renewal(arabic: arabic, now: now)
+            return WorkshopCopy.text("\(name) خلص", "The \(name.prefix(1).lowercased() + name.dropFirst()) is used up", arabic: arabic)
+                + (renewal.map { WorkshopCopy.text(" و\($0)", " and \($0)", arabic: arabic) } ?? "") + "."
+        } ?? WorkshopCopy.text("حد اشتراكك خلص، والخدمة ما قالتش هيرجع إمتى.", "Your plan's limit is used up, and the service did not say when it starts over.", arabic: arabic)
+        return WorkshopCopy.text("المفتاح سليم والإعدادات اتحفظت. ", "The key works and your settings are saved. ", arabic: arabic) + reason
+            + WorkshopCopy.text(" لحد وقتها الشغل بيروح لباقي الفريق.", " Until then, work goes to the rest of the team.", arabic: arabic)
+    }
+
     /// One line for the team card.
     func line(arabic: Bool, now: Date = Date()) -> String? {
         let parts = current(now).map { WorkshopCopy.text("\($0.name(arabic: true)): مستخدم \($0.used)%", "\($0.name(arabic: false)): \($0.used)% used", arabic: arabic) }
