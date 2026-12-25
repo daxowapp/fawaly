@@ -99,7 +99,7 @@ struct PagePictures {
             try await draw(.home, try self.model(arabic: arabic), height: 1_100, to: "\(language)-home-cloud-offer")
             try await draw(.connection, try self.model(arabic: arabic, cloud: Date()), height: 2_000, folds: true, to: "\(language)-connection-cloud-connected")
             for cloud in [nil, Date()] {
-                try await draw(CloudGuideView().environmentObject(try self.model(arabic: arabic, cloud: cloud)), dark: !arabic, size: NSSize(width: 620, height: 600), to: "\(language)-cloud-guide" + (cloud == nil ? "" : "-connected"))
+                try await draw(CloudGuideView().environmentObject(try self.model(arabic: arabic, cloud: cloud)), dark: !arabic, size: NSSize(width: 620, height: 480), to: "\(language)-cloud-guide" + (cloud == nil ? "" : "-connected"))
             }
         }
     }

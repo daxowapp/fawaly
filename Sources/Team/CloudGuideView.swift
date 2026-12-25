@@ -89,7 +89,7 @@ struct CloudGuideView: View {
                         Button(model.text("افتح الصفحة", "Open the page")) { NSWorkspace.shared.open(CloudLink.pluginsPage) }.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        step(2, model.text("الزق الاسم ده وشغّل Sync automatically، وبعدها ضيف الإضافة اللي عليها الخوذة الصفرا.", "Paste this name, turn on Sync automatically, then add the plugin with the yellow helmet."))
+                        step(2, model.text("الزق الاسم ده وشغّل Sync automatically، وبعدها ضيف إضافة fawaly.", "Paste this name, turn on Sync automatically, then add the plugin named fawaly."))
                         HStack(spacing: 10) {
                             Text(CloudLink.marketplace).font(.callout.monospaced()).textSelection(.enabled)
                             Spacer(minLength: 8)
@@ -118,7 +118,7 @@ struct CloudGuideView: View {
                 Button(model.text("تمام", "Done")) { dismiss(); Task { await model.checkTeamHealth() } }.buttonStyle(WorkshopPrimaryButtonStyle())
             }
         }
-        .padding(28).frame(width: 620, height: 600)
+        .padding(28).frame(width: 620, height: 480)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .task {
             while !Task.isCancelled {
