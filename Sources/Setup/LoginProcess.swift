@@ -3,10 +3,13 @@ import Darwin
 
 struct LoginCommand: Sendable {
     let executable: URL
-    let arguments: [String]
+    var arguments: [String]
     let environment: [String: String]
     let directory: URL
     var input: String? = nil
+    /// For a program that keeps running until its input ends. Its input stays open, and it
+    /// is stopped as soon as what it wrote is enough.
+    var finished: (@Sendable (String) -> Bool)? = nil
 }
 
 struct LoginReply: Sendable {
@@ -98,7 +101,10 @@ enum LoginProcess {
                     if written > 0 { sent += written }
                     else if written < 0 && errno != EAGAIN && errno != EINTR { close(input[1]); input[1] = -1 }
                 }
-                if sent == payload.count { close(input[1]); input[1] = -1 }
+                if sent == payload.count, command.finished == nil { close(input[1]); input[1] = -1 }
+            }
+            if let finished = command.finished, finished(String(decoding: out, as: UTF8.self)) {
+                return LoginReply(exitCode: 0, output: String(decoding: out, as: UTF8.self), errorOutput: String(decoding: err, as: UTF8.self))
             }
             let waited = waitpid(pid, &status, WNOHANG)
             if waited == pid {

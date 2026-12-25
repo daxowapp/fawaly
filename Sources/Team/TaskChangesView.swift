@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Opens the changes of a task, when their earlier versions are still kept.
@@ -102,13 +103,19 @@ struct TaskChangesView: View {
         switch content {
         case nil: ProgressView().controlSize(.small)
         case .text(let hunks):
-            ScrollView([.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(hunks.enumerated()), id: \.offset) { index, hunk in
-                        if index > 0 { Text("⋯").foregroundStyle(Workshop.quiet).padding(.vertical, 4).padding(.leading, 36) }
-                        ForEach(Array(hunk.enumerated()), id: \.offset) { line($0.element) }
+            let rows = Self.rows(hunks), width = Self.width(rows)
+            GeometryReader { space in
+                ScrollView([.vertical, .horizontal]) {
+                    // A lazy stack takes the width of what is on the screen, so the longest line sets it here.
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in
+                            if let line = row.line { self.line(line, visible: space.size.width) }
+                            else { Text("⋯").foregroundStyle(Workshop.quiet).padding(.vertical, 4).padding(.leading, 36) }
+                        }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: max(width, space.size.width), alignment: .leading)
+                    .frame(minHeight: space.size.height, alignment: .topLeading)
+                }
             }.environment(\.layoutDirection, .leftToRight)
         case .binary: note(model.text("ده مش ملف نصي، فمش هينفع نوري الفرق.", "This is not a text file, so there is no comparison to show."))
         case .long: note(model.text("الملف كبير على العرض هنا.", "This file is too long to show here."))
@@ -119,20 +126,39 @@ struct TaskChangesView: View {
 
     private func note(_ text: String) -> some View { Text(text).font(.callout).foregroundStyle(Workshop.quiet) }
 
-    private func line(_ line: FileDiff.Line) -> some View {
+    /// One line of the comparison, or the gap between two parts of the file.
+    private struct Row: Identifiable { let id: Int, line: FileDiff.Line? }
+    private static func rows(_ hunks: [[FileDiff.Line]]) -> [Row] {
+        hunks.enumerated().flatMap { ($0.offset > 0 ? [nil] : []) + $0.element.map(Optional.some) }.enumerated().map { Row(id: $0.offset, line: $0.element) }
+    }
+    private static let fontSize = 11.0, numberWidth = 40.0, signWidth = 10.0, gap = 8.0
+    private static func shown(_ text: String) -> String { text.isEmpty ? " " : String(text.prefix(2_000)).replacingOccurrences(of: "\t", with: "    ") }
+    /// Other scripts and emoji can be wider than a Latin letter in the same font.
+    private static func width(_ rows: [Row]) -> CGFloat {
+        let letter = ("0" as NSString).size(withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)]).width
+        let longest = rows.map { $0.line.map { shown($0.text).unicodeScalars.reduce(0) { $0 + ($1.isASCII ? 1 : 2) } } ?? 0 }.max() ?? 0
+        return numberWidth + signWidth + 2 * gap + CGFloat(longest) * letter + 24
+    }
+
+    private func line(_ line: FileDiff.Line, visible: CGFloat) -> some View {
         let color: Color = switch line.kind { case .added: Workshop.success; case .removed: Workshop.danger; case .same: .clear }
         let own = selected.flatMap { path in notes.first { $0.id == TaskNote(path: path, line: line, text: "").id } }
         return VStack(alignment: .leading, spacing: 0) {
             Button { selected.map { writing = own ?? TaskNote(path: $0, line: line, text: "") } } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text((line.new ?? line.old).map(String.init) ?? "").foregroundStyle(Workshop.quiet).frame(width: 40, alignment: .trailing)
-                    Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ").foregroundStyle(color)
-                    Text(line.text.isEmpty ? " " : String(line.text.prefix(2_000))).fixedSize()
+                HStack(alignment: .firstTextBaseline, spacing: Self.gap) {
+                    Text((line.new ?? line.old).map(String.init) ?? "").foregroundStyle(Workshop.quiet).frame(width: Self.numberWidth, alignment: .trailing)
+                    Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ").foregroundStyle(color).frame(width: Self.signWidth)
+                    Text(Self.shown(line.text)).lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: 11, design: .monospaced)).padding(.vertical, 1.5).background(color.opacity(0.12)).contentShape(Rectangle())
+                .font(.system(size: Self.fontSize, design: .monospaced)).padding(.vertical, 1.5).background(color.opacity(0.12)).contentShape(Rectangle())
             }.buttonStyle(.plain).help(model.text("دوس عشان تكتب ملاحظة على السطر ده", "Click to write a note on this line"))
-            if let own { Text(own.text).font(.caption).padding(.horizontal, 8).padding(.vertical, 4).background(Workshop.info.opacity(0.14), in: RoundedRectangle(cornerRadius: 6)).padding(.leading, 60).padding(.vertical, 3) }
+            if let own {
+                Text(own.text).font(.caption).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(Workshop.info.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                    .frame(width: max(200, visible - 90)).padding(.leading, 60).padding(.vertical, 3)
+            }
         }
     }
 
@@ -154,6 +180,8 @@ struct TaskChangesView: View {
         HStack {
             TextField(model.text("ملاحظتك على السطر ده", "Your note on this line"), text: Binding(get: { writing?.text ?? "" }, set: { writing?.text = $0 }))
                 .textFieldStyle(.roundedBorder).onSubmit(keep)
+                // The field itself keeps its text on the left in Arabic unless it is told so.
+                .multilineTextAlignment(model.arabic ? .trailing : .leading).environment(\.layoutDirection, .leftToRight)
             Button(model.text("احفظ الملاحظة", "Keep note"), action: keep)
             Button(model.text("إلغاء", "Cancel")) { writing = nil }
         }

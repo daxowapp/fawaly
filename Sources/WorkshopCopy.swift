@@ -20,6 +20,9 @@ enum WorkshopCopy {
         let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
         return date.formatted(Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).hour().minute())
     }
+    static func day(_ date: Date, arabic: Bool) -> String {
+        date.formatted(Date.FormatStyle(locale: Locale(identifier: arabic ? "ar_EG@numbers=latn" : "en_US")).weekday(.wide).day().month(.wide))
+    }
     /// The engine words its errors in English, because agents read them too. The ones a
     /// user meets while a task runs are shown in the workshop's language.
     static func problem(_ error: Error, arabic: Bool) -> String { report(error.localizedDescription, arabic: arabic) }

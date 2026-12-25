@@ -31,6 +31,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var firstTask: FirstTask.State?
     private var lastWeek = Date.distantPast
     @Published private(set) var cooldowns: [EngineAgent: Cooldown] = [:]
+    @Published private(set) var limits: [EngineAgent: PlanLimits] = [:]
+    @Published private(set) var readingLimits = false
+    private var lastLimits = Date.distantPast
     @Published private(set) var placement = AppPlacement()
     /// The setup check, shown when something needs the user.
     @Published var showSetupCheck = false
@@ -280,6 +283,22 @@ final class AppModel: ObservableObject {
         cooldowns = latest
     }
 
+    /// The team's subscriptions, the primary's first.
+    var plans: [EngineAgent] { state.team.map { [$0.primary] + $0.supporters }?.filter { engine.billingLabel($0) == "subscription" } ?? [] }
+
+    func billsPerUse(_ agent: EngineAgent) -> Bool { engine.billingLabel(agent) == "provider_account" }
+
+    /// Asks the providers that have an official way, every ten minutes at most.
+    func refreshLimits(now: Date = Date()) async {
+        let agents = plans.filter(PlanLimits.readable.contains)
+        guard loaded, !readingLimits, !agents.isEmpty, now.timeIntervalSince(lastLimits) >= 600 || agents.contains(where: { limits[$0] == nil }) && now.timeIntervalSince(lastLimits) >= 60 else { return }
+        lastLimits = now
+        readingLimits = true
+        defer { readingLimits = false }
+        let reader = PlanLimitsReader(configuration: engine)
+        for agent in agents { if let found = await reader.read(agent) { limits[agent] = found } }
+    }
+
     private func refreshPulse() async {
         guard state.team?.primary.takesDelegationRules == true else { return }
         let root = engine.root, jobs = teamJobs
@@ -325,6 +344,7 @@ final class AppModel: ObservableObject {
         guard now.timeIntervalSince(lastWatch) >= seconds, loaded, !busy, !setup.busy, !showOnboarding, !repairingTeam, !movingApp,
               state.team != nil, let checker = teamHealth else { return }
         lastWatch = now
+        Task { await refreshLimits() }
         let idle = !teamJobs.contains { $0.status == "running" }
         if idle, now.timeIntervalSince(lastAccountCheck) >= 1800 { await checkAccountsNow() }
         await recheckSignedOut()

@@ -69,6 +69,7 @@ private struct CrewRow: View {
             Group {
                 Text(member.text(arabic: model.arabic)).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(isWorking ? Color.primary : Workshop.quiet)
+                if let limits = model.limits[member.agent]?.line(arabic: model.arabic) { Text(limits).font(.caption).foregroundStyle(Workshop.quiet) }
                 if case .working(let job) = member.doing {
                     if let note = job.note(arabic: model.arabic) { Text(note).font(.caption).foregroundStyle(Workshop.quiet) }
                     RunningWorkerControls(job: job).id(job.id)

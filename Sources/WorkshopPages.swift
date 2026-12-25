@@ -29,6 +29,7 @@ struct UsagePage: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            PlanLimitsCard()
             WorkshopCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("النشاط المحلي", "Local activity")).font(.headline)
@@ -43,7 +44,7 @@ struct UsagePage: View {
                         Text(agent.label).font(.headline)
                         Text(model.nativeAgents.contains(agent) ? (agent.isNative ? model.text("تسجيل الدخول متاح محليًا", "Local sign-in available") : model.text("إعداد الخدمة محفوظ ومفعّل", "Service configured and enabled")) : model.text("غير متاح حاليًا", "Currently unavailable"))
                         if !agent.isNative { APIUsageSummary(agent: agent, root: model.dataDirectory, arabic: model.arabic) }
-                        Text(model.text("الرصيد والحدود الرسمية غير متاحة عبر هذا الربط. راجع حسابك لدى الخدمة.", "Official balance and limits are unavailable through this connection. Check your provider account.")).font(.caption).foregroundStyle(.secondary)
+                        if model.billsPerUse(agent) { Text(model.text("رصيدك مش متاح من هنا. راجع حسابك عند الخدمة.", "Your balance is not available here. Check your provider account.")).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }
