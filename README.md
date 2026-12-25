@@ -30,6 +30,12 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
+## Coming in 1.0
+
+- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
+- **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
+- **A log that does not grow for ever.** Tasks, consultations and finished long work stay for 90 days at least, and the newest 5,000 tasks stay however old they are.
+
 ## What’s new in 0.9.0
 
 - **No surprise charges.** A worker billed per use gets no task until you allow it in **Delegation rules**, even when the whole team bills per use. The app says so and offers to switch to your subscription.
@@ -56,8 +62,6 @@ Keep working in your usual **Codex or Claude Code**. Sudo Interns connects an in
 ## What’s new in 0.8.0
 
 - **Claude Code really hands work out.** The app adds [hooks](https://code.claude.com/docs/en/hooks) to `~/.claude/settings.json`. Each request carries the order to delegate, and a direct edit in an approved project is held until Claude delegates or you allow it. A few small edits pass. Turn it off in **Delegation rules**. Codex has no such hooks and gets instructions only.
-- **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
-- **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
 - **You can see it.** Claude Code says who is ready when a session starts, and who did the work when it stops. Home shows whether Claude Code is connected and what was delegated. Each task lists the files that really changed.
 - **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
 - **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
@@ -179,6 +183,12 @@ Private modifications do not automatically require a public repository, and the 
 **الفواعلي** في المصري هم عمال الموقع اللي بيشيلوا الشغل التقيل في البناء. في ورشة الكود، دول المساعدين اللي بيحوّلوا خطة الوكيل الرئيسي لشغل شغّال. شكر لأحمد نجدي، صاحب الفكرة والاسم العربي.
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
+
+### اللي جاي في 1.0
+
+- **الشغل الطويل بيكمّل بعد المحادثة.** تقدر تسلّم مئات الأجزاء مرة واحدة. بتتحفظ، وبيخلّصها برنامج مستقل مع كل الفواعليه الفاضيين. قفل المحادثة أو التطبيق مش بيوقفه. ولو كل الاشتراكات خلصت بيستنى ويكمّل لوحده، وبعد إعادة التشغيل بيكمّل أول ما التطبيق أو الأساسي يتفتح. الرئيسية بتوريك وصل لفين وتقدر توقفه مؤقتًا أو تلغيه.
+- **أدوات المساعدين بتتحدّث لوحدها.** مرة في اليوم التطبيق بيدوّر على إصدار رسمي أحدث لكل أداة سطّبها هو. الجديد بياخد مكان القديم بين مهمتين، وبس لو شركته موقّعاه وبيشتغل على جهازك. الأدوات اللي سطّبتها بنفسك مش بنلمسها.
+- **سجل مش بيكبر للأبد.** المهام والاستشارات والشغل الطويل اللي خلص بيفضلوا 90 يوم على الأقل، وأحدث 5,000 مهمة بتفضل مهما كانت قديمة.
 
 ### إيه الجديد في 0.9.0؟
 

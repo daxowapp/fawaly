@@ -78,8 +78,8 @@ final class AppModel: ObservableObject {
         accountCheckCounts.map { text("اتراجع تسجيل الدخول المحلي: \($0.connected) من \($0.checked) حسابات متاحة.", "Local sign-in checked: \($0.connected) of \($0.checked) accounts available.") }
     }
     private var apiKey = ""
-    private var toolUpdate: Task<Void, Never>?
-    private var lastToolUpdate: Date?
+    private var upkeepTask: Task<Void, Never>?
+    private var lastUpkeep: Date?
     private let store: WorkshopStore
     private let consultLog: ConsultLog
     private let engine: EngineConfiguration
@@ -505,7 +505,7 @@ final class AppModel: ObservableObject {
                 await self.checkAccountsIfDue()
                 await self.keepOneCopy()
                 await self.watchTeam()
-                self.updateTools()
+                self.upkeep()
                 self.updates.look()
                 if let version = self.updates.available { self.offerUpdate(version) }
                 await self.preferencesSync.poll(state: self.state, idle: !self.busy && !self.setup.busy && !self.showOnboarding && !self.checkingAccounts && self.activeWorkCount == 0)
@@ -513,14 +513,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Once a day, away from everything else. A tool that could not be updated still works.
-    private func updateTools(now: Date = Date()) {
-        guard toolUpdate == nil, !busy, !setup.busy, !showOnboarding, lastToolUpdate.map({ now.timeIntervalSince($0) > 3_600 }) ?? true else { return }
+    /// Away from everything else. A tool that could not be updated still works, and a log
+    /// that could not be tidied is tidied the next time.
+    private func upkeep(now: Date = Date()) {
+        guard upkeepTask == nil, !busy, !setup.busy, !showOnboarding, lastUpkeep.map({ now.timeIntervalSince($0) > 3_600 }) ?? true else { return }
         let updater = RuntimeUpdater(root: engine.root)
-        lastToolUpdate = now
-        toolUpdate = Task { [weak self] in
+        lastUpkeep = now
+        upkeepTask = Task { [weak self] in
+            await Task.detached(priority: .utility) { _ = try? WorkHistory(root: updater.root).trim(now: now) }.value
             for agent in updater.due(now: now) { _ = try? await updater.update(agent) }
-            self?.toolUpdate = nil
+            self?.upkeepTask = nil
         }
     }
 

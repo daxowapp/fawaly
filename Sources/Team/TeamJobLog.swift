@@ -195,7 +195,7 @@ struct TeamJobLog: Sendable {
 
     private func database<T>(_ action: (OpaquePointer) throws -> T) throws -> T {
         try WorkLog(root: root).database { handle in
-            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL)", nil, nil, nil) == SQLITE_OK else { throw failure }
+            guard sqlite3_exec(handle, "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL); CREATE INDEX IF NOT EXISTS team_jobs_started ON team_jobs(started)", nil, nil, nil) == SQLITE_OK else { throw failure }
             return try action(handle)
         }
     }

@@ -102,7 +102,7 @@ extension EngineBridge {
         guard try works.work(id) != nil else { throw FawalyError.invalid("This long work is no longer saved.") }
         let log = TeamJobLog(root: configuration.root)
         var reviewed = 0
-        for job in try works.parts(id, .done).compactMap(\.job) where try log.get(job)?.latestReview == nil {
+        for job in try works.parts(id, .done).compactMap(\.job) where try log.get(job).map({ $0.latestReview == nil }) == true {
             _ = try review(id: job, decision: decision, summary: summary, verification: verification, score: score)
             reviewed += 1
         }
