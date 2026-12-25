@@ -1,0 +1,9 @@
+{
+  "name": "fawaly",
+  "displayName": "Fawaly",
+  "version": "0.1.0",
+  "description": "Lets every Claude Code cloud session hand work to the Fawaly team on your own Mac, so your other subscriptions do the writing and Claude spends fewer tokens.",
+  "author": { "name": "Daxow" },
+  "homepage": "https://daxow.com/fawaly",
+  "repository": "https://github.com/daxowapp/fawaly"
+}

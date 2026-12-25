@@ -1,0 +1,15 @@
+{
+  "description": "In cloud sessions, sends work to the Fawaly team before Claude writes it itself",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/cloud.py\" session-start || true", "timeout": 10 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/cloud.py\" prompt || true", "timeout": 10 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "^(Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit)$|^mcp__.*fawaly.*__delegate$",
+        "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/cloud.py\" post-tool-use || true", "timeout": 10 }] }
+    ]
+  }
+}

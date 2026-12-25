@@ -76,6 +76,8 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 - **It repairs itself.** At launch the app reinstalls a missing or damaged official tool and restores its launcher and hooks. **Fix everything** also reconnects your primary agent. Signing in and entering keys stay with you.
 - **Your GLM and MiniMax plans.** A plan key runs through Claude Code, one of the tools those plans support, instead of the pay-per-use API.
 
+**Cloud sessions reach your Mac.** A Claude plugin lets cloud sessions hand whole tasks to your Fawaly team on your Mac and get back a report and a patch. See the [cloud guide](Docs/Cloud.md) or its [Arabic version](Docs/Cloud.ar.md).
+
 ## What’s new in 0.7.1
 
 - **Your team comes first.** The primary agent is told to use the team before changing files. When your advisor policy is **Important**, the engine refuses the first project delegation of a session until the advisor has been consulted. A failed or busy advisor does not block the work.

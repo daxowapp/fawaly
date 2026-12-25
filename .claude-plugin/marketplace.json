@@ -1,0 +1,11 @@
+{
+  "name": "fawaly",
+  "owner": { "name": "Fawaly" },
+  "plugins": [
+    {
+      "name": "fawaly",
+      "source": "./Cloud/fawaly",
+      "description": "Lets every Claude cloud session hand work to the Fawaly team on your Mac."
+    }
+  ]
+}
