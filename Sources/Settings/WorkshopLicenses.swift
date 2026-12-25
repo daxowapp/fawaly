@@ -17,7 +17,7 @@ struct WorkshopLicenses: View {
                 Button(arabic ? "تم" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Picker(arabic ? "المكوّن" : "Component", selection: $selected) {
-                ForEach(files, id: \.self) { Text($0).tag($0) }
+                ForEach(files.segments(arabic: arabic), id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.segmented)
             ScrollView { Text(license).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 .environment(\.layoutDirection, .leftToRight)

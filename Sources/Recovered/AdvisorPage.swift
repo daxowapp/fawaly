@@ -59,7 +59,7 @@ struct AdvisorPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack { SectionHeader(title: AppPage.advisor.title(model.arabic), subtitle: model.state.team == nil ? model.text("اطلب رأي تاني في السؤال والسياق اللي تكتبهم هنا.", "Ask for a second opinion on the question and context you enter here.") : model.text("تابع الاستشارات والقرارات بين الأساسي ومستشاره.", "Follow consultations and decisions between your primary and its advisor."), ar: model.arabic, page: .advisor); Spacer() }
-                if let issue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.warning) }
                 if let team = model.state.team {
                     WorkshopCard {
                         VStack(alignment: .leading, spacing: 8) {
@@ -92,7 +92,7 @@ struct AdvisorPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(model.text("إمتى يستشير؟", "When to consult")).font(.headline)
                 Picker(model.text("الوضع", "Mode"), selection: Binding(get: { settings.mode }, set: { mode in run { try await model.updateAdvisors { $0.mode = mode } } })) {
-                    ForEach(AdvisorMode.allCases, id: \.self) { Text(AdvisorCopy.mode($0, arabic: model.arabic)).tag($0) }
+                    ForEach(Array(AdvisorMode.allCases).segments(arabic: model.arabic), id: \.self) { Text(AdvisorCopy.mode($0, arabic: model.arabic)).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().disabled(!model.loaded || model.busy)
                 Text(AdvisorCopy.modeDetail(settings.mode, arabic: model.arabic)).font(.callout)
                 Stepper(model.text("أقصى عدد جولات نقاش: \(settings.maxRounds)", "Discussion rounds at most: \(settings.maxRounds)"), value: Binding(get: { settings.maxRounds }, set: { n in run { try await model.updateAdvisors { $0.maxRounds = n } } }), in: AdvisorSettings.rounds)
@@ -147,7 +147,7 @@ struct AdvisorPage: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     if round.index > 1 { Text(model.text("الوكيل: ", "Agent: ") + round.prompt).font(.caption) }
                                     Text(model.text("المستشار (\(AdvisorCopy.round(round.status, arabic: true))): ", "Advisor (\(AdvisorCopy.round(round.status, arabic: false))): ") + (round.advice.isEmpty ? "—" : round.advice)).font(.caption).textSelection(.enabled)
-                                    if let note = round.note { Text(note).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+                                    if let note = round.note { Text(note).font(.caption).foregroundStyle(Workshop.warning).textSelection(.enabled) }
                                 }.padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Workshop.yellow.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                             }
                             if consult.status == .open { ConsultationActions(record: consult) }
@@ -186,7 +186,7 @@ struct AdvisorSeatSheet: View {
                     }
                     if !provider.isEmpty {
                         if needsSetup(provider) || models.isEmpty {
-                            Text(model.text("المساعد ده محتاج ربط أو موديل متاح قبل ما يبقى مستشار.", "Connect this service and choose an available model before making it an advisor.")).font(.callout).foregroundStyle(.orange)
+                            Text(model.text("المساعد ده محتاج ربط أو موديل متاح قبل ما يبقى مستشار.", "Connect this service and choose an available model before making it an advisor.")).font(.callout).foregroundStyle(Workshop.warning)
                             Button(model.text("كمّل ربط \(model.name(provider))…", "Set up \(model.name(provider))…")) { dismiss(); model.showProviderSheet = true }
                         } else {
                             Picker(model.text("الموديل", "Model"), selection: $selectedModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }
@@ -196,7 +196,7 @@ struct AdvisorSeatSheet: View {
                     Button(model.text("اربط خدمة جديدة…", "Connect another service…")) { dismiss(); model.showProviderSheet = true }
                 }
             }
-            if let issue { Text(issue).font(.caption).foregroundStyle(.orange) }
+            if let issue { Text(issue).font(.caption).foregroundStyle(Workshop.warning) }
             HStack {
                 Button(model.text("إلغاء", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(saving)
                 Spacer()

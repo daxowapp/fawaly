@@ -82,8 +82,7 @@ struct APIServiceEditor: View {
             Text(agent.label).font(.title2.weight(.semibold))
             if APIAssistant.plan(agent) != nil {
                 Picker(text("الحساب والدفع", "How you pay"), selection: $byPlan) {
-                    // A segmented control keeps its left-to-right order in Arabic.
-                    ForEach(arabic ? [false, true] : [true, false], id: \.self) { plan in
+                    ForEach([true, false].segments(arabic: arabic), id: \.self) { plan in
                         Text(plan ? text("اشتراكي", "My subscription") : text("الدفع حسب الاستخدام", "Pay per use")).tag(plan)
                     }
                 }.pickerStyle(.segmented)
@@ -149,7 +148,7 @@ struct APIServiceEditor: View {
                     Button(text("إزالة الربط والمفتاح", "Remove connection & key"), role: .destructive) { remove() }.disabled(working)
                 }
                 Spacer()
-                if working { ProgressView().controlSize(.small) }
+                if working { WorkshopSpinner() }
                 Button(text("حفظ واختبار", "Save & test")) { saveAndTest() }.disabled(working || model.isEmpty || needsPlanKey && key.isEmpty)
                 if authorizedKey { Button(text("احفظ الربط", "Save connection")) { saveAuthorizedConnection() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working || model.isEmpty) }
                 if localSettingsOnly { Button(text("احفظ الإعدادات", "Save settings")) { saveLocalSettings() }.buttonStyle(WorkshopPrimaryButtonStyle()).disabled(working) }

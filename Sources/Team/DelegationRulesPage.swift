@@ -171,7 +171,7 @@ struct DelegationRulesPage<Header: View>: View {
                 Text(model.text("اختار لكل نوع شغل مساعد أول يشيل أغلب التنفيذ المفوّض، ورتّب باقي المساعدين بعده.", "Choose a lead for each task type to handle most delegated work, then order the other assistants."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker(model.text("نوع المهمة", "Task type"), selection: $selectedKind) {
-                    ForEach(DelegationPolicy.Kind.ordered, id: \.self) { kind in
+                    ForEach(Array(DelegationPolicy.Kind.ordered).segments(arabic: model.arabic), id: \.self) { kind in
                         Text(kindTitle(kind)).tag(kind)
                     }
                 }.pickerStyle(.segmented)

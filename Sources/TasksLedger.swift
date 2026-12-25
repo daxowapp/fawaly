@@ -373,7 +373,7 @@ private struct LedgerEntryRow: View {
     @ViewBuilder private func changesSection(_ files: [String], total: Int) -> some View {
         if total == 0 {
             Label(model.text("العامل ده ما غيّرش أي ملف في المشروع.", "This worker did not change any project file."), systemImage: "exclamationmark.triangle")
-                .font(.callout).foregroundStyle(.orange)
+                .font(.callout).foregroundStyle(Workshop.warning)
         } else {
             DisclosureGroup(model.text("الملفات المتغيرة: \(total)", "Changed files: \(total)")) {
                 Text(files.joined(separator: "\n") + (total > files.count ? "\n… +\(total - files.count)" : ""))

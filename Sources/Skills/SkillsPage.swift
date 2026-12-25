@@ -44,8 +44,9 @@ struct SkillsPage: View {
                     Text(model.text("سكيلز على مقاس مشروعك", "Skills for your project")).font(.headline)
                     Text(model.text("اختار لكل مهارة: تثبيت لكل المشاريع على الماك، أو لمشروع تحدده. تعليماتك وإعدادات الفواعلي الحالية تفضل محفوظة. افتح محادثة جديدة في أجنتك بعد التثبيت.", "For each skill, choose all local projects or a specific project folder. Existing instructions and Fawaly settings stay intact. Start a new agent chat after installation.")).font(.callout)
                     Picker(model.text("اعرض حالة التثبيت في", "Show installation state for"), selection: $scope) {
-                        Text(model.text("المشروع المختار", "Selected project")).tag(SkillInstallScope.project)
-                        Text(model.text("كل المشاريع", "All projects")).tag(SkillInstallScope.allProjects)
+                        ForEach([SkillInstallScope.project, .allProjects].segments(arabic: model.arabic), id: \.self) {
+                            Text($0 == .project ? model.text("المشروع المختار", "Selected project") : model.text("كل المشاريع", "All projects")).tag($0)
+                        }
                     }.pickerStyle(.segmented).disabled(active != nil)
                     if scope == .project { HStack {
                         Label(directory?.lastPathComponent ?? model.text("اختار مشروعًا الأول", "Choose a project first"), systemImage: "folder")
@@ -57,7 +58,7 @@ struct SkillsPage: View {
                     TextField(model.text("ابحث عن Skill أو صاحبها", "Search skills or authors"), text: $query).textFieldStyle(.roundedBorder)
                     Toggle(model.text("اعرض المتسطّبة والموجودة بس", "Show installed and detected only"), isOn: $installedOnly)
                     if let active {
-                        HStack { ProgressView().controlSize(.small); Text(active).font(.caption); Spacer(); Button(model.text("إلغاء", "Cancel")) { operation?.cancel() } }
+                        HStack { WorkshopSpinner(); Text(active).font(.caption); Spacer(); Button(model.text("إلغاء", "Cancel")) { operation?.cancel() } }
                     }
                     if let feedback { Label(feedback, systemImage: "info.circle").font(.caption) }
                 }

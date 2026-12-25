@@ -41,7 +41,7 @@ struct PlanLimitsCard: View {
                         Spacer()
                         Text(model.text("مستخدم \(window.used)%", "\(window.used)% used")).monospacedDigit()
                     }.font(.callout)
-                    ProgressView(value: Double(window.used), total: 100).tint(window.used >= 90 ? Workshop.warning : Workshop.info).accessibilityHidden(true)
+                    WorkshopBar(fraction: Double(window.used) / 100, color: window.used >= 90 ? Workshop.warning : Workshop.info).accessibilityHidden(true)
                     if let renewal = window.renewal(arabic: model.arabic) { Text(renewal).font(.caption).foregroundStyle(Workshop.quiet) }
                 }.accessibilityElement(children: .combine)
             }

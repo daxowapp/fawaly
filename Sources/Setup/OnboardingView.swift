@@ -16,7 +16,7 @@ struct OnboardingView: View {
                 if !setup.editingTeam { Text("\(setup.step.rawValue + 1) / 5").monospacedDigit().foregroundStyle(.secondary) }
                 Button(model.arabic ? "English" : "العربية") { model.setArabic(!model.arabic) }
             }
-            if !setup.editingTeam { ProgressView(value: Double(setup.step.rawValue), total: 4).tint(Workshop.yellow) }
+            if !setup.editingTeam { WorkshopBar(fraction: Double(setup.step.rawValue) / 4, color: Workshop.yellow).accessibilityHidden(true) }
             ScrollView {
               Group {
                 switch setup.step {
@@ -119,7 +119,7 @@ struct OnboardingView: View {
     private var controls: some View {
         HStack {
             if setup.busy {
-                ProgressView().controlSize(.small)
+                WorkshopSpinner()
                 Text(model.text("لحظات…", "Working…")).font(.caption)
                 Button(model.text("إلغاء", "Cancel")) { setup.cancel() }
             } else if setup.editingTeam {
@@ -167,7 +167,7 @@ struct ConnectionStatus: View {
 
     var body: some View {
         HStack {
-            if busy { ProgressView().controlSize(.small) }
+            if busy { WorkshopSpinner() }
             else { Image(systemName: phase == .connected ? "checkmark.circle.fill" : "circle").foregroundStyle(phase == .connected ? Workshop.success : .secondary) }
             Text(agent.label).font(.callout.weight(.semibold))
             Spacer()

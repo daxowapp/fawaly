@@ -54,7 +54,7 @@ private struct TeamIssueRow: View {
     @ViewBuilder private var primarySignIn: some View {
         if setup.primarySigningIn {
             HStack {
-                ProgressView().controlSize(.small)
+                WorkshopSpinner()
                 Text(model.text("كمّل تسجيل الدخول في المتصفح", "Complete sign-in in your browser")).font(.caption)
                 if let url = setup.browserURL {
                     Button(model.text("افتح صفحة تسجيل الدخول", "Open sign-in page")) { NSWorkspace.shared.open(url) }
@@ -130,7 +130,7 @@ struct SetupCheckView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if model.repairingTeam {
                         HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
+                            WorkshopSpinner()
                             Text(model.repairStep?.text(arabic: model.arabic) ?? model.text("بنجهّز اللي ناقص…", "Repairing what is missing…"))
                             Button(model.text("إلغاء", "Cancel")) { model.cancelRepair() }
                         }
@@ -138,14 +138,15 @@ struct SetupCheckView: View {
                     ForEach(model.repairFailures, id: \.self) { failure in
                         Text((failure.issue.agent.map { $0.label + ": " } ?? "") + WorkshopCopy.brand(WorkshopCopy.report(failure.message, arabic: model.arabic))).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
-                    ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
+                    // What to do next comes before the list of what is already done.
                     if readiness.complete, model.offersFirstTask { FirstTaskView().padding(16).background(Workshop.yellow.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
                     if readiness.complete, let primary = model.state.team?.primary {
-                        Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.right.circle")
+                        Label(model.text("اقفل المحادثات المفتوحة في \(primary.label) وابدأ محادثة جديدة، عشان يستلم الفريق.", "Close the open chats in \(primary.label) and start a new one, so it picks up the team."), systemImage: "arrow.forward.circle")
                         if primary.takesDelegationRules {
                             Text(model.text("لازم تشوف أول سطر فيها: «الفواعلي شغّال».", "It should begin with “Sudo Interns is on”.")).font(.callout).foregroundStyle(.secondary)
                         }
                     }
+                    ForEach(Readiness.Step.allCases, id: \.self) { ReadinessStepView(step: $0, readiness: readiness, assistants: assistants, open: open) }
                 }.frame(maxWidth: .infinity, alignment: .topLeading)
             }
             HStack {
@@ -159,7 +160,7 @@ struct SetupCheckView: View {
             }
         }
         .padding(30)
-        .frame(width: 680, height: 560)
+        .frame(width: 680, height: 620)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)
         .interactiveDismissDisabled(setup.busy || model.movingApp)
         .onChange(of: setup.busy) { _, busy in if !busy { Task { await model.checkTeamHealth() } } }
@@ -209,7 +210,7 @@ private struct ReadinessStepView: View {
 
     @ViewBuilder private func icon(_ status: Readiness.Status) -> some View {
         switch status {
-        case .checking: ProgressView().controlSize(.small)
+        case .checking: WorkshopSpinner()
         case .waiting: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
         case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(Workshop.success)
         case .needs(let issues):
@@ -267,7 +268,7 @@ private struct AssistantReadinessRow: View {
                 Text(billing).font(.caption).foregroundStyle(paid ? Workshop.warning : .secondary)
                 Spacer()
                 if model.assistantTests[agent] == .running {
-                    ProgressView().controlSize(.small)
+                    WorkshopSpinner()
                     Text(model.text("بنجرّبه…", "Testing…")).font(.caption)
                 } else if !blocked {
                     if failure == nil, let answered = model.lastAnswer(agent) {

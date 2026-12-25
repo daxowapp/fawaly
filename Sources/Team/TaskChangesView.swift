@@ -101,7 +101,7 @@ struct TaskChangesView: View {
 
     @ViewBuilder private var diff: some View {
         switch content {
-        case nil: ProgressView().controlSize(.small)
+        case nil: WorkshopSpinner()
         case .text(let hunks):
             let rows = Self.rows(hunks), width = Self.width(rows)
             GeometryReader { space in
@@ -201,7 +201,7 @@ struct TaskChangesView: View {
     private var footer: some View {
         HStack(spacing: 10) {
             Button(actionTitle) { ask() }.disabled(working)
-            if working { ProgressView().controlSize(.small) }
+            if working { WorkshopSpinner() }
             if let message { Text(message).font(.caption).foregroundStyle(Workshop.quiet).lineLimit(2) }
             Spacer()
             if record.undone == nil {

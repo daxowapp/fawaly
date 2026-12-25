@@ -14,7 +14,7 @@ struct HealthAlertBanner: View {
     var body: some View {
         if model.movingApp {
             HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
+                WorkshopSpinner()
                 Text(model.text("بنقفل النسخة القديمة ونسيب الجديدة بس…", "Closing the old copy and keeping only the new one…")).font(.callout)
                 Spacer()
             }.padding(.horizontal, 24).padding(.vertical, 10)

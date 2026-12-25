@@ -28,7 +28,7 @@ struct NeedsYouCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     if model.repairingTeam || model.health == nil {
-                        ProgressView().controlSize(.small)
+                        WorkshopSpinner()
                         Text(model.repairingTeam ? model.repairStep?.text(arabic: model.arabic) ?? model.text("بنجهّز اللي ناقص…", "Repairing what is missing…") : model.text("بنفحص الفريق…", "Checking the team…")).font(.headline)
                     } else if needs.isEmpty {
                         Label(model.text("مفيش حاجة مستنياك", "Nothing needs you"), systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(Workshop.success)
@@ -102,7 +102,7 @@ struct FirstTaskView: View {
                 Button(model.text("ابعت أول مهمة", "Send the first task")) { model.startFirstTask() }.buttonStyle(WorkshopPrimaryButtonStyle())
             case .running(let since):
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
+                    WorkshopSpinner()
                     Text(worker.map { model.text("\($0.label) شغّال على أول مهمة", "\($0.label) is working on your first task") } ?? model.text("بنسلّم أول مهمة…", "Handing over your first task…")).font(.headline)
                     Spacer()
                     Text(since, style: .timer).font(.callout.monospacedDigit()).foregroundStyle(Workshop.quiet)
@@ -149,12 +149,12 @@ struct WeekCard: View {
                     Button(model.text("افتح الشغل", "Open work")) { open(.worklog) }
                 }
                 let week = model.week
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 4), spacing: 10) {
+                HStack(spacing: 10) {
                     number(week.finished, model.text("مهمة خلصت", "tasks finished"))
                     number(week.takenOver, model.text("كمّلها عامل تاني", "taken over by another worker"))
                     number(week.sentBack, model.text("رجعت من المراجعة", "sent back in review"))
                     number(week.unfinished, model.text("ما كملتش", "not finished"))
-                }
+                }.fixedSize(horizontal: false, vertical: true)
                 if !week.shares.isEmpty {
                     VStack(alignment: .leading, spacing: 7) {
                         ForEach(week.shares, id: \.worker) { share in
@@ -179,7 +179,7 @@ struct WeekCard: View {
             Text("\(value)").font(.title2.weight(.semibold).monospacedDigit())
             Text(label).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(10).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
     }
 
@@ -213,29 +213,39 @@ struct WeekCard: View {
 struct RelayView: View {
     @EnvironmentObject private var model: AppModel
     @State private var kind = DelegationPolicy.Kind.general
-    @State private var found: (workers: [EngineAgent], end: String)?
+    @State private var found: [EngineAgent]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(model.text("مين هيستلم لو حد وقف؟", "Who takes over if one stops?")).font(.headline)
             Text(model.text("ده اللي هيحصل لو بعتّ مهمة دلوقتي. مفيش حاجة بتتبعت ومفيش حاجة بتتصرف.", "This is what happens to a task sent now. Nothing is sent and nothing is spent.")).font(.caption).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
-            Picker(model.text("نوع الشغل", "Kind of work"), selection: $kind) { ForEach(DelegationPolicy.Kind.allCases, id: \.self) { Text($0.title(arabic: model.arabic)).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+            Picker(model.text("نوع الشغل", "Kind of work"), selection: $kind) { ForEach(Array(DelegationPolicy.Kind.allCases).segments(arabic: model.arabic), id: \.self) { Text($0.title(arabic: model.arabic)).tag($0) } }.pickerStyle(.segmented).labelsHidden()
             if let found {
-                ForEach(Array(found.workers.enumerated()), id: \.element) { index, worker in
+                ForEach(Array(found.enumerated()), id: \.element) { index, worker in
                     HStack(spacing: 10) {
                         Text("\(index + 1)").font(.callout.weight(.bold).monospacedDigit()).frame(width: 26, height: 26).background(index == 0 ? Workshop.yellow.opacity(0.3) : .primary.opacity(0.055), in: Circle())
-                        Text(index == 0 ? model.text("\(worker.label) يستلم", "\(worker.label) gets it") : model.text("لو \(found.workers[index - 1].label) وقف، \(worker.label) يكمّل", "If \(found.workers[index - 1].label) stops, \(worker.label) goes on")).font(.callout)
+                        Text(index == 0 ? model.text("\(worker.label) يستلم", "\(worker.label) gets it") : model.text("لو \(found[index - 1].label) وقف، \(worker.label) يكمّل", "If \(found[index - 1].label) stops, \(worker.label) goes on")).font(.callout)
                     }
                 }
-                if !found.end.isEmpty { Text(WorkshopCopy.brand(found.end)).font(.callout).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true) }
-                else if kind == .design, model.state.team?.designer != nil { last(model.text("شغل التصميم بيستنى مستشار التصميم. محدش بيعمله مكانه.", "Design work waits for your design advisor. Nobody does it in its place.")) }
+                let designer = kind == .design ? model.state.team?.designer : nil
+                if found.isEmpty {
+                    Text(designer.map { model.text("\($0.label) مش هيقدر يستلم شغل التصميم دلوقتي، ومحدش بيعمله مكانه.", "\($0.label) cannot take design work now, and nobody does it in its place.") } ?? model.text("محدش يقدر يستلم الشغل ده دلوقتي.", "Nobody can take this work now."))
+                        .font(.callout).foregroundStyle(Workshop.warning).fixedSize(horizontal: false, vertical: true)
+                } else if designer != nil { last(model.text("شغل التصميم بيستنى مستشار التصميم. محدش بيعمله مكانه.", "Design work waits for your design advisor. Nobody does it in its place.")) }
                 else { last(model.text("بعد كده المهمة بترجع للأساسي ويقولك.", "After that the task goes back to your primary, which tells you.")) }
-                let out = model.crew.filter { $0.place != nil && !found.workers.contains($0.agent) }
-                if kind != .design, !out.isEmpty {
+                let out = model.crew.filter { member in !found.contains(member.agent) && (designer == nil ? member.place != nil : member.agent == designer) }
+                if !out.isEmpty {
                     Divider()
-                    ForEach(out) { Text($0.agent.label + ": " + $0.text(arabic: model.arabic)).font(.caption).foregroundStyle(Workshop.quiet).lineLimit(2) }
+                    ForEach(out) { member in
+                        // Two texts, because a line that begins with a Latin name runs from the left.
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(member.agent.label).fontWeight(.semibold).fixedSize()
+                            Text(member.text(arabic: model.arabic)).foregroundStyle(Workshop.quiet).lineLimit(2)
+                        }.font(.caption).accessibilityElement(children: .combine)
+                    }
+                    if found.isEmpty, model.health?.contains(where: \.needsUser) == true { ReadinessButton() }
                 }
-            } else { ProgressView().controlSize(.small) }
+            } else { WorkshopSpinner() }
         }
         .padding(18).frame(width: 430, alignment: .topLeading)
         .environment(\.layoutDirection, model.arabic ? .rightToLeft : .leftToRight)

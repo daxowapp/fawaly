@@ -7,7 +7,7 @@ struct RunningWorkerControls: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
+            WorkshopSpinner()
             Text(job.started, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Workshop.quiet)
             Spacer()
             Button(role: .destructive) {

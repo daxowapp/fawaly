@@ -175,7 +175,9 @@ final class AppModel: ObservableObject {
         await refreshCooldowns()
         await refreshPulse()
         guard let logs = snapshot.logs else { return }
-        await refreshWeek()
+        // Long work ends a part every few seconds, so only the others are news at once.
+        let ended = { (jobs: [TeamJob]) in Set(jobs.filter { $0.finished != nil && $0.part == nil }.map(\.id)) }
+        await refreshWeek(now: Date(), atOnce: ended(logs.jobs) != ended(teamJobs))
         for job in logs.jobs where job.finished != nil && job.handedTo == nil && !logs.longWork.contains(where: { $0.id == job.part?.batch }) {
             guard notified.insert(job.id).inserted, let finished = job.finished,
                   finished >= monitoringStarted, state.preferences?.notifications == true else { continue }
@@ -195,8 +197,8 @@ final class AppModel: ObservableObject {
     }
 
     /// It reads the whole week, so not at every change.
-    private func refreshWeek(now: Date = Date()) async {
-        guard now.timeIntervalSince(lastWeek) > 60 else { return }
+    private func refreshWeek(now: Date, atOnce: Bool) async {
+        guard atOnce || now.timeIntervalSince(lastWeek) > 60 else { return }
         lastWeek = now
         let root = engine.root
         if let latest = await Task.detached(priority: .utility, operation: { WeekReport.read(root: root, now: now) }).value, latest != week { week = latest }
@@ -230,10 +232,9 @@ final class AppModel: ObservableObject {
 
     /// Who gets a task of this kind now, who gets it when that one stops, and so on. The
     /// same choice a real task gets, but nothing is sent.
-    func relay(_ kind: DelegationPolicy.Kind) async -> (workers: [EngineAgent], end: String) {
-        let bridge = EngineBridge(configuration: engine, client: state.team?.primary), arabic = arabic
-        let found = await Task.detached(priority: .userInitiated) { bridge.relay(kind) }.value
-        return (found.workers, found.end.isEmpty ? "" : WorkshopCopy.report(found.end, arabic: arabic))
+    func relay(_ kind: DelegationPolicy.Kind) async -> [EngineAgent] {
+        let bridge = EngineBridge(configuration: engine, client: state.team?.primary)
+        return await Task.detached(priority: .userInitiated) { bridge.relay(kind).workers }.value
     }
 
     /// Hundreds of parts are one piece of news: that all of it ended, or that it needs the user.

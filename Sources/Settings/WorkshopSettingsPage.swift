@@ -23,12 +23,12 @@ struct WorkshopSettingsPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.text("على ذوقك", "Make it yours")).font(.headline)
                     Picker(model.text("لغة الورشة", "Workshop language"), selection: Binding(get: { model.arabic }, set: model.setArabic)) {
-                        Text("العربية").tag(true); Text("English").tag(false)
+                        ForEach([true, false].segments(arabic: model.arabic), id: \.self) { Text($0 ? "العربية" : "English").tag($0) }
                     }.pickerStyle(.segmented)
                     Picker(model.text("شكل الورشة", "Appearance"), selection: Binding(get: { preferences.appearance ?? "system" }, set: { value in save { $0.appearance = value == "system" ? nil : value } })) {
-                        Text(model.text("زي النظام", "System")).tag("system")
-                        Text(model.text("فاتح", "Light")).tag("light")
-                        Text(model.text("داكن", "Dark")).tag("dark")
+                        ForEach(["system", "light", "dark"].segments(arabic: model.arabic), id: \.self) {
+                            Text($0 == "system" ? model.text("زي النظام", "System") : $0 == "light" ? model.text("فاتح", "Light") : model.text("داكن", "Dark")).tag($0)
+                        }
                     }.pickerStyle(.segmented)
                     Toggle(model.text("نبّهني لما العامل يخلص", "Notify me when a worker finishes"), isOn: Binding(get: { preferences.notifications }, set: setNotifications))
                         .disabled(requestingNotifications || sendingTestNotification)
@@ -36,7 +36,7 @@ struct WorkshopSettingsPage: View {
                         HStack {
                             Button(model.text("جرّب تنبيه", "Send test notification")) { testNotification() }
                                 .disabled(sendingTestNotification)
-                            if sendingTestNotification { ProgressView().controlSize(.small) }
+                            if sendingTestNotification { WorkshopSpinner() }
                         }
                     }
                     if let notificationFeedback { Text(notificationFeedback).font(.caption).foregroundStyle(.secondary) }
@@ -57,7 +57,7 @@ struct WorkshopSettingsPage: View {
                     HStack {
                         Button(model.text("راجع الحسابات دلوقتي", "Check accounts now")) { Task { await model.checkAccountsNow() } }
                             .disabled(model.checkingAccounts || model.showOnboarding || model.teamJobs.contains(where: { $0.status == "running" }))
-                        if model.checkingAccounts { ProgressView().controlSize(.small) }
+                        if model.checkingAccounts { WorkshopSpinner() }
                     }
                     if let summary = model.accountCheckSummary { Text(summary).font(.caption) }
                 }

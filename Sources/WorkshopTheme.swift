@@ -18,7 +18,7 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .usage: arabic ? "الاستخدام والحدود" : "Usage & limits"
         case .settings: arabic ? "الإعدادات" : "Settings"
         case .hires: arabic ? "موديلات المساعدين" : "Assistant models"
-        case .skills: "Skills"
+        case .skills: arabic ? "المهارات" : "Skills"
         case .daily: arabic ? "أخبار المبرمجين اليومية" : "Developer Daily"
         case .contest: arabic ? "مقارنة المساعدين" : "Compare assistants"
         }

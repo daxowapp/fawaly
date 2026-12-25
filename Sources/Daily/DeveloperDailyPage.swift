@@ -159,7 +159,7 @@ struct DeveloperDailyPage: View {
     @ViewBuilder private var refreshControls: some View {
         Label(model.text("فكرة مفيدة لوردية النهارده", "One useful idea for today's shift"), systemImage: "newspaper").font(.headline)
         Spacer(minLength: 0)
-        if daily.working { ProgressView().controlSize(.small).accessibilityLabel(model.text("بنحدّث الأخبار", "Refreshing news")) }
+        if daily.working { WorkshopSpinner().accessibilityLabel(model.text("بنحدّث الأخبار", "Refreshing news")) }
         Button(model.text("تحديث الأخبار", "Refresh news")) { refreshID += 1 }.disabled(daily.working)
     }
     private var topicFilter: some View {

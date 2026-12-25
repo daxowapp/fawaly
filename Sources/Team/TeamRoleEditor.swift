@@ -11,7 +11,7 @@ struct TeamRoleEditor: View {
             Text(model.text("اختار فريقك", "Choose your team")).font(.title2.weight(.semibold))
             Text(model.text("هتكمّل شغلك في تطبيق أجنتك المعتاد. الأساسي يقود الشغل، والمستشار يديله رأي مستقل، والفواعلي ينفّذوا الأجزاء اللي يفوّضها لهم، ومستشار التصميم يستلم كل شغل الواجهة (UI/UX).", "Keep working in your usual agent app. Your primary leads the work, an advisor provides an independent opinion, workers handle delegated tasks, and a design advisor takes all interface work (UI/UX).")).font(.callout).foregroundStyle(.secondary)
             Picker(model.text("الأجنت الأساسي", "Primary agent"), selection: Binding(get: { team.primary }, set: { team.choosePrimary($0) })) {
-                ForEach(EngineAgent.primaryAgents, id: \.self) { Text($0.label).tag($0) }
+                ForEach(EngineAgent.primaryAgents.segments(arabic: model.arabic), id: \.self) { Text($0.label).tag($0) }
             }.pickerStyle(.segmented)
             Picker(model.text("مستشاره", "Its advisor"), selection: Binding(get: { team.advisor }, set: { value in
                 team.advisor = value

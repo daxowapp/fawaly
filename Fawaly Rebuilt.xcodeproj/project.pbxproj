@@ -691,6 +691,13 @@
 			"path" = "Sources/Team/WorkerControls.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"8A14B496B67231D3FA7773D8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "WorkshopControls.swift";
+			"path" = "Sources/WorkshopControls.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"E80FA70F64AA76E36F39AF89" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -1301,6 +1308,7 @@
 				"5F88F5E3AA636324E5D5FD7E",
 				"7FB6FA658B43A35C0943DC08",
 				"D9A610E81BA0982BDB4D8281",
+				"8A14B496B67231D3FA7773D8",
 				"E80FA70F64AA76E36F39AF89",
 				"6146EBB0FD4BB9E6E0612530",
 				"AA8BBF4EC163EE3B533C9360",
@@ -1980,6 +1988,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "D9A610E81BA0982BDB4D8281";
 		};
+		"DC6BC5967FCE816E64C8FF7C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8A14B496B67231D3FA7773D8";
+		};
 		"021CD44B2CFAEB3556E4756C" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "E80FA70F64AA76E36F39AF89";
@@ -2106,6 +2118,7 @@
 				"14C4142D61FA24EEBD41656C",
 				"24E0ACBDA58CD38B76829C5D",
 				"A26ED39BD42D690474A9999A",
+				"DC6BC5967FCE816E64C8FF7C",
 				"021CD44B2CFAEB3556E4756C",
 				"D5CBF7E214A4CAE32C3A2E9E",
 				"29C52FDF8BC1BEC6A53750D5",

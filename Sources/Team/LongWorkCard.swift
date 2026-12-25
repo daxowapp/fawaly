@@ -57,7 +57,7 @@ private struct LongWorkRow: View {
                 Text(status.label(arabic: model.arabic)).font(.caption.weight(.medium)).foregroundStyle(color).fixedSize()
                     .padding(.horizontal, 9).padding(.vertical, 3).background(color.opacity(0.12), in: Capsule())
             }
-            LongWorkBar(fraction: progress.fraction, color: color)
+            WorkshopBar(fraction: progress.fraction, color: color)
                 .accessibilityElement().accessibilityLabel(work.title).accessibilityValue(status.summary(arabic: model.arabic))
             Text(status.summary(arabic: model.arabic)).font(.callout.monospacedDigit()).foregroundStyle(Workshop.quiet)
             if let waiting = work.waiting, work.state == .running {
@@ -109,21 +109,5 @@ struct LongWorkFix: View {
         } else if work.waiting?.reason == .workers {
             Button { model.requestedPage = .contractors } label: { Text(model.text("افتح المساعدين", "Open assistants")).fontWeight(.semibold) }
         }
-    }
-}
-
-/// The system's own bar takes neither the state's colour nor a track that shows in the dark.
-private struct LongWorkBar: View {
-    let fraction: Double
-    let color: Color
-    private let height: CGFloat = 7
-
-    var body: some View {
-        GeometryReader { space in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Workshop.quiet.opacity(0.32))
-                if fraction > 0 { Capsule().fill(color).frame(width: max(height, space.size.width * min(1, fraction))) }
-            }
-        }.frame(height: height)
     }
 }
