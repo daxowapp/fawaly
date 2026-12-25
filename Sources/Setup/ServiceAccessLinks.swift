@@ -28,6 +28,8 @@ struct ServiceAccessLinks: View {
         case .openrouter: return [link("مفاتيح وحساب OpenRouter", "OpenRouter account & keys", "https://openrouter.ai/settings/keys"), link("الموديلات والأسعار", "Models & pricing", "https://openrouter.ai/models")]
         case .ollama: return [link("تنزيل وتجهيز Ollama", "Set up Ollama", "https://ollama.com/download")]
         case .lmstudio: return [link("تنزيل وتجهيز LM Studio", "Set up LM Studio", "https://lmstudio.ai/download")]
+        // Programs that only lead the team have no service account here.
+        case .cursor, .copilot, .devin, .zed, .otherTool: return []
         case .openAIAPI, .anthropicAPI:
             if endpoint?.host == "api.openai.com" { return [link("حساب OpenAI ومفاتيح API", "OpenAI API account & keys", "https://platform.openai.com/api-keys")] }
             if endpoint?.host == "api.anthropic.com" { return [link("حساب Anthropic ومفاتيح API", "Anthropic API account & keys", "https://console.anthropic.com/settings/keys")] }
