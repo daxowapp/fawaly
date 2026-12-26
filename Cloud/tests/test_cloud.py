@@ -163,10 +163,21 @@ class Hooks(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.folder = self.temporary.name
 
+    def hook_command(self, event):
+        with open(os.path.join(PLUGIN, "hooks", "hooks.json")) as file:
+            declared = json.load(file)["hooks"]
+        for group in declared.values():
+            for entry in group:
+                for hook in entry["hooks"]:
+                    command = [hook["command"]] + [arg.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN) for arg in hook["args"]]
+                    if command[-1] == event:
+                        return command
+        raise AssertionError("no hook declared for " + event)
+
     def run_hook(self, event, remote="true", **data):
         environment = dict(os.environ, TMPDIR=self.folder, CLAUDE_CODE_REMOTE=remote)
         data = dict({"session_id": "s1", "cwd": self.folder}, **data)
-        done = subprocess.run([sys.executable, os.path.join(PLUGIN, "hooks", "cloud.py"), event], input=json.dumps(data), text=True, stdout=subprocess.PIPE, env=environment, check=True)
+        done = subprocess.run(self.hook_command(event), input=json.dumps(data), text=True, stdout=subprocess.PIPE, env=environment, check=True)
         return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout else None
 
     def steps(self, number, tool="Read", **options):
@@ -185,6 +196,16 @@ class Hooks(unittest.TestCase):
         self.assertEqual(self.steps(12, remote=""), [False] * 12)
         self.assertIsNone(self.run_hook("session-start", remote=""))
         self.assertIn("delegate", self.run_hook("session-start")["additionalContext"])
+
+    def test_failures_exit_zero_with_empty_stdout(self):
+        environment = dict(os.environ, TMPDIR=self.folder, CLAUDE_CODE_REMOTE="true")
+        base = self.hook_command("prompt")[:-1]
+        cases = [(["prompt"], "{broken"), (["prompt"], ""), (["unknown-event"], "{}"), ([], "{}")]
+        for arguments, given in cases:
+            with self.subTest(arguments=arguments, given=given):
+                done = subprocess.run(base + arguments, input=given, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
+                self.assertEqual(done.returncode, 0)
+                self.assertEqual(done.stdout, "")
 
 
 if __name__ == "__main__":

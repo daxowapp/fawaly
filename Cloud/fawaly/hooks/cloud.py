@@ -65,10 +65,14 @@ def respond(event, data):
 
 
 if __name__ == "__main__":
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and len(sys.argv) == 2:
-        try:
-            answer = respond(sys.argv[1], json.load(sys.stdin))
-        except Exception:
-            answer = None
-        if answer:
-            print(json.dumps(answer))
+    # Without the shell's "|| true" the hook itself must always exit 0 and stay silent on failure.
+    try:
+        if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and len(sys.argv) == 2:
+            try:
+                answer = respond(sys.argv[1], json.load(sys.stdin))
+            except Exception:
+                answer = None
+            if answer:
+                print(json.dumps(answer))
+    except BaseException:
+        pass
