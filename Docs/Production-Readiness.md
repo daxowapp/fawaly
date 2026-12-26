@@ -2,7 +2,16 @@
 
 ## Release decision
 
-**Update: version 0.7.1 (build 30) is published as a public preview, with a signed update feed. A clean-Mac install and a real signed upgrade have not been verified yet. The rest of this report describes build 29.**
+**Update 2026-12-26: version 1.2.0 (build 42, commit a8a01f0) is the public release for Mac, with a signed update feed.** It is no longer a preview. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0).
+
+- 341 tests passed on GitHub's Apple Silicon and Intel runners on the released commit.
+- The ZIP passes strict signature, staple and Gatekeeper checks. Its Sparkle signature matches the public key in the app. It downloads without signing in, with the published checksum.
+- An installed 1.1.0 (41) updated itself to it from inside the app. Team, order, rules and accounts were unchanged, and only one copy was left.
+- Data written by 0.7.1 was opened with this version's stores: nothing was lost, and a second opening changed nothing more.
+- A real task from Claude Code went to MiniMax, whose plan was used up, and Kimi finished it. All 11 pages and tabs were opened.
+- Not verified: a separate clean Mac, a physical Intel Mac, and an installed 0.7.1 updating itself.
+
+The rest of this report describes build 29.
 
 **Notarized release candidate verified on the current Mac.** Apple issued a Developer ID Application identity and accepted the universal build 29 archive submitted using Xcode. The exported app and the copy extracted from the download ZIP pass strict signature, stapled ticket and Gatekeeper checks. The extracted app was moved into Applications with Finder, opened there and retained the existing workshop and saved account statuses. The installer ZIP and signed update feed were prepared locally for this build.
 

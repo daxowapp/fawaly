@@ -4,11 +4,11 @@ Fawaly is free software under AGPL-3.0-or-later. The official app stays free. Pr
 
 ## First signed release
 
-The earlier local preview uses an Apple Development certificate for stable local identity and intentionally refuses in-app replacement. CI builds are ad-hoc signed. Build 29 now has a notarized Developer ID release candidate that opens from Applications on the current Mac. Version 0.7.1 (build 30) is published with a signed update feed. Once published, subsequent updates use Sparkle 2.10.1 with the embedded Ed25519 public key. Update checks are manual, do not send workshop files, and never start while workers, comparisons or setup are active. An exclusive cross-process lease prevents new jobs until the update dialog finishes, or until a pending installation restarts the app.
+The earlier local preview uses an Apple Development certificate for stable local identity and intentionally refuses in-app replacement. CI builds are ad-hoc signed. Build 29 now has a notarized Developer ID release candidate that opens from Applications on the current Mac. Version 0.7.1 (build 30) was the first one published with a signed update feed, and 1.2.0 (build 42) follows it. Once published, subsequent updates use Sparkle 2.10.1 with the embedded Ed25519 public key. The app looks for a newer version when it starts and a few times a day, and installs one only when the user asks. Update checks do not send workshop files, and never start while workers, comparisons or setup are active. An exclusive cross-process lease prevents new jobs until the update dialog finishes, or until a pending installation restarts the app.
 
 The publisher's update signing key was generated with Sparkle's official `generate_keys` tool and is stored in the login Keychain under account `com.daxow.fawaly.updates`. Only its public verification key is committed. Fork publishers must use their own key and feed. Keep a secure recovery copy of publisher signing material outside the repository.
 
-The current Mac has a verified Developer ID Application identity. Xcode notarization, the stapled ZIP extraction and same-Mac launch passed. A clean-machine install and a real signed upgrade from 0.7.0 have not been verified yet. The 0.7.1 ZIP and update feed are published. The local development preview is not a distribution artifact.
+The current Mac has a verified Developer ID Application identity. Xcode notarization, the stapled ZIP extraction and same-Mac launch passed. On 2026-12-26 an installed 1.1.0 updated itself to the notarized 1.2.0 through a signed feed. A clean-machine install has not been verified yet. The local development preview is not a distribution artifact.
 
 ## Maintainer packaging
 

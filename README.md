@@ -22,7 +22,7 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 
 **The official app is free and will remain free.** No app subscription, paid unlocks, or artificial feature tiers. AI provider accounts, subscriptions, and usage are separate and subject to each provider’s terms. The interns are free; their providers still keep a tab.
 
-> **Public preview.** Apple notarized the direct Mac build. We tested it on the development Mac and ran 165 tests on each architecture in CI. Clean-Mac installation and a signed automatic upgrade still need verification. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v0.7.1) · [Readiness report](Docs/Production-Readiness.md).
+> **Version 1.2.0, signed and notarized by Apple.** 341 tests pass on Apple Silicon and Intel. An installed copy updated itself to it on the development Mac and finished a real task. Installation on a separate, clean Mac has not been tested yet. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0)
 
 ## Two names, one crew
 
