@@ -1,16 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
-    <title>Fawaly updates</title>
+    <title>Sudo Interns signed updates</title>
     <link>https://daxow.com/fawaly</link>
-    <description>Official free Fawaly releases. Signed release enclosures appear here after notarization.</description>
-    <language>en</language>
     <item>
-      <title>Sudo Interns 0.7.1</title>
-      <sparkle:version>30</sparkle:version>
-      <sparkle:shortVersionString>0.7.1</sparkle:shortVersionString>
+      <title>Sudo Interns 1.2.0</title>
+      <sparkle:version>42</sparkle:version>
+      <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/daxowapp/fawaly/releases/download/v0.7.1/Sudo-Interns-0.7.1.zip" length="28213410" type="application/octet-stream" sparkle:edSignature="hSUslidcYITIGniPDABuwcgjJVz4GCRetN/ql96oDMniM2aKN0B+crWsGqct1oqKNt+bO4hmucqwPQKkKmizDQ==" />
+      <enclosure url="https://github.com/daxowapp/fawaly/releases/download/v1.2.0/Sudo-Interns-1.2.0.zip" length="28318124" type="application/octet-stream" sparkle:edSignature="axEwkT1Y8teHEDcQZSw90UMskUzP21BmlhYupmXDTJ8r97qe64aYdgwT1l9DhpNppEJLxhgtY7/TfeXfNOnODA==" />
     </item>
   </channel>
 </rss>
