@@ -68,3 +68,66 @@ private struct LimitFixture {
     let said = WorkshopCopy.report(LimitFixture.refusal, arabic: true)
     #expect(said.contains("حد الاشتراك خلص") && said.contains("5-hour"))
 }
+
+/// A plan with its week used up for five more days.
+private func spentWeek(_ used: Int = 100, resets: Date) -> PlanLimits {
+    PlanLimits(windows: [.init(minutes: 300, used: 0, resets: Date() + 3_600), .init(minutes: 10_080, used: used, resets: resets)])
+}
+
+@Test func aUsedUpWeekRestsUntilTheProviderSaysItStartsOver() async throws {
+    let fixture = try LimitFixture(workers: [.minimax, .kimi]); defer { fixture.remove() }
+    let resets = Date() + 5 * 86_400, configuration = fixture.configuration
+    try APIAssistantStore(root: fixture.root).save(.suggested(.minimax))
+    let bridge = EngineBridge(configuration: configuration, client: .claude, worker: { agent, _, _, _ in
+        if agent == .minimax { throw FawalyError.invalid(LimitFixture.refusal) }
+        return agent.rawValue
+    }, ready: { _ in true }, limits: { $0 == .minimax ? spentWeek(resets: resets) : nil })
+    #expect(try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil).finalMessage == "kimi")
+    #expect(configuration.cooldown(.minimax, now: Date() + 4 * 86_400)?.stated == true, "half an hour later it would be asked in vain")
+}
+
+@Test func aPlanSeenAsUsedUpGetsNoTaskAtAll() async throws {
+    let fixture = try LimitFixture(workers: [.minimax, .kimi]); defer { fixture.remove() }
+    let configuration = fixture.configuration, resets = Date() + 5 * 86_400
+    try APIAssistantStore(root: fixture.root).save(.suggested(.minimax))
+    configuration.noteLimits(.minimax, spentWeek(resets: resets))
+    #expect(try await fixture.bridge(limited: [.minimax]).delegate(brief: "x", cwd: nil, provider: nil, timeout: nil).finalMessage == "kimi|x")
+    #expect(try TeamJobLog(root: fixture.root).recent().map(\.worker) == [.kimi], "it was not tried first")
+    let rest = try #require(configuration.cooldown(.minimax))
+    #expect(abs(rest.until.timeIntervalSince(resets)) < 1)
+    let member = CrewMember.member(.minimax, place: 1, jobs: [], cooldowns: [.minimax: rest], issues: [])
+    #expect(member.label(arabic: true) != "جاهز" && member.text(arabic: true).contains(WorkshopCopy.day(resets, arabic: true)), "the day is said, not only the time")
+}
+
+@Test func aRestEndsWhenTheProviderShowsUseAgain() async throws {
+    let fixture = try LimitFixture(workers: [.minimax]); defer { fixture.remove() }
+    let configuration = fixture.configuration, now = Date(), resets = now + 5 * 86_400
+    configuration.noteLimits(.minimax, spentWeek(resets: resets), now: now)
+    await configuration.settleRests(now: now + 60) { _ in Issue.record("it was asked a minute ago"); return nil }
+    await configuration.settleRests(now: now + 700) { _ in nil }
+    #expect(configuration.cooldown(.minimax, now: now + 700) != nil, "no answer is no news")
+    await configuration.settleRests(now: now + 1_400) { _ in spentWeek(40, resets: resets) }
+    #expect(configuration.lastCooldown(.minimax) == nil, "the plan was raised")
+}
+
+@Test func aRefusalThatTheNumbersDoNotExplainKeepsItsOwnRest() async throws {
+    let fixture = try LimitFixture(workers: [.minimax]); defer { fixture.remove() }
+    let configuration = fixture.configuration, now = Date()
+    try APIAssistantStore(root: fixture.root).save(.suggested(.minimax))
+    _ = try? await configuration.notingCooldown(.minimax) { throw FawalyError.invalid(LimitFixture.refusal) }
+    #expect(configuration.lastCooldown(.minimax)?.reason == .plan)
+    await configuration.settleRests(now: now) { _ in spentWeek(40, resets: now + 86_400) }
+    #expect(configuration.cooldown(.minimax, now: now + 60)?.stated == nil, "half an hour as before")
+    #expect(configuration.cooldown(.minimax, now: now + 60) != nil && configuration.lastCooldown(.minimax)?.asked != nil)
+    // Once that half hour is over, the provider is asked before a task is spent on it.
+    await configuration.settleRests(now: now + 1_900) { _ in spentWeek(resets: now + 86_400) }
+    #expect(configuration.cooldown(.minimax, now: now + 80_000)?.stated == true)
+}
+
+@Test func aLimitThatOnlyTimeEndsOffersNothingToFix() async throws {
+    #expect(!TeamIssue(problem: .planLimit, agent: .minimax).fixable && TeamIssue(problem: .signInNeeded, agent: .minimax).fixable)
+    let fixture = try LimitFixture(workers: [.codex], designer: .kimi); defer { fixture.remove() }
+    #expect(fixture.bridge(limited: []).designerAdvice(arabic: false).contains("Fix now"))
+    _ = try? await fixture.bridge(limited: [.kimi]).delegate(brief: "x", cwd: nil, provider: nil, timeout: nil, kind: "design")
+    #expect(!fixture.bridge(limited: []).designerAdvice(arabic: false).contains("Fix now"))
+}

@@ -146,11 +146,16 @@ struct TeamJobLog: Sendable {
     }
 
     /// Closes jobs whose process ended without saying so, such as after a restart. A
-    /// running worker holds its assistant's lock, so a free lock means it is gone.
+    /// running worker holds its assistant's lock, so a free lock means it is gone. The lock
+    /// has room for one job, so of several only the newest can still be under way.
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
         // A job is logged moments before its worker takes the lock.
         let settled = now.addingTimeInterval(-60)
         func open() -> [TeamJob] { ((try? running()) ?? []).filter { $0.started < settled } }
+        for (_, jobs) in Dictionary(grouping: open(), by: \.worker) {
+            guard let newest = jobs.max(by: { $0.started < $1.started }) else { continue }
+            for job in jobs where job.id != newest.id && (try? get(job.id))?.status == "running" { interrupt(job) }
+        }
         for agent in Set(open().map(\.worker)) {
             guard let locks = try? configuration.lockAssistant(agent) else { continue }
             defer { locks.forEach { release(lock: $0) } }

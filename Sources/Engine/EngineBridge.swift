@@ -7,19 +7,22 @@ struct EngineBridge: Sendable {
     let client: EngineAgent?
     let worker: @Sendable (EngineAgent, String, URL?, Int) async throws -> String
     let ready: @Sendable (EngineAgent) -> Bool
+    let limits: @Sendable (EngineAgent) async -> PlanLimits?
     /// Whether this engine session has tried to consult the advisor. Every copy of
     /// the bridge shares it.
     private let consulted = OSAllocatedUnfairLock(initialState: false)
 
     init(configuration: EngineConfiguration, client: EngineAgent?,
          worker: (@Sendable (EngineAgent, String, URL?, Int) async throws -> String)? = nil,
-         ready: (@Sendable (EngineAgent) -> Bool)? = nil) {
+         ready: (@Sendable (EngineAgent) -> Bool)? = nil,
+         limits: (@Sendable (EngineAgent) async -> PlanLimits?)? = nil) {
         self.configuration = configuration
         self.client = client
         self.worker = worker ?? { agent, prompt, directory, timeout in
             try await AgentWorker(configuration: configuration).run(agent, prompt: prompt, workspace: directory, timeout: timeout)
         }
         self.ready = ready ?? { configuration.isReady($0) }
+        self.limits = limits ?? { await PlanLimitsReader(configuration: configuration).read($0) }
     }
 
     func isReady(_ agent: EngineAgent) -> Bool { ready(agent) }
@@ -43,6 +46,12 @@ struct EngineBridge: Sendable {
     func designerStanding() throws -> (agent: EngineAgent, standing: Standing)? {
         let state = try WorkshopStore(root: configuration.root).load()
         return try state.team?.designer.map { ($0, try standing($0, state)) }
+    }
+
+    /// What the user can do about a design advisor that cannot take work. A rest ends by itself.
+    func designerAdvice(arabic: Bool) -> String {
+        guard (try? designerStanding())?.standing != .resting else { return arabic ? "هيرجع لوحده، ومفيش حاجة محتاجة تتصلّح." : "It comes back by itself, and there is nothing to fix." }
+        return arabic ? "افتح الفواعلي واضغط «أصلح الآن»." : "Open Sudo Interns and press Fix now."
     }
 
     /// Why the design advisor cannot take work, for the user and the primary to read.
@@ -314,7 +323,10 @@ struct EngineBridge: Sendable {
     /// When each of them is tried again, for the primary to pass on.
     func restNotes(_ agents: [EngineAgent]) -> String {
         agents.compactMap { agent in
-            configuration.cooldown(agent).map { "\(agent.label) is tried again at \($0.until.formatted(date: .omitted, time: .shortened))." }
+            configuration.cooldown(agent).map { rest in
+                let time = rest.until.formatted(date: Calendar.current.isDateInToday(rest.until) ? .omitted : .abbreviated, time: .shortened)
+                return rest.stated == true ? "\(agent.label)'s plan starts over at \(time)." : "\(agent.label) is tried again at \(time)."
+            }
         }.joined(separator: " ")
     }
 

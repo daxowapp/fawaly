@@ -157,6 +157,20 @@ private actor Installed { var agents: [EngineAgent] = []; func add(_ agent: Engi
     #expect(jobs.first { $0.id == fresh.id }?.status == "running")
 }
 
+@Test func aLostJobIsClosedEvenWhileItsWorkerIsBusyWithTheNext() throws {
+    let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let log = TeamJobLog(root: root), configuration = EngineConfiguration(root: root)
+    var lost = TeamJob(primary: .claude, worker: .zai, title: "lost"); lost.started = Date().addingTimeInterval(-3_000)
+    var current = TeamJob(primary: .claude, worker: .zai, title: "current"); current.started = Date().addingTimeInterval(-120)
+    var other = TeamJob(primary: .claude, worker: .kimi, title: "other"); other.started = Date().addingTimeInterval(-2_000)
+    for job in [lost, current, other] { try log.save(job) }
+    let locks = try [EngineAgent.zai, .kimi].flatMap(configuration.lockAssistant); defer { locks.forEach { release(lock: $0) } }
+    log.recoverInterrupted(configuration)
+    let jobs = try log.recent()
+    #expect(jobs.first { $0.id == lost.id }?.status == "interrupted", "one worker has one job at a time")
+    #expect(jobs.filter { $0.status == "running" }.count == 2)
+}
+
 @Test func aResultShowsWhatTheWorkerReallyChanged() async throws {
     let root = try healthRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let project = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fawaly-changes-test-" + UUID().uuidString)

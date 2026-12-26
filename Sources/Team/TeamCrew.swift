@@ -50,7 +50,7 @@ struct CrewMember: Identifiable, Equatable, Sendable {
     /// `named` is for a place that already shows the assistant's name.
     func text(arabic: Bool, named: Bool = false) -> String {
         func text(_ ar: String, _ en: String) -> String { WorkshopCopy.text(ar, en, arabic: arabic) }
-        func time(_ date: Date) -> String { WorkshopCopy.clock(date, arabic: arabic) }
+        func time(_ date: Date) -> String { WorkshopCopy.moment(date, arabic: arabic) }
         let heir = replacedBy.map { text(" شغله راح لـ\($0.label).", " \($0.label) took its work over.") } ?? ""
         switch doing {
         case .working(let job): return job.title
@@ -58,7 +58,9 @@ struct CrewMember: Identifiable, Equatable, Sendable {
         case .checking: return text("بنتأكد إنه متوصل.", "Checking its connection.")
         case .waitingTurn(let rest): return text("آخر مهمة ما كملتش معاه، فهيتسأل بعد الباقيين لحد \(time(rest.until)).", "Its last task did not finish, so it is asked after the others until \(time(rest.until)).") + heir
         case .resting(let rest):
-            return (rest.reason == .plan
+            return (rest.stated == true
+                ? text("حد الاشتراك خلص. هيبدأ من جديد \(time(rest.until)).", "Its plan is used up. It starts over \(time(rest.until)).")
+                : rest.reason == .plan
                 ? text("حد الاشتراك خلص دلوقتي. هنجرّبه تاني \(time(rest.until)).", "Its plan has no use left for now. It is tried again at \(time(rest.until)).")
                 : text("وصله طلبات كتير في وقت قليل. هيرجع \(time(rest.until)).", "It had too many requests in a short time. It is back at \(time(rest.until)).")) + heir
         case .needsUser(let issue):

@@ -68,7 +68,7 @@ struct ClaudeHookResponder {
         }
         if let designer = team.designer {
             if let problem = bridge.designerProblem(arabic: state.arabic) {
-                notice += state.arabic ? " ⚠️ مستشار التصميم مش متاح: \(problem). افتح التطبيق واضغط «أصلح الآن»." : " ⚠️ Your design advisor is not available: \(problem). Open the app and press Fix now."
+                notice += state.arabic ? " ⚠️ مستشار التصميم مش متاح: \(problem). " + bridge.designerAdvice(arabic: true) : " ⚠️ Your design advisor is not available: \(problem). " + bridge.designerAdvice(arabic: false)
             } else { notice += state.arabic ? " وشغل التصميم (UI/UX) هيروح لـ\(designer.label)." : " UI/UX work goes to \(designer.label)." }
         }
         if !limited.isEmpty { notice += state.arabic ? " وصل حد الطلبات اليومي: \(names(limited))." : " Reached its daily request limit: \(names(limited))." }
@@ -172,8 +172,8 @@ struct ClaudeHookResponder {
         }
         if let problem {
             return decision("ask", state.arabic
-                ? "⚠️ الفواعلي: مستشار التصميم مش متاح (\(problem))، و\(lead) عايز يعمل جزء التصميم بنفسه. توافق؟ أو ارفض، وافتح الفواعلي واضغط «أصلح الآن»."
-                : "⚠️ Sudo Interns: your design advisor is not available (\(problem)), and \(lead) wants to do the design part itself. Allow it? Or decline, open Sudo Interns and press Fix now.")
+                ? "⚠️ الفواعلي: مستشار التصميم مش متاح (\(problem))، و\(lead) عايز يعمل جزء التصميم بنفسه. توافق؟ أو ارفض. " + bridge.designerAdvice(arabic: true)
+                : "⚠️ Sudo Interns: your design advisor is not available (\(problem)), and \(lead) wants to do the design part itself. Allow it? Or decline. " + bridge.designerAdvice(arabic: false))
         }
         return decision("ask", state.arabic
             ? "الفواعلي: \(lead) عايز يعدّل واجهة بنفسه من غير ما يرجع لمستشار التصميم (\(designer.label)). توافق؟"

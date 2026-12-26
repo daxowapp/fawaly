@@ -20,6 +20,10 @@ enum WorkshopCopy {
         let english = Locale.current.language.languageCode == .english ? Locale.current : Locale(identifier: "en_US")
         return date.formatted(Date.FormatStyle(locale: arabic ? Locale(identifier: "ar_EG@numbers=latn") : english).hour().minute())
     }
+    /// With its day unless that is today, so that next week's time is not read as tonight's.
+    static func moment(_ date: Date, arabic: Bool, now: Date = Date(), calendar: Calendar = .current) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? clock(date, arabic: arabic) : day(date, arabic: arabic) + (arabic ? "، " : ", ") + clock(date, arabic: arabic)
+    }
     /// Arabic counts one, two, a few and many in different words.
     static func files(_ count: Int, arabic: Bool) -> String {
         guard arabic else { return "\(count) file\(count == 1 ? "" : "s")" }

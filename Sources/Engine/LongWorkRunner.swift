@@ -101,6 +101,8 @@ struct LongWorkRunner: Sendable {
                 keepAwake(!active.isEmpty || open.contains { $0.waiting?.needsUser != true })
                 try stopWhatTheUserStopped(active, open)
                 if offline { offline = !online() }
+                // A plan that is over its limit takes minutes to say so in a part, and a moment here.
+                if !leaving, !offline, let primary = open.first?.primary { await configuration.settleRests(read: bridge(primary).limits) }
                 var taken = Set<String>()
                 for work in leaving ? [] : open {
                     // Two pieces of long work in one project could change the same files.

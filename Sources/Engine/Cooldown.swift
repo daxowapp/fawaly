@@ -23,15 +23,38 @@ struct Cooldown: Codable, Equatable, Sendable {
     var reason: Reason
     var since = Date()
     var until: Date
+    /// The end is the one in the provider's own numbers, so nothing is tried before it.
+    var stated: Bool?
+    /// When the provider was last asked about it, answered or not.
+    var asked: Date?
 
     /// Where the service gives no time. A plan is tried again this often until it answers.
     private static func usual(_ reason: Reason) -> TimeInterval { switch reason { case .plan: 1_800; case .rate, .failure: 300 } }
     /// A misread time must not keep an assistant away for days.
     private static let longest: TimeInterval = 6 * 3_600
+    /// A provider's own numbers may say a whole week.
+    private static let longestStated: TimeInterval = 8 * 86_400
 
     init(reason: Reason, since: Date = Date(), until: Date? = nil) {
         self.reason = reason; self.since = since
         self.until = until.map { min(max($0, since.addingTimeInterval(60)), since.addingTimeInterval(Self.longest)) } ?? since.addingTimeInterval(Self.usual(reason))
+    }
+
+    /// A plan that the provider itself shows as used up. Nil while it has use left.
+    init?(_ limits: PlanLimits, since: Date? = nil, now: Date = Date()) {
+        guard let window = limits.usedUp(now) else { return nil }
+        self.init(reason: .plan, since: now)
+        if let resets = window.resets { until = min(resets, now.addingTimeInterval(Self.longestStated)) }
+        self.since = since ?? now
+        stated = true
+        asked = now
+    }
+
+    /// Whether the provider should be asked before this plan gets work again: every ten
+    /// minutes, because a plan can be raised, and once when the rest is over.
+    func isUnsettled(_ now: Date = Date()) -> Bool {
+        guard reason == .plan else { return false }
+        return asked.map { now.timeIntervalSince($0) >= 600 || (until <= now && $0 < until) } ?? true
     }
 
     /// A service that refused for now gets no work. One that failed still does, after the others.
@@ -86,10 +109,39 @@ extension EngineConfiguration {
         } catch {
             // Neither the user's own stop nor a task that never started says anything about the assistant.
             if error is WorkerStopped || error is CancellationError || (error as? FawalyError)?.isBusy == true { throw error }
-            // Without this record the assistant is only tried once more than needed.
-            try? Paths.ensurePrivateDirectory(file.deletingLastPathComponent())
-            try? JSONEncoder().encode(Cooldown.after(error.localizedDescription, subscription: billingLabel(agent) == "subscription")).write(to: file, options: .atomic)
+            save(Cooldown.after(error.localizedDescription, subscription: billingLabel(agent) == "subscription"), agent)
             throw error
+        }
+    }
+
+    /// Without this record the assistant is only tried once more than needed.
+    private func save(_ rest: Cooldown, _ agent: EngineAgent) {
+        let file = cooldownFile(agent)
+        try? Paths.ensurePrivateDirectory(file.deletingLastPathComponent())
+        try? JSONEncoder().encode(rest).write(to: file, options: .atomic)
+    }
+
+    /// The provider's own numbers decide over a guess. A plan they show as used up rests until
+    /// it starts over, even before a task has failed at it. They end only a rest that came from
+    /// them, because a service may refuse for a limit that they do not count.
+    func noteLimits(_ agent: EngineAgent, _ limits: PlanLimits, now: Date = Date()) {
+        let last = lastCooldown(agent).flatMap { $0.reason == .plan ? $0 : nil }
+        if let rest = Cooldown(limits, since: last?.since, now: now) { return save(rest, agent) }
+        guard var last else { return }
+        if last.stated == true { try? FileManager.default.removeItem(at: cooldownFile(agent)); return }
+        last.asked = now
+        save(last, agent)
+    }
+
+    /// Asks about the plans that refused work, where the provider can be asked. A used-up plan
+    /// takes minutes to say so in a task, and this takes a moment.
+    func settleRests(now: Date = Date(), read: @Sendable (EngineAgent) async -> PlanLimits?) async {
+        for agent in EngineAgent.allCases where PlanLimits.readable.contains(agent) {
+            guard var rest = lastCooldown(agent), rest.isUnsettled(now) else { continue }
+            let limits = await read(agent)
+            // A task may have ended meanwhile, and it knows better.
+            guard lastCooldown(agent) == rest else { continue }
+            if let limits { noteLimits(agent, limits, now: now) } else { rest.asked = now; save(rest, agent) }
         }
     }
 }

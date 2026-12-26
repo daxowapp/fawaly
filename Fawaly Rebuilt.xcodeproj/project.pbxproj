@@ -530,6 +530,20 @@
 			"path" = "Sources/Team/ClientLink.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"23DCC025444DB59265195C56" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "CloudGuideView.swift";
+			"path" = "Sources/Team/CloudGuideView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"B8F5D7BF93237018F73B55E8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"name" = "CloudLink.swift";
+			"path" = "Sources/Team/CloudLink.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"B0117DE33182FC46AFACD666" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -717,20 +731,6 @@
 			"lastKnownFileType" = "sourcecode.swift";
 			"name" = "ToolGuideView.swift";
 			"path" = "Sources/Team/ToolGuideView.swift";
-			"sourceTree" = "SOURCE_ROOT";
-		};
-		"C10D4A1F9E2B47C88A6B3001" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"name" = "CloudLink.swift";
-			"path" = "Sources/Team/CloudLink.swift";
-			"sourceTree" = "SOURCE_ROOT";
-		};
-		"C10D4A1F9E2B47C88A6B3003" = {
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"name" = "CloudGuideView.swift";
-			"path" = "Sources/Team/CloudGuideView.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
 		"5F88F5E3AA636324E5D5FD7E" = {
@@ -1362,6 +1362,8 @@
 				"6EB9E88D16FBB67E8A3F6A89",
 				"1C3F3E1E59F77789AA5780E6",
 				"31FACDB859D96346B3C97873",
+				"23DCC025444DB59265195C56",
+				"B8F5D7BF93237018F73B55E8",
 				"B0117DE33182FC46AFACD666",
 				"997F6E5A71F59482ED42445E",
 				"A9F200998AA763CC87C7267E",
@@ -1389,8 +1391,6 @@
 				"47A70705CD7B1414F35FE192",
 				"8329CDDD897D17CE19810A2C",
 				"A9658774558342A62CA8F7FE",
-				"C10D4A1F9E2B47C88A6B3001",
-				"C10D4A1F9E2B47C88A6B3003",
 				"5F88F5E3AA636324E5D5FD7E",
 				"7FB6FA658B43A35C0943DC08",
 				"D9A610E81BA0982BDB4D8281",
@@ -1564,8 +1564,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
-				"MARKETING_VERSION" = "1.2.0";
-				"CURRENT_PROJECT_VERSION" = "42";
+				"MARKETING_VERSION" = "1.2.1";
+				"CURRENT_PROJECT_VERSION" = "43";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1591,8 +1591,8 @@
 				"PRODUCT_MODULE_NAME" = "FawalyApp";
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
-				"MARKETING_VERSION" = "1.2.0";
-				"CURRENT_PROJECT_VERSION" = "42";
+				"MARKETING_VERSION" = "1.2.1";
+				"CURRENT_PROJECT_VERSION" = "43";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1984,6 +1984,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "31FACDB859D96346B3C97873";
 		};
+		"71FB97756975D3E501B22205" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "23DCC025444DB59265195C56";
+		};
+		"788436B63EC7FDEB154A5D64" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B8F5D7BF93237018F73B55E8";
+		};
 		"52C0A5A898077483B4197CA9" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "B0117DE33182FC46AFACD666";
@@ -2091,14 +2099,6 @@
 		"D4502C057F0896BD09C51BEA" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A9658774558342A62CA8F7FE";
-		};
-		"C10D4A1F9E2B47C88A6B3002" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "C10D4A1F9E2B47C88A6B3001";
-		};
-		"C10D4A1F9E2B47C88A6B3004" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "C10D4A1F9E2B47C88A6B3003";
 		};
 		"14C4142D61FA24EEBD41656C" = {
 			"isa" = "PBXBuildFile";
@@ -2219,6 +2219,8 @@
 				"FDC337D2A50118501C3CDDF8",
 				"B860FAEAAD1DC90E304B57C9",
 				"5B7DDD31E7F1CB592C2F5137",
+				"71FB97756975D3E501B22205",
+				"788436B63EC7FDEB154A5D64",
 				"52C0A5A898077483B4197CA9",
 				"3BE6DBEDF77B387E68CF1EF7",
 				"3564F6E31719F5DF277FA4BD",
@@ -2246,8 +2248,6 @@
 				"8C8670623852B5F8A307EA98",
 				"66348DB10A036DC999E60FEE",
 				"D4502C057F0896BD09C51BEA",
-				"C10D4A1F9E2B47C88A6B3002",
-				"C10D4A1F9E2B47C88A6B3004",
 				"14C4142D61FA24EEBD41656C",
 				"24E0ACBDA58CD38B76829C5D",
 				"A26ED39BD42D690474A9999A",

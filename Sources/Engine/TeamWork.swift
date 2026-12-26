@@ -100,6 +100,7 @@ extension EngineBridge {
         let state = try WorkshopStore(root: configuration.root).load()
         if !byUser { try requireConsultation(state, editsProject: cwd != nil) }
         let limit = try seconds(timeout, state), deadline = Date().addingTimeInterval(Self.longestRequest)
+        await configuration.settleRests(read: limits)
         var agent = try select(provider, kind: kind)
         var order = WorkOrder(brief: brief, title: try Self.title(title, brief), kind: Self.kind(kind),
                               workspace: try cwd.map(configuration.approvedWorkspace), timeout: limit)
@@ -136,6 +137,7 @@ extension EngineBridge {
             WorkOrder(brief: part.brief, title: try Self.title(part.title, part.brief), kind: Self.kind(part.kind), workspace: workspace, timeout: limit,
                       part: .init(batch: batch, number: index + 1, of: parts.count), files: workspace == nil ? nil : scopes[index])
         }
+        await configuration.settleRests(read: limits)
         // The primary and the team are checked before anything starts.
         if case .nobody = choose(orders[0], state) { _ = try select(nil, kind: orders[0].kind) }
         let project = try workspace.map(configuration.lockProject)
@@ -293,6 +295,7 @@ extension EngineBridge {
     /// about to be back. Without one, why there is none.
     private func successor(_ order: WorkOrder, _ state: WorkshopState, until deadline: Date) async throws -> (worker: EngineAgent?, reason: String) {
         while deadline.timeIntervalSinceNow > 60 {
+            await configuration.settleRests(read: limits)
             switch choose(order, state) {
             case .worker(let next): return (next, "")
             case .nobody(let why): return (nil, why)
@@ -396,6 +399,8 @@ extension EngineBridge {
             try finish(status, error.localizedDescription, reviewRequired: reviewed, failed: true)
             order.job = job
             order.handovers.append(Handover(provider: agent.providerID, reason: error.localizedDescription))
+            // The refusal seldom says for how long, and the provider's numbers do.
+            await configuration.settleRests(read: limits)
             order.attempts[agent, default: 0] += 1
             // One that reached a limit may have this task again after its rest, once.
             if configuration.cooldown(agent)?.refused != true || order.attempts[agent]! > 1 { order.tried.insert(agent) }
