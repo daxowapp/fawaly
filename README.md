@@ -7,7 +7,7 @@
 
 A free, open-source macOS workshop for your AI coding crew. Your primary leads, an advisor questions the plan, and the interns do the lifting. Hard hats included. Independent review required.
 
-[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v0.7.1) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
+[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
 
 [![macOS build and secret scan](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml/badge.svg)](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)
@@ -30,7 +30,9 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
 
-## Coming in 1.0
+## What’s new in 1.2.0
+
+This is the first public release since 0.7.1. Everything below down to 0.8.0 is new if you come from that version.
 
 - **Long work outlives the chat.** Hundreds of parts can be handed over in one go. They are saved, and a process of their own does them with every free worker, except Kimi, whose plan is for interactive use only. Closing the chat or the app does not stop it. When every plan is used up it waits and goes on by itself, and after a restart it continues once the app or your primary is open. Home shows how far it is and lets you pause or stop it.
 - **The assistants’ tools stay up to date.** Once a day Fawaly looks for a newer official release of each tool it installed itself. The new one replaces the old one between two tasks, and only if its publisher signed it and it starts on your Mac. Tools you installed yourself are left alone.
@@ -42,7 +44,7 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 - **Write notes on the lines.** Click any changed line and write what you want different. All your notes go in one message to the worker who made the changes.
 - **A Home that tells you what needs you.** One box gathers everything that waits for you, from a missing key to a task that stopped halfway, each with its button. Below it are the workers, the long work, and what the team did in the past 7 days. **Who takes over if one stops?** shows the order a task would follow now, without sending anything.
 - **Your first task, for real.** Setup ends with a worker making a small page in a practice folder. You open it and see for yourself that the team works.
-- **Five pages instead of twelve.** Home, Team, Work, Skills and Settings, with everything else as tabs inside them. The old local queue is gone. Its saved results stay in the log.
+- **Five sections instead of twelve pages.** Home, Team, Work, Tools and Settings, with everything else as tabs inside them. The old local queue is gone. Its saved results stay in the log.
 
 ## What’s new in 0.9.0
 
@@ -112,9 +114,9 @@ An agent has one role in a saved team. A typical team is **Codex → Claude advi
 
 ## Get started
 
-The signed, notarized preview supports macOS 14 or later on Apple Silicon and Intel Macs.
+The signed, notarized app supports macOS 14 or later on Apple Silicon and Intel Macs.
 
-1. [Download the Mac ZIP](https://github.com/daxowapp/fawaly/releases/download/v0.7.1/Sudo-Interns-0.7.1.zip), unzip it, and move Sudo Interns to Applications. Open it from there.
+1. [Download the Mac ZIP](https://github.com/daxowapp/fawaly/releases/download/v1.2.0/Sudo-Interns-1.2.0.zip), unzip it, and move Sudo Interns to Applications. Open it from there.
 2. Follow the Arabic or English setup: choose your primary, advisor, and workers.
 3. Let Fawaly prepare the official supporting tools. Sign in through each provider’s own browser flow. No Terminal commands or pasted setup tokens.
 4. Connect the team. Fawaly registers MCP in your primary agent’s user settings. Reopen that client or start a new chat if it cached its tools.
@@ -196,7 +198,9 @@ Private modifications do not automatically require a public repository, and the 
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
 
-### اللي جاي في 1.0
+### إيه الجديد في 1.2.0؟
+
+دي أول نسخة تنزل للناس من بعد 0.7.1. لو جاي منها، كل اللي تحت لحد 0.8.0 جديد عليك.
 
 - **الشغل الطويل بيكمّل بعد المحادثة.** تقدر تسلّم مئات الأجزاء مرة واحدة. بتتحفظ، وبيخلّصها برنامج مستقل مع كل الفواعليه الفاضيين. قفل المحادثة أو التطبيق مش بيوقفه. ولو كل الاشتراكات خلصت بيستنى ويكمّل لوحده، وبعد إعادة التشغيل بيكمّل أول ما التطبيق أو الأساسي يتفتح. الرئيسية بتوريك وصل لفين وتقدر توقفه مؤقتًا أو تلغيه.
 - **أدوات المساعدين بتتحدّث لوحدها.** مرة في اليوم التطبيق بيدوّر على إصدار رسمي أحدث لكل أداة سطّبها هو. الجديد بياخد مكان القديم بين مهمتين، وبس لو شركته موقّعاه وبيشتغل على جهازك. الأدوات اللي سطّبتها بنفسك مش بنلمسها.
@@ -208,7 +212,7 @@ Private modifications do not automatically require a public repository, and the 
 - **اكتب ملاحظاتك على السطور.** دوس على أي سطر اتغيّر واكتب عايز إيه مختلف، وكل ملاحظاتك بتروح مرة واحدة للعامل اللي عمل التعديل.
 - **الرئيسية بتقولك محتاجاك في إيه.** خانة واحدة فيها كل اللي مستنيك، من مفتاح ناقص لمهمة وقفت في نصها، وكل واحدة زرارها جنبها. وتحتها الفواعليه والشغل الطويل واللي الفريق عمله في آخر 7 أيام. وزرار **مين هيستلم لو حد وقف؟** بيوريك الترتيب دلوقتي من غير ما يبعت حاجة.
 - **أول مهمة بجد.** التجهيز بينتهي بعامل بيعمل صفحة صغيرة في فولدر تدريب، وإنت بتفتحها وتشوف بنفسك إن الفريق شغّال.
-- **5 صفحات بدل 12.** الرئيسية والفريق والشغل والمهارات والإعدادات، والباقي تبويبات جواهم. الطابور المحلي القديم اتشال، ونتايجه المحفوظة لسه في السجل.
+- **5 أقسام بدل 12 صفحة.** الرئيسية والفريق والشغل والأدوات والإعدادات، والباقي تبويبات جواهم. الطابور المحلي القديم اتشال، ونتايجه المحفوظة لسه في السجل.
 
 ### إيه الجديد في 0.9.0؟
 
@@ -256,7 +260,7 @@ Private modifications do not automatically require a public repository, and the 
 
 التجهيز بيتم من واجهة التطبيق: اختيار الفريق، تجهيز الأدوات الرسمية، تسجيل دخول من متصفح الخدمة، وربط الفريق. المستخدم العادي مش محتاج يكتب أوامر Terminal. تختار فولدر المشروع عشان تسمح للعمال بتعديله، والأساسي لازم يراجع الشغل قبل اعتماده.
 
-النسخة التجريبية العامة موقّعة وموثّقة من Apple، وتشتغل على macOS 14 أو أحدث. فك الضغط وانقل Sudo Interns لفولدر Applications وافتحه من هناك. [نزّل نسخة الماك](https://github.com/daxowapp/fawaly/releases/tag/v0.7.1).
+النسخة موقّعة وموثّقة من Apple، وتشتغل على macOS 14 أو أحدث. فك الضغط وانقل Sudo Interns لفولدر Applications وافتحه من هناك. [نزّل نسخة الماك](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0).
 
 الرخصة AGPLv3 أو أحدث بتضمن حقوق الاستخدام والتعديل والمشاركة، وبترجع حق الوصول للمصدر لمستخدمي النسخ الموزعة والخدمات المعدّلة حسب شروطها. بنشجّع كل تحسين يرجع هنا للمجتمع؛ إرسال Pull Request مش شرط إجباري في الرخصة، والتعديلات الخاصة مش لازم تتحول تلقائيًا لمشروع عام.
 
