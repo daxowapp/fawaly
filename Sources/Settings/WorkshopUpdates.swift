@@ -16,7 +16,8 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     var found: (String) -> Void = { _ in }
     private var nextLook = Date.distantPast
     private var lease: WorkActivityLease?
-    private var controller: SPUStandardUpdaterController?
+    private var started: SPUUpdater?
+    private let driver = AgreedUpdateDriver(hostBundle: .main, delegate: nil)
     @Published private(set) var installationPending = false
     private let root: URL
     var canBegin: () -> Bool = { false }
@@ -32,7 +33,8 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
 
-    func check(arabic: Bool) {
+    /// `agreed` is for a user who already said yes in the app's own window.
+    func check(arabic: Bool, agreed: Bool = false) {
         guard Self.signedBaseline else {
             message = arabic ? "نسخة الاسترجاع دي محلية. أول نسخة موثّقة هتتنزّل من موقع الفواعلي؛ بعدها التحديثات الموقّعة هتبقى من هنا." : "This recovery build is local. Install the first notarized release from the Sudo Interns website; signed updates will then be available here."
             return
@@ -47,7 +49,8 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
             lease = try WorkActivityLease(root: root)
             checking = true
             message = nil
-            controller?.checkForUpdates(nil)
+            driver.agreed = agreed
+            try updater().checkForUpdates()
         } catch { lease = nil; checking = false; message = WorkshopCopy.problem(error, arabic: arabic) }
     }
 
@@ -60,14 +63,14 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     private func updater() throws -> SPUUpdater {
-        if let controller { return controller.updater }
-        let value = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
+        if let started { return started }
+        let value = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
         // Updates are deliberate. Never download/install on a schedule.
-        value.updater.automaticallyChecksForUpdates = false
-        value.updater.automaticallyDownloadsUpdates = false
-        try value.updater.start()
-        controller = value
-        return value.updater
+        value.automaticallyChecksForUpdates = false
+        value.automaticallyDownloadsUpdates = false
+        try value.start()
+        started = value
+        return value
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
@@ -103,10 +106,27 @@ final class WorkshopUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
         note(error)
         if error != nil { installationPending = false }
         checking = installationPending
-        if !installationPending { lease = nil }
+        if !installationPending { lease = nil; driver.agreed = false }
     }
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        installationPending = false; checking = false; lease = nil
+        installationPending = false; checking = false; lease = nil; driver.agreed = false
+    }
+}
+
+/// The app asks in the user's own language. After a yes there, the updater does not ask the
+/// same again in its own windows. It only shows its progress, and any error.
+final class AgreedUpdateDriver: SPUStandardUserDriver {
+    var agreed = false
+
+    override func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        if !agreed { super.showUserInitiatedUpdateCheck(cancellation: cancellation) }
+    }
+    override func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        // One that only links to a page cannot be installed from here.
+        if agreed, !appcastItem.isInformationOnlyUpdate { reply(.install) } else { super.showUpdateFound(with: appcastItem, state: state, reply: reply) }
+    }
+    override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        if agreed { reply(.install) } else { super.showReady(toInstallAndRelaunch: reply) }
     }
 }
 
@@ -116,7 +136,7 @@ struct WorkshopUpdatesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(arabic ? "التحديثات" : "Updates").font(.headline)
-            Text(AppIdentity.version + " · " + AppIdentity.build).font(.callout).foregroundStyle(Workshop.quiet)
+            Text(WorkshopCopy.whole(AppIdentity.version + " · " + AppIdentity.build)).font(.callout).foregroundStyle(Workshop.quiet)
             Text(arabic ? "التحديثات موقّعة، وباختيارك. الشغل لازم يخلص قبل بدء التحديث، والمهام الجديدة بتستنى لحد ما تقفل نافذته أو تعيد تشغيل الفواعلي." : "Updates are signed and started by you. Finish work before checking; new work waits until you dismiss the update or restart Sudo Interns.").font(.callout).foregroundStyle(Workshop.quiet).fixedSize(horizontal: false, vertical: true)
             Button(arabic ? "افحص التحديثات" : "Check for updates") { updates.check(arabic: arabic) }.disabled(updates.checking)
             if updates.installationPending { Text(arabic ? "التحديث جاهز. أعد تشغيل الفواعلي لإكماله." : "An update is ready. Restart Sudo Interns to finish.").font(.callout) }

@@ -9,7 +9,7 @@ enum DailyIssue {
         case .save: arabic ? "تعذّر حفظ الأخبار الجديدة. النسخة السابقة لسه متاحة." : "News could not be saved. Your previous edition is still available."
         case .readingLoad: arabic ? "تعذّر قراءة المحفوظات. اختيارات القراءة والحفظ متوقفة لحمايتها؛ جرّب التحديث بعد إصلاح الملف." : "Saved reading state could not be loaded. Save/read actions are paused to preserve it; refresh after repairing the file."
         case .reading: arabic ? "تعذّر حفظ اختيار القراءة." : "Your reading choice could not be saved."
-        case .limit: arabic ? "تقدر تحفظ حتى ٢٠٠ مقال. ألغي حفظ مقال علشان تضيف غيره." : "You can save up to 200 articles. Unsave one to make room."
+        case .limit: arabic ? "تقدر تحفظ حتى 200 مقال. ألغي حفظ مقال علشان تضيف غيره." : "You can save up to 200 articles. Unsave one to make room."
         case .throttled: arabic ? "استنى دقيقة بين كل تحديث يدوي والتاني." : "Please wait one minute between manual refreshes."
         }
     }
@@ -116,13 +116,13 @@ struct DeveloperDailyPage: View {
                 Text(model.text("محفوظة للقراءة لاحقًا", "Saved for later")).font(.title2.weight(.semibold))
                 ForEach(articles) { articleCard($0) }
             } else if today.isEmpty {
-                Text(model.text("مفيش أخبار خلال آخر ٢٤ ساعة مطابقة لاختياراتك. مش هنعتبر الأخبار القديمة أخبار النهارده.", "No matching headlines from the past 24 hours. Earlier items are shown below with their publication dates.")).foregroundStyle(.secondary)
+                Text(model.text("مفيش أخبار خلال آخر 24 ساعة مطابقة لاختياراتك. مش هنعتبر الأخبار القديمة أخبار النهارده.", "No matching headlines from the past 24 hours. Earlier items are shown below with their publication dates.")).foregroundStyle(.secondary)
             } else {
-                Text(model.text("آخر ٢٤ ساعة", "Past 24 hours")).font(.title2.weight(.semibold))
+                Text(model.text("آخر 24 ساعة", "Past 24 hours")).font(.title2.weight(.semibold))
                 ForEach(today) { articleCard($0) }
             }
             if !savedOnly && !earlier.isEmpty {
-                Text(model.text("الأيام السابقة — حتى ١٤ يومًا", "Earlier — up to 14 days")).font(.title2.weight(.semibold))
+                Text(model.text("الأيام السابقة — حتى 14 يومًا", "Earlier — up to 14 days")).font(.title2.weight(.semibold))
                 ForEach(earlier) { articleCard($0) }
             }
             if articles.isEmpty && !daily.working {
@@ -139,8 +139,8 @@ struct DeveloperDailyPage: View {
                         }
                     }
                     Text(model.text("العناوين والتواريخ من خلاصات الناشرين. لا نعيد نشر المقالات ولا نتحقق مستقلًا من كل ادعاء. اقتراحات الخطوات عامة ومن الفواعلي، وليست تقييمًا لقدرات أداة بعينها. لا يتم تنزيل صور أو تشغيل محتوى المصادر. يتصل التحديث بمواقع المصادر مباشرة؛ لا تُرسل ملفات مشروعك أو محادثاتك.", "Headlines and publication dates come from publisher feeds. Articles are not republished and claims are not independently verified. Next steps are general Fawaly suggestions, not assessments of a specific tool. No source scripts or images are loaded. Refresh contacts the publishers directly; project files and chats are never sent.")).font(.caption).foregroundStyle(.secondary)
-                    Text(model.text("بتفضل المقالات المحفوظة عندك لحد ما تلغي حفظها (حتى ٢٠٠ مقال)، حتى بعد خروجها من نافذة الأخبار ذات الـ١٤ يومًا. عناوين المصادر بتفضل بلغتها الأصلية.", "Saved articles stay on this Mac until you unsave them (up to 200), including after they leave the 14-day news window. Publisher headlines keep their original language.")).font(.caption).foregroundStyle(.secondary)
-                    Text(model.text("التحديث التلقائي مرة كل ٢٤ ساعة عند فتح الصفحة؛ اليدوي مرة في الدقيقة. لا يتم إرسال طلبات AI أو استخدام اشتراكاتك لتحديث الأخبار.", "Automatic refresh checks once every 24 hours when this page opens; manual refresh is limited to once a minute. News refresh never sends AI requests or uses your subscriptions.")).font(.caption).foregroundStyle(.secondary)
+                    Text(model.text("بتفضل المقالات المحفوظة عندك لحد ما تلغي حفظها (حتى 200 مقال)، حتى بعد خروجها من نافذة الأخبار ذات الـ14 يومًا. عناوين المصادر بتفضل بلغتها الأصلية.", "Saved articles stay on this Mac until you unsave them (up to 200), including after they leave the 14-day news window. Publisher headlines keep their original language.")).font(.caption).foregroundStyle(.secondary)
+                    Text(model.text("التحديث التلقائي مرة كل 24 ساعة عند فتح الصفحة؛ اليدوي مرة في الدقيقة. لا يتم إرسال طلبات AI أو استخدام اشتراكاتك لتحديث الأخبار.", "Automatic refresh checks once every 24 hours when this page opens; manual refresh is limited to once a minute. News refresh never sends AI requests or uses your subscriptions.")).font(.caption).foregroundStyle(.secondary)
                 }.padding(.top, 10)
             }
         }

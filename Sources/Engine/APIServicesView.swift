@@ -207,7 +207,7 @@ struct APIServiceEditor: View {
     private func profile(modelOverride: String? = nil) throws -> APIAssistant {
         guard let limit = integer(limitText), (1...10000).contains(limit), let rounds = integer(roundsText), (1...32).contains(rounds),
               let reply = integer(replyText), APIAssistant.outputTokenRange.contains(reply) else {
-            throw FawalyError.invalid(text("حد الطلبات اليومي من ١ إلى ١٠٠٠٠، والجولات من ١ إلى ٣٢، وحد الرد من ١٠٢٤ إلى ٦٥٥٣٦.", "Choose a daily cap from 1 to 10000, a round limit from 1 to 32 and a reply limit from 1024 to 65536."))
+            throw FawalyError.invalid(text("حد الطلبات اليومي من 1 إلى 10000، والجولات من 1 إلى 32، وحد الرد من 1024 إلى 65536.", "Choose a daily cap from 1 to 10000, a round limit from 1 to 32 and a reply limit from 1024 to 65536."))
         }
         guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw FawalyError.invalid("Enter a service URL.") }
         let profile = APIAssistant(agent: agent, endpoint: url, model: modelOverride ?? model.trimmingCharacters(in: .whitespacesAndNewlines), format: format, enabled: enabled, dailyRequestLimit: limit, maxRounds: rounds,

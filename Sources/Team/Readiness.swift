@@ -48,6 +48,9 @@ extension TeamIssue {
     /// Worth interrupting the user for when it appears while the app runs.
     var alerts: Bool { ![.oldCopies, .assistantPaused].contains(problem) }
 
+    /// Whether there is anything to do about it. A plan's limit only takes time.
+    var fixable: Bool { problem != .planLimit }
+
     /// The first problem that was not there at the last check.
     static func fresh(in issues: [TeamIssue], known: Set<String>) -> TeamIssue? {
         let new = issues.filter { $0.alerts && !known.contains($0.key) }

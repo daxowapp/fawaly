@@ -100,7 +100,7 @@ struct WorkshopSettingsPage: View {
                 Divider()
                 Text(model.text("تفاصيل الربط", "Connection details")).font(.headline)
                 Text(model.text("الأساسي بيكلّم الفريق عن طريق MCP، والربط محفوظ من الإعداد.", "Your primary reaches the team through MCP, and setup saved the connection.")).font(.caption).foregroundStyle(Workshop.quiet)
-                Text("roster_get · delegate · delegate_batch · delegate_long · long_work · consult · consult_decide · review · stop").font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight)
+                Text("status · roster_get · delegate · delegate_batch · delegate_long · long_work · consult · consult_decide · review · stop").font(.caption.monospaced()).textSelection(.enabled).environment(\.layoutDirection, .leftToRight)
                 Divider()
                 Text(model.text("كتالوج الخدمات", "Provider catalog")).font(.headline)
                 if let catalog {

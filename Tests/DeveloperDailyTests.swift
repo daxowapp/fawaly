@@ -96,3 +96,9 @@ import Testing
     #expect(values.first?.taskPrompt(arabic: false).contains("ignored()") == false)
     #expect(throws: (any Error).self) { try DailyFeedParser(source: DailySource.all[1]).parse(Data("<!DOCTYPE rss><rss><channel><![CDATA[literal]]></channel></rss>".utf8)) }
 }
+
+@Test func everyFeedIsAtAnAddressItsArticlesMayUse() {
+    // GitHub moved its feed, and one whose address only forwards to another host was refused.
+    for source in DailySource.all { #expect(source.feed.host.map(source.hosts.contains) == true, "\(source.name)") }
+    #expect(DailySource.all.first { $0.id == "github" }?.feed.host == "blog.github.com")
+}

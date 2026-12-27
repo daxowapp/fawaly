@@ -102,26 +102,37 @@ struct TeamJobLog: Sendable {
 
     /// A row this version cannot decode (damaged, or written by a newer
     /// version) is skipped and counted, so it cannot hide the rest of the
-    /// history. The limit counts readable jobs, newest first.
+    /// history. The limit counts readable jobs, newest first. Nobody can write while rows are
+    /// read, so they are only copied then, and decoded once the log is free again.
     func load(limit: Int? = 50, _ filter: String = "") throws -> (jobs: [TeamJob], unreadable: Int) {
+        let wanted = limit.map { max(1, $0) }, decoder = JSONDecoder()
+        var records: [TeamJob] = [], unreadable = 0, read = 0
+        while true {
+            let left = wanted.map { $0 - records.count }
+            let rows = try payloads(filter, limit: left, after: read)
+            read += rows.count
+            for row in rows {
+                if let job = try? decoder.decode(TeamJob.self, from: row) { records.append(job) } else { unreadable += 1 }
+            }
+            // Unreadable rows leave room for older ones.
+            guard let left, rows.count == left, wanted! > records.count else { return (records, unreadable) }
+        }
+    }
+
+    private func payloads(_ filter: String, limit: Int?, after offset: Int) throws -> [Data] {
         try database { handle in
             var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs \(filter) ORDER BY started DESC", -1, &statement, nil) == SQLITE_OK,
+            guard sqlite3_prepare_v2(handle, "SELECT payload FROM team_jobs \(filter) ORDER BY started DESC LIMIT \(limit ?? -1) OFFSET \(offset)", -1, &statement, nil) == SQLITE_OK,
                   let statement else { throw failure }
             defer { sqlite3_finalize(statement) }
-            let wanted = limit.map { max(1, $0) }
-            var records: [TeamJob] = [], unreadable = 0
+            var rows: [Data] = []
             var result = sqlite3_step(statement)
             while result == SQLITE_ROW {
-                if let wanted, records.count >= wanted { return (records, unreadable) }
-                if let bytes = sqlite3_column_blob(statement, 0),
-                   let job = try? JSONDecoder().decode(TeamJob.self, from: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))) {
-                    records.append(job)
-                } else { unreadable += 1 }
+                rows.append(sqlite3_column_blob(statement, 0).map { Data(bytes: $0, count: Int(sqlite3_column_bytes(statement, 0))) } ?? Data())
                 result = sqlite3_step(statement)
             }
             guard result == SQLITE_DONE else { throw failure }
-            return (records, unreadable)
+            return rows
         }
     }
 
@@ -146,11 +157,16 @@ struct TeamJobLog: Sendable {
     }
 
     /// Closes jobs whose process ended without saying so, such as after a restart. A
-    /// running worker holds its assistant's lock, so a free lock means it is gone.
+    /// running worker holds its assistant's lock, so a free lock means it is gone. The lock
+    /// has room for one job, so of several only the newest can still be under way.
     func recoverInterrupted(_ configuration: EngineConfiguration, now: Date = Date()) {
         // A job is logged moments before its worker takes the lock.
         let settled = now.addingTimeInterval(-60)
         func open() -> [TeamJob] { ((try? running()) ?? []).filter { $0.started < settled } }
+        for (_, jobs) in Dictionary(grouping: open(), by: \.worker) {
+            guard let newest = jobs.max(by: { $0.started < $1.started }) else { continue }
+            for job in jobs where job.id != newest.id && (try? get(job.id))?.status == "running" { interrupt(job) }
+        }
         for agent in Set(open().map(\.worker)) {
             guard let locks = try? configuration.lockAssistant(agent) else { continue }
             defer { locks.forEach { release(lock: $0) } }

@@ -86,7 +86,7 @@ struct WorkshopWindow: View {
             Button(model.text("حدّث دلوقتي", "Update now")) { model.startUpdate() }
             Button(model.text("بعدين", "Later"), role: .cancel) { model.offeredUpdate = nil }
         } message: {
-            Text(model.text("نسخة \(model.offeredUpdate ?? "") نزلت، وهتاخد مكان النسخة اللي عندك. إعداداتك ومفاتيحك هتفضل زي ما هي.", "Version \(model.offeredUpdate ?? "") is available and takes the place of the one you have. Your settings and keys stay."))
+            Text(model.text("نسخة \(model.offeredUpdate ?? "") نزلت، وهتاخد مكان النسخة اللي عندك. إعداداتك ومفاتيحك هتفضل زي ما هي. لما التنزيل يخلص، الفواعلي هيقفل ويفتح لوحده.", "Version \(model.offeredUpdate ?? "") is available and takes the place of the one you have. Your settings and keys stay. Once it is downloaded, Sudo Interns closes and opens again by itself."))
         }
         .alert(model.text("الفواعلي", "Fawaly"), isPresented: Binding(
             get: { model.problem != nil },

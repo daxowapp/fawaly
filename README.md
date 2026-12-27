@@ -7,7 +7,7 @@
 
 A free, open-source macOS workshop for your AI coding crew. Your primary leads, an advisor questions the plan, and the interns do the lifting. Hard hats included. Independent review required.
 
-[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
+[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
 
 [![macOS build and secret scan](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml/badge.svg)](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)
@@ -22,13 +22,20 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 
 **The official app is free and will remain free.** No app subscription, paid unlocks, or artificial feature tiers. AI provider accounts, subscriptions, and usage are separate and subject to each provider’s terms. The interns are free; their providers still keep a tab.
 
-> **Version 1.2.0, signed and notarized by Apple.** 341 tests pass on Apple Silicon and Intel. An installed copy updated itself to it on the development Mac and finished a real task. Installation on a separate, clean Mac has not been tested yet. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0)
+> **Version 1.2.1, signed and notarized by Apple.** 352 tests pass on Apple Silicon and Intel. An installed copy updated itself to it on the development Mac and finished a real task. Installation on a separate, clean Mac has not been tested yet. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1)
 
 ## Two names, one crew
 
 **الفواعلي (Fawaly)** is our original Egyptian Arabic name. It evokes the workers doing the heavy lifting on a building site. In the coding workshop, those are the assistants who turn the lead agent’s plan into working code. Thanks to [Ahmed Nagdy](https://nagdy.me/) for the original name and [the idea behind it](https://github.com/amElnagdy/delegate-skills).
 
 **Sudo Interns** is a Unix joke. Pair `sudo`, the command for running something with elevated privileges, with the interns who get all the tickets. The app gives assistants the project scope you approve and grants them no administrator privileges.
+
+## What’s new in 1.2.1
+
+- **A plan with nothing left rests until it starts over.** Before, its worker was shown as ready again after half an hour, got the next task and lost a few minutes on it. For Codex and MiniMax the app now goes by the provider’s own numbers, shows the day and time the plan starts over, and gives the work to the next worker at once. If the plan has use again earlier, the worker comes back within about ten minutes.
+- **A finished task is not done twice.** With many workers at once, an answer whose record could not be saved in time was thrown away and the task went to someone else. The answer is now handed over in any case.
+- **An update asks once.** After **Update now** the app downloads it, closes and opens again by itself.
+- **Clearer pages.** **Fix now** is not offered for a limit that only time ends. Tasks handed to someone else have their own filter in Work. A task whose process ended is closed even while its worker is busy with the next one. News from GitHub is read again.
 
 ## What’s new in 1.2.0
 
@@ -116,7 +123,7 @@ An agent has one role in a saved team. A typical team is **Codex → Claude advi
 
 The signed, notarized app supports macOS 14 or later on Apple Silicon and Intel Macs.
 
-1. [Download the Mac ZIP](https://github.com/daxowapp/fawaly/releases/download/v1.2.0/Sudo-Interns-1.2.0.zip), unzip it, and move Sudo Interns to Applications. Open it from there.
+1. [Download the Mac ZIP](https://github.com/daxowapp/fawaly/releases/download/v1.2.1/Sudo-Interns-1.2.1.zip), unzip it, and move Sudo Interns to Applications. Open it from there.
 2. Follow the Arabic or English setup: choose your primary, advisor, and workers.
 3. Let Fawaly prepare the official supporting tools. Sign in through each provider’s own browser flow. No Terminal commands or pasted setup tokens.
 4. Connect the team. Fawaly registers MCP in your primary agent’s user settings. Reopen that client or start a new chat if it cached its tools.
@@ -198,6 +205,13 @@ Private modifications do not automatically require a public repository, and the 
 
 **Sudo Interns** نكتة للمبرمجين. `sudo` أمر في يونكس لتشغيل أوامر بصلاحيات أعلى، وInterns يعني متدربين. تخيّل المتدربين اللي بياخدوا كل التذاكر، ومكافأتهم برومبت كمان. في التطبيق، صلاحياتهم بتتحدد بنطاق الشغل اللي بتوافق عليه.
 
+### إيه الجديد في 1.2.1؟
+
+- **الاشتراك اللي خلص بيرتاح لحد ما يبدأ من جديد.** قبل كده كان بيرجع «جاهز» بعد نص ساعة، وياخد المهمة اللي بعدها ويضيّع فيها كام دقيقة. دلوقتي مع Codex وMiniMax التطبيق بيمشي على أرقامهم هما، وبيوريك يوم وساعة الرجوع، والشغل بيروح للي بعده على طول. ولو بقى فيه استخدام بدري، بيرجع للشغل خلال حوالي 10 دقايق.
+- **المهمة اللي خلصت مش بتتعمل مرتين.** لما فواعليه كتير يخلصوا مع بعض، كانت النتيجة اللي سجلها ما لحقش يتحفظ بتترمي، والمهمة تروح لحد تاني. دلوقتي النتيجة بتتسلّم في كل الأحوال.
+- **التحديث بيسألك مرة واحدة.** بعد **حدّث دلوقتي** التطبيق بينزّله ويقفل ويفتح لوحده.
+- **صفحات أوضح.** زرار **أصلح الآن** مش بيظهر لحد مفيش غير الوقت اللي هيحلّه. المهام اللي اتنقلت لحد تاني ليها فلتر في الشغل. المهمة اللي وقفت في نصها بتتقفل حتى لو صاحبها مشغول باللي بعدها. وأخبار GitHub رجعت تتحدّث.
+
 ### إيه الجديد في 1.2.0؟
 
 دي أول نسخة تنزل للناس من بعد 0.7.1. لو جاي منها، كل اللي تحت لحد 0.8.0 جديد عليك.
@@ -260,7 +274,7 @@ Private modifications do not automatically require a public repository, and the 
 
 التجهيز بيتم من واجهة التطبيق: اختيار الفريق، تجهيز الأدوات الرسمية، تسجيل دخول من متصفح الخدمة، وربط الفريق. المستخدم العادي مش محتاج يكتب أوامر Terminal. تختار فولدر المشروع عشان تسمح للعمال بتعديله، والأساسي لازم يراجع الشغل قبل اعتماده.
 
-النسخة موقّعة وموثّقة من Apple، وتشتغل على macOS 14 أو أحدث. فك الضغط وانقل Sudo Interns لفولدر Applications وافتحه من هناك. [نزّل نسخة الماك](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0).
+النسخة موقّعة وموثّقة من Apple، وتشتغل على macOS 14 أو أحدث. فك الضغط وانقل Sudo Interns لفولدر Applications وافتحه من هناك. [نزّل نسخة الماك](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1).
 
 الرخصة AGPLv3 أو أحدث بتضمن حقوق الاستخدام والتعديل والمشاركة، وبترجع حق الوصول للمصدر لمستخدمي النسخ الموزعة والخدمات المعدّلة حسب شروطها. بنشجّع كل تحسين يرجع هنا للمجتمع؛ إرسال Pull Request مش شرط إجباري في الرخصة، والتعديلات الخاصة مش لازم تتحول تلقائيًا لمشروع عام.
 

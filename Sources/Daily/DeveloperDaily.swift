@@ -27,7 +27,7 @@ struct DailySource: Identifiable, Sendable {
     let topic: DailyTopic
     static let all = [
         DailySource(id: "openai", name: "OpenAI News", feed: URL(string: "https://openai.com/news/rss.xml")!, hosts: ["openai.com", "www.openai.com"], topic: .models),
-        DailySource(id: "github", name: "GitHub Changelog", feed: URL(string: "https://github.blog/changelog/feed/")!, hosts: ["github.blog"], topic: .coding),
+        DailySource(id: "github", name: "GitHub Changelog", feed: URL(string: "https://blog.github.com/changelog/feed/")!, hosts: ["blog.github.com", "github.blog"], topic: .coding),
         DailySource(id: "huggingface", name: "Hugging Face Blog", feed: URL(string: "https://huggingface.co/blog/feed.xml")!, hosts: ["huggingface.co"], topic: .models)
     ]
 }
@@ -180,16 +180,19 @@ struct DailyStore {
 }
 
 enum DailyFetcher {
-    private final class SameHost: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    /// A publisher may move its feed between its own addresses, and to no other.
+    private final class OwnHosts: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let hosts: Set<String>
+        init(_ hosts: Set<String>) { self.hosts = hosts }
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            completionHandler(request.url?.scheme == "https" && request.url?.host == task.originalRequest?.url?.host ? request : nil)
+            completionHandler(request.url?.scheme == "https" && request.url?.host.map(hosts.contains) == true ? request : nil)
         }
     }
     static func source(_ source: DailySource) async throws -> [DailyArticle] {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil; config.httpShouldSetCookies = false
         config.timeoutIntervalForResource = 25
-        let session = URLSession(configuration: config, delegate: SameHost(), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: OwnHosts(source.hosts), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: source.feed); request.timeoutInterval = 20
         request.setValue("Fawaly/0.7 (+https://github.com/daxowapp/fawaly)", forHTTPHeaderField: "User-Agent")

@@ -31,7 +31,7 @@ struct HealthAlertBanner: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Workshop.warning).accessibilityHidden(true)
                 Text(model.describe(issue)).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button(model.text("أصلح الآن", "Fix now")) { model.settleAlert() }.buttonStyle(WorkshopPrimaryButtonStyle())
+                if issue.fixable { Button(model.text("أصلح الآن", "Fix now")) { model.settleAlert() }.buttonStyle(WorkshopPrimaryButtonStyle()) }
                 Button { model.alert = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(model.text("إخفاء التنبيه", "Dismiss"))
             }
             .padding(.horizontal, 24).padding(.vertical, 10)

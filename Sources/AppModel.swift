@@ -322,7 +322,13 @@ final class AppModel: ObservableObject {
         readingLimits = true
         defer { readingLimits = false }
         let reader = PlanLimitsReader(configuration: engine)
-        for agent in agents { if let found = await reader.read(agent) { limits[agent] = found } }
+        for agent in agents {
+            guard let found = await reader.read(agent) else { continue }
+            limits[agent] = found
+            // The team rests a used-up plan before a task has to find out.
+            engine.noteLimits(agent, found)
+        }
+        await refreshCooldowns()
     }
 
     private func refreshPulse() async {
@@ -569,7 +575,7 @@ final class AppModel: ObservableObject {
     func startUpdate() {
         offeredUpdate = nil
         requestedPage = .settings
-        updates.check(arabic: arabic)
+        updates.check(arabic: arabic, agreed: true)
     }
 
     /// `unattended` is the repair at launch. It installs what the team runs on and
@@ -1005,7 +1011,7 @@ final class AppModel: ObservableObject {
 
     func decide(_ id: UUID, decision: ConsultDecision, summary: String) throws {
         guard !busy, summary.utf8.count <= 2_048 else {
-            throw FawalyError.invalid(text("الملخص لازم يبقى أقل من ٢ كيلوبايت.", "The summary must be at most 2 KB."))
+            throw FawalyError.invalid(text("الملخص لازم يبقى أقل من 2 كيلوبايت.", "The summary must be at most 2 KB."))
         }
         try consultLog.expireOpen(now: Date())
         guard let original = try consultLog.get(id), original.status == .open else { try refreshConsults(); return }

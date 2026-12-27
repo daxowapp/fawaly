@@ -152,7 +152,7 @@ extension WorkshopCopy {
         "Choose the Git repository’s root folder.": "اختار الفولدر الرئيسي لمشروع Git.",
         "Commit the project before comparing assistants.": "اعمل commit للمشروع قبل المقارنة.",
         "Describe the comparison task in no more than 30 KB.": "اكتب مهمة المقارنة بشكل أقصر.",
-        "The committed project is too large for a comparison snapshot (128 MB maximum).": "المشروع أكبر من المسموح للمقارنة (١٢٨ ميجا).",
+        "The committed project is too large for a comparison snapshot (128 MB maximum).": "المشروع أكبر من المسموح للمقارنة (128 ميجا).",
         "Choose a finished result and describe what you reviewed before choosing a winner.": "اختار نتيجة خلصت، واكتب راجعت إيه قبل ما تختار الأفضل.",
         "This comparison has already finished.": "المقارنة دي خلصت خلاص.",
         // Skills

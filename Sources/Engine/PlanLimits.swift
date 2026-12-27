@@ -76,8 +76,8 @@ struct PlanLimits: Equatable, Sendable {
         return windows.isEmpty ? nil : PlanLimits(windows: windows, read: now)
     }
 
-    /// Any use at all shows as used.
-    private static func percent(_ value: Double) -> Int { value.isFinite ? min(100, max(0, Int(value.rounded(.up)))) : 0 }
+    /// Any use at all shows as used, and only a plan with nothing left shows as used up.
+    private static func percent(_ value: Double) -> Int { value.isFinite ? min(value < 100 ? 99 : 100, max(0, Int(min(value, 100).rounded(.up)))) : 0 }
 }
 
 /// Asks the providers. A failed read is no news about the assistant, so it only leaves the last numbers.

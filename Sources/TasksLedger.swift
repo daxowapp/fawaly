@@ -7,7 +7,7 @@ import SwiftUI
 /// in `TasksLedgerQuery` so they can be regression-tested without any UI.
 
 enum LedgerFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, queued, running, needsReview, accepted, changes, rejected, failed, cancelled, completed
+    case all, queued, running, needsReview, accepted, changes, rejected, failed, cancelled, handedOver, completed
     var id: Self { self }
 
     func label(_ arabic: Bool) -> String {
@@ -22,6 +22,7 @@ enum LedgerFilter: String, CaseIterable, Identifiable, Sendable {
         case .changes: arabic ? "طلب تعديل" : "Changes"
         case .failed: arabic ? "فاشلة" : "Failed"
         case .completed: arabic ? "مكتملة" : "Completed"
+        case .handedOver: arabic ? "اتنقلت لغيره" : "Handed over"
         }
     }
 }
@@ -174,6 +175,7 @@ enum LedgerEntry: Identifiable, Equatable, Sendable {
         case .changes: status == .changesRequested
         case .failed: status == .failed
         case .completed: status == .completed
+        case .handedOver: status == .handedOver
         }
     }
 

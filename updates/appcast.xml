@@ -4,11 +4,11 @@
     <title>Sudo Interns signed updates</title>
     <link>https://daxow.com/fawaly</link>
     <item>
-      <title>Sudo Interns 1.2.0</title>
-      <sparkle:version>42</sparkle:version>
-      <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
+      <title>Sudo Interns 1.2.1</title>
+      <sparkle:version>45</sparkle:version>
+      <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/daxowapp/fawaly/releases/download/v1.2.0/Sudo-Interns-1.2.0.zip" length="28318124" type="application/octet-stream" sparkle:edSignature="axEwkT1Y8teHEDcQZSw90UMskUzP21BmlhYupmXDTJ8r97qe64aYdgwT1l9DhpNppEJLxhgtY7/TfeXfNOnODA==" />
+      <enclosure url="https://github.com/daxowapp/fawaly/releases/download/v1.2.1/Sudo-Interns-1.2.1.zip" length="28353915" type="application/octet-stream" sparkle:edSignature="HlSWqLL6Vlg4rHMk9v9xS8Q39KcYbUrupiUq9ai3mely3EdWc5iZg167UtuLqf/2OSRDr92yUBLKixE1Sd8bBw==" />
     </item>
   </channel>
 </rss>

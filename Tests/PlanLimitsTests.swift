@@ -86,3 +86,8 @@ private func minimax(_ status: Int = 1, code: Int = 0) -> Data {
     let started = Date(), reply = try await LoginProcess.run(command, timeout: 10)
     #expect(reply.exitCode == 0 && reply.output == "got hello\n" && Date().timeIntervalSince(started) < 5)
 }
+
+@Test func aPlanWithALittleLeftIsNotUsedUp() throws {
+    let nearly = try #require(PlanLimits.codex(#"{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":99.2,"windowDurationMins":300,"resetsAt":1796733600}}}}"#, now: now))
+    #expect(nearly.windows.first?.used == 99 && nearly.usedUp(now) == nil)
+}

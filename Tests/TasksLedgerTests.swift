@@ -177,3 +177,11 @@ private func ledgerReview(
     #expect(!entry.matches(.completed))
     #expect(entry.showsMissingReviewNotice)
 }
+
+@Test func everyTaskIsUnderExactlyOneFilterBesidesAll() {
+    for status in ["running", "completed", "needs_handoff", "cancelled", "reviewed", "changes_requested", "rejected", "handed_over", "interrupted", "failed"] {
+        var job = TeamJob(primary: .claude, worker: .zai, title: status); job.status = status
+        let filters = LedgerFilter.allCases.filter { $0 != .all && LedgerEntry.job(job).matches($0) }
+        #expect(filters.count == 1, "\(status)")
+    }
+}
