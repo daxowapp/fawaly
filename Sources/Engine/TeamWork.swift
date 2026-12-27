@@ -353,7 +353,7 @@ extension EngineBridge {
                    changedFiles: workspace == nil ? [] : job.changedFiles, changedFileCount: job.changedFileCount, jobId: job.id, billing: configuration.billingLabel(agent),
                    nextStep: designReview(job.interfaceFiles ?? [], state, asked: design), handedOverBy: order.handovers.isEmpty ? nil : order.handovers)
         }
-        func finish(_ status: String, _ message: String, reviewRequired: Bool, failed: Bool? = nil) throws {
+        func finish(_ status: String, _ message: String, reviewRequired: Bool, failed: Bool? = nil) {
             if let workspace, let before, let after = WorkspaceInventory(workspace) {
                 let all = after.changed(since: before).filter(order.owns), changes = WorkspaceInventory.Changes(all)
                 job.changedFiles = changes.files
@@ -368,7 +368,8 @@ extension EngineBridge {
             job.finished = Date()
             job.result = message
             job.reviewRequired = reviewRequired
-            try log.save(job)
+            // The work is done and paid for. Without its record it is still handed over, never done again.
+            if (try? log.save(job)) == nil { try? log.save(job) }
         }
         do {
             let prompt = order.prompt(design: design), timeout = order.timeout
@@ -378,25 +379,25 @@ extension EngineBridge {
                 }
             }
             let status = reviewed ? "needs_handoff" : "completed"
-            try finish(status, answer, reviewRequired: reviewed)
+            finish(status, answer, reviewRequired: reviewed)
             order.job = job
             return (order, .done(result(status, answer, reviewRequired: reviewed)))
         } catch is WorkerStopped {
             let status = reviewed ? "needs_handoff" : "cancelled", message = "Stopped by the user. Review any partial changes before continuing."
-            try finish(status, message, reviewRequired: reviewed)
+            finish(status, message, reviewRequired: reviewed)
             order.job = job
             return (order, .stopped(result(status, message, reviewRequired: reviewed)))
         } catch is CancellationError {
-            try finish(reviewed ? "needs_handoff" : "cancelled", "Request stopped. Review any partial workspace changes.", reviewRequired: reviewed)
+            finish(reviewed ? "needs_handoff" : "cancelled", "Request stopped. Review any partial workspace changes.", reviewRequired: reviewed)
             throw CancellationError()
         } catch let error as FawalyError where error.isBusy {
             // It never started. Whoever holds the assistant will be done sooner or later.
-            try finish("cancelled", error.localizedDescription, reviewRequired: false)
+            finish("cancelled", error.localizedDescription, reviewRequired: false)
             try await Task.sleep(for: .seconds(1))
             return (order, .unfinished(result("failed", error.localizedDescription, reviewRequired: false), error))
         } catch {
             let status = reviewed ? "needs_handoff" : "failed"
-            try finish(status, error.localizedDescription, reviewRequired: reviewed, failed: true)
+            finish(status, error.localizedDescription, reviewRequired: reviewed, failed: true)
             order.job = job
             order.handovers.append(Handover(provider: agent.providerID, reason: error.localizedDescription))
             // The refusal seldom says for how long, and the provider's numbers do.

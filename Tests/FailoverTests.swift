@@ -1,4 +1,6 @@
 import Foundation
+import os
+import SQLite3
 import Testing
 @testable import FawalyApp
 
@@ -130,4 +132,29 @@ private func spentWeek(_ used: Int = 100, resets: Date) -> PlanLimits {
     #expect(fixture.bridge(limited: []).designerAdvice(arabic: false).contains("Fix now"))
     _ = try? await fixture.bridge(limited: [.kimi]).delegate(brief: "x", cwd: nil, provider: nil, timeout: nil, kind: "design")
     #expect(!fixture.bridge(limited: []).designerAdvice(arabic: false).contains("Fix now"))
+}
+
+@Test func anAnswerIsHandedOverEvenWhenItsRecordCannotBeSaved() async throws {
+    let fixture = try LimitFixture(workers: [.kimi, .codex]); defer { fixture.remove() }
+    let root = fixture.root, asked = OSAllocatedUnfairLock(initialState: [EngineAgent]())
+    let bridge = EngineBridge(configuration: fixture.configuration, client: .claude, worker: { agent, _, _, _ in
+        asked.withLock { $0.append(agent) }
+        // From here on the log refuses every change.
+        try WorkLog(root: root).database { sqlite3_exec($0, "CREATE TRIGGER full BEFORE UPDATE ON team_jobs BEGIN SELECT RAISE(ABORT, 'full'); END", nil, nil, nil) }
+        return "the answer"
+    }, ready: { _ in true })
+    let result = try await bridge.delegate(brief: "x", cwd: nil, provider: nil, timeout: nil)
+    #expect(result.finalMessage == "the answer" && result.status == "completed")
+    #expect(asked.withLock { $0 } == [.kimi], "nobody does the same work twice")
+    #expect(fixture.configuration.lastCooldown(.kimi) == nil)
+}
+
+@Test func unreadableJobsLeaveRoomForOlderOnes() throws {
+    let fixture = try LimitFixture(workers: [.kimi]); defer { fixture.remove() }
+    let log = TeamJobLog(root: fixture.root)
+    for age in 1...6 { var job = TeamJob(primary: .claude, worker: .kimi, title: "\(age)"); job.started = Date() - Double(age); try log.save(job) }
+    try WorkLog(root: fixture.root).database { _ = sqlite3_exec($0, "UPDATE team_jobs SET payload = 'x' WHERE started IN (SELECT started FROM team_jobs ORDER BY started DESC LIMIT 2)", nil, nil, nil) }
+    let loaded = try log.load(limit: 3)
+    #expect(loaded.jobs.map(\.title) == ["3", "4", "5"] && loaded.unreadable == 2)
+    #expect(try log.load(limit: nil).jobs.count == 4)
 }

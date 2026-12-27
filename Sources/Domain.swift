@@ -99,8 +99,15 @@ struct WorkLog {
         guard status == SQLITE_OK, let handle else {
             throw FawalyError.invalid("The local work log could not be opened.")
         }
-        sqlite3_busy_timeout(handle, 3_000)
-        return try action(handle)
+        // Dozens of workers may write at once, on a Mac that slows everything down while nobody
+        // looks. The window itself never waits that long.
+        sqlite3_busy_timeout(handle, Thread.isMainThread ? 3_000 : 30_000)
+        do { return try action(handle) } catch {
+            // The messages say what was lost, and only the code says why.
+            let code = sqlite3_extended_errcode(handle)
+            if ![SQLITE_OK, SQLITE_ROW, SQLITE_DONE].contains(code) { NSLog("Work log: SQLite error %d, system error %d", code, sqlite3_system_errno(handle)) }
+            throw error
+        }
     }
 
     /// Identity, size and modification time of the database file. Every commit

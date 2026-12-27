@@ -1565,7 +1565,7 @@
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.dev";
 				"MARKETING_VERSION" = "1.2.1";
-				"CURRENT_PROJECT_VERSION" = "44";
+				"CURRENT_PROJECT_VERSION" = "45";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns Dev";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
@@ -1592,7 +1592,7 @@
 				"ENABLE_DEBUG_DYLIB" = "NO";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.daxow.fawaly.rebuilt";
 				"MARKETING_VERSION" = "1.2.1";
-				"CURRENT_PROJECT_VERSION" = "44";
+				"CURRENT_PROJECT_VERSION" = "45";
 				"INFOPLIST_KEY_CFBundleDisplayName" = "$(APP_DISPLAY_NAME)";
 				"APP_DISPLAY_NAME" = "Sudo Interns";
 				"ENABLE_HARDENED_RUNTIME" = "YES";
