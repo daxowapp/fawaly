@@ -262,7 +262,7 @@ struct EngineConfiguration: Sendable {
         guard fd >= 0 else { throw FawalyError.invalid("The engine job lock could not be opened.") }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             close(fd)
-            throw FawalyError.invalid("The engine is already running a job. Retry after it finishes.")
+            throw FawalyError.invalid("A task is running, and this change affects the whole team. Wait for it to finish, or stop it from the Work page, then try again.")
         }
         return fd
     }

@@ -116,12 +116,10 @@ struct OnboardingView: View {
                 "We’ll connect the team in \(setup.team.primary.label)’s settings. Start a new chat afterward. If the team does not appear, reopen your agent app. Your agent may ask you to approve team tools."
             )).foregroundStyle(.secondary)
             if let issue = setup.integrationIssue {
-                Text(issue.contains("different Fawaly")
-                     ? model.text("في ربط سابق للفواعلي محتاج مراجعة من إعدادات الأجنت.", "An existing Fawaly connection needs review in your agent’s settings.")
-                     : model.text("الربط ما اكتملش. تأكد إن إعدادات الأجنت متاحة واضغط وصّل الفريق للمحاولة تاني.", "Connection did not complete. Check that your agent’s settings are available, then retry Connect team."))
-                    .font(.caption).foregroundStyle(Workshop.warning)
-                Text(WorkshopCopy.brand(WorkshopCopy.report(issue, arabic: model.arabic)))
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.text("الربط ما اكتملش. السبب:", "Connection did not complete. Reason:")).font(.callout.weight(.semibold))
+                    Text(WorkshopCopy.brand(WorkshopCopy.report(issue, arabic: model.arabic))).font(.callout).textSelection(.enabled)
+                }.foregroundStyle(Workshop.warning)
             }
         }
     }

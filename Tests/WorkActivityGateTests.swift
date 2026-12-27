@@ -70,3 +70,24 @@ import Darwin
     assistant.forEach { release(lock: $0) }
     #expect(!engine.isWorking(.zai))
 }
+
+/// The setup shows this as the only reason why the team was not connected, so it has to
+/// name the running task and the page as the sidebar calls it.
+@Test @MainActor func connectingWhileATaskRunsSaysSoAndNamesTheWorkPage() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let task = try EngineConfiguration(root: root).lockWorkerAccess()
+    defer { release(lock: task) }
+    var dependencies = SetupCoordinator.Dependencies.live(root: root)
+    dependencies.executable = { _ in root }
+    dependencies.integrate = { _ in _ = try WorkActivityLease(root: root) }
+    let setup = SetupCoordinator(dependencies: dependencies)
+    setup.integrateTeam()
+    let deadline = Date().addingTimeInterval(5)
+    while setup.busy, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    let issue = try #require(setup.integrationIssue)
+    #expect(!setup.integrationReady)
+    let arabic = WorkshopCopy.report(issue, arabic: true)
+    #expect(arabic.contains("فيه مهمة شغّالة") && arabic.contains("صفحة " + AppSection.work.title(true)))
+    #expect(issue.contains("A task is running") && issue.contains(AppSection.work.title(false) + " page"))
+}
