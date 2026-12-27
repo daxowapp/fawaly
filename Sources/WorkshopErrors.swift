@@ -25,9 +25,9 @@ extension WorkshopCopy {
         "This long work is no longer saved.": "الشغل الطويل ده ما بقاش محفوظ.",
         // Busy
         "The worker answered but did not make the page. Try again.": "العامل ردّ بس ما عملش الصفحة. جرّب تاني.",
-        "The engine is already running a job. Retry after it finishes.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص أو وقّفها من المهام والمراجعات.",
+        "A task is running, and this change affects the whole team. Wait for it to finish, or stop it from the Work page, then try again.": "فيه مهمة شغّالة دلوقتي، والتغيير ده بيأثر على الفريق كله. استنى لحد ما تخلص، أو وقّفها من صفحة الشغل، وبعدها جرّب تاني.",
         "This project is already in use by another task. Retry when it finishes.": "فيه مهمة تانية شغّالة في المشروع ده دلوقتي. استنى لما تخلص وجرّب تاني.",
-        "This assistant is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص أو وقّفها من المهام والمراجعات.",
+        "This assistant is already in use. Retry when its current task finishes.": "المساعد ده شغّال في مهمة دلوقتي. استنى لحد ما يخلص، أو وقّفها من صفحة الشغل.",
         "Fawaly is changing its configuration. Retry after setup finishes.": "الفواعلي بيغيّر إعداداته دلوقتي. جرّب تاني بعد لحظة.",
         "A comparison is still active. Wait for it to finish.": "فيه مقارنة لسه شغّالة. استنى لحد ما تخلص.",
         // Preparing the tools
@@ -60,6 +60,7 @@ extension WorkshopCopy {
         "OpenRouter sign-in timed out. Try again.": "وقت تسجيل الدخول في OpenRouter خلص. جرّب تاني.",
         "OpenRouter authorization could not be completed. Try again or use an API key.": "الربط بـOpenRouter ما كملش. جرّب تاني أو استخدم مفتاح API.",
         // Connecting the team
+        "Connection cancelled. You can retry.": "إنت لغيت الربط. تقدر تجرّب تاني.",
         "The team launcher was changed outside Fawaly. Review it before reconnecting.": "ملف تشغيل الفريق اتعدّل من برّه الفواعلي. راجعه قبل ما تربط تاني.",
         "A different Fawaly team connection already exists. Open your agent’s MCP settings to review it before reconnecting.": "فيه ربط تاني باسم الفواعلي موجود من قبل. راجعه في إعدادات MCP عند الأجنت قبل ما تربط تاني.",
         "The previous team connection could not be migrated. Please retry.": "الربط القديم ما اتنقلش. جرّب تاني.",
