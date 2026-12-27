@@ -2,7 +2,7 @@
 
 ## Release decision
 
-**Update 2026-12-26: version 1.2.0 (build 42, commit a8a01f0) is the public release for Mac, with a signed update feed.** It is no longer a preview. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.0).
+**Update 2026-12-27: version 1.2.1 (build 45, commit a62a816) is the public release for Mac, with a signed update feed.** It is no longer a preview. [Release notes](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1).
 
 - 341 tests passed on GitHub's Apple Silicon and Intel runners on the released commit.
 - The ZIP passes strict signature, staple and Gatekeeper checks. Its Sparkle signature matches the public key in the app. It downloads without signing in, with the published checksum.
