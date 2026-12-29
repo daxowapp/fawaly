@@ -200,7 +200,7 @@ mod tests {
         // The user has used Claude Code here before.
         std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
         let engine = Engine::with(home.join(".local/share/data"), home, Arc::new(MemorySecrets::default()));
-        let state = WorkshopState { team: Some(TeamSettings { primary: Agent::Claude, advisor: None, workers }), ..Default::default() };
+        let state = WorkshopState { team: Some(TeamSettings { primary: Agent::Claude, advisor: None, workers, designer: None }), ..Default::default() };
         WorkshopStore::new(&engine.root).save(&state).unwrap();
         (base, ClientLink { engine, execute: Arc::new(|_, _| Ok(LoginReply::default())), write_codex_timeout: false })
     }
@@ -240,7 +240,7 @@ mod tests {
         let (_base, link) = fixture(vec![Agent::Zai]);
         let assistant = ApiAssistant::subscription_preset(Agent::Zai).unwrap();
         ApiAssistantStore::new(&link.engine.root).save_with_key(link.engine.secrets.as_ref(), assistant, Some("k")).unwrap();
-        let team = TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Zai] };
+        let team = TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Zai], designer: None };
         assert_eq!(tools_needed(&link.engine, &team), [Agent::Codex, Agent::Claude]);
         assert!(!found(&link).iter().any(|(problem, _)| *problem == Problem::KeyNeeded), "the key is saved; only the tool is missing");
     }

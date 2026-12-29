@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration as StdDuration;
 use uuid::Uuid;
 
-fn open(root: &Path) -> Result<Connection> {
+pub(crate) fn open(root: &Path) -> Result<Connection> {
     crate::paths::ensure_private_dir(root)?;
     let connection = Connection::open(root.join("worklog.sqlite"))?;
     // Dozens of workers may write at once. A finished answer must not be lost to a short wait.

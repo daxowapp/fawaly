@@ -4,6 +4,8 @@ use std::fmt;
 #[derive(Debug)]
 pub enum Error {
     Invalid(String),
+    /// Someone else is using what this needs. The same request can work a moment later.
+    Busy(String),
     /// The user stopped this job from the app or the primary called `stop`.
     Stopped,
     Cancelled,
@@ -16,12 +18,20 @@ impl Error {
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
     }
+
+    pub fn busy(message: impl Into<String>) -> Self {
+        Self::Busy(message.into())
+    }
+
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Busy(_))
+    }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid(message) => f.write_str(message),
+            Self::Invalid(message) | Self::Busy(message) => f.write_str(message),
             Self::Stopped => f.write_str("Stopped by the user. Review any partial changes before continuing."),
             Self::Cancelled => f.write_str("Request stopped. Review any partial workspace changes."),
             Self::WorkerAuthentication => f.write_str("The worker rejected its isolated sign-in. Reconnect it in Services."),

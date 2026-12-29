@@ -431,6 +431,8 @@ pub struct LoginCommand {
     pub environment: Vec<(String, String)>,
     pub directory: PathBuf,
     pub input: Option<String>,
+    /// Ends a server that would run on, once its output has what was asked for.
+    pub finished: Option<fn(&str) -> bool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -469,10 +471,17 @@ pub fn run_login(command: &LoginCommand, timeout: Duration, cancel: &AtomicBool,
         .stderr(Stdio::piped());
     prepare(&mut process);
     let mut supervised = supervise(process.spawn().map_err(launch)?, false)?;
+    // A server may end as soon as its input does, before it has answered.
+    let mut held_open = None;
     if let (Some(input), Some(mut stdin)) = (command.input.clone(), supervised.child.stdin.take()) {
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(input.as_bytes());
-        });
+        if command.finished.is_some() {
+            let _ = stdin.write_all(input.as_bytes()).and_then(|()| stdin.flush());
+            held_open = Some(stdin);
+        } else {
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(input.as_bytes());
+            });
+        }
     }
     let out = Arc::new(Mutex::new(Vec::new()));
     let err = Arc::new(Mutex::new(Vec::new()));
@@ -496,6 +505,10 @@ pub fn run_login(command: &LoginCommand, timeout: Duration, cancel: &AtomicBool,
             Ok(None) => {}
             Err(_) => return Err(Error::invalid("The sign-in process could not be started or monitored.")),
         }
+        if command.finished.is_some_and(|finished| finished(&text_of(&out))) {
+            // Dropping the process ends it and all it started.
+            return Ok(LoginReply { exit_code: 0, output: text_of(&out), error_output: text_of(&err) });
+        }
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
@@ -504,12 +517,14 @@ pub fn run_login(command: &LoginCommand, timeout: Duration, cancel: &AtomicBool,
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    drop(held_open);
     let _ = out_thread.join();
     let _ = err_thread.join();
     Ok(LoginReply { exit_code: status.code().unwrap_or(128), output: text_of(&out), error_output: text_of(&err) })
 }
 
-const SIGN_IN_HOSTS: [&str; 11] = [
+const SIGN_IN_HOSTS: [&str; 12] = [
+    "accounts.google.com",
     "auth.openai.com",
     "chatgpt.com",
     "claude.ai",

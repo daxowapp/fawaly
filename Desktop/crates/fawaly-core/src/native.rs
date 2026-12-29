@@ -1,12 +1,13 @@
 use crate::api_worker::ApiWorker;
 use crate::confine::{self, Confinement};
-use crate::engine::{Engine, CLAUDE_TOKEN_ACCOUNT};
+use crate::engine::Engine;
 use crate::model::{cap_text, valid_model, Agent, ADVICE_LIMIT};
 use crate::process::{self, WorkerSpec};
 use crate::store::{ApiAssistant, ApiAssistantStore, WorkshopStore};
-use crate::{paths, skills, Error, Result};
+use crate::{gemini, paths, skills, Error, Result};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 const PROMPT_LIMIT: usize = 120 * 1024;
 
@@ -28,11 +29,12 @@ pub struct Invocation {
 #[derive(Default)]
 pub struct InvocationOptions<'a> {
     pub workspace: Option<&'a Path>,
-    pub token: Option<String>,
     pub claude_home: Option<PathBuf>,
     pub kimi_home: Option<PathBuf>,
     pub model: Option<String>,
     pub plan: Option<Plan>,
+    /// How often Claude Code repeats a refused request.
+    pub retries: Option<u32>,
 }
 
 /// Another provider's subscription, used through Claude Code as that provider's
@@ -130,11 +132,11 @@ pub fn invocation(engine: &Engine, agent: Agent, directory: &Path, options: Invo
         Agent::Claude => {
             if let Some(plan) = &options.plan {
                 environment.extend(plan.environment()?);
-            } else if options.token.is_none() && options.claude_home.is_none() {
+            } else if options.claude_home.is_none() {
                 return Err(Error::invalid("Open Services in Sudo Interns and connect Claude Code."));
             }
-            if let Some(token) = options.token {
-                environment.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token));
+            if let Some(retries) = options.retries {
+                environment.push(("CLAUDE_CODE_MAX_RETRIES".into(), retries.to_string()));
             }
             let config = options.claude_home.unwrap_or_else(|| directory.join("claude-config"));
             environment.push(("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().to_string()));
@@ -156,6 +158,10 @@ pub fn invocation(engine: &Engine, agent: Agent, directory: &Path, options: Invo
             if let Some(workspace) = &workspace_text {
                 arguments.extend(["--add-dir".to_string(), workspace.clone()]);
             }
+        }
+        Agent::Gemini => {
+            environment.extend(gemini::environment());
+            arguments = gemini::arguments(directory, options.workspace, &engine.home);
         }
         _ => return Err(Error::invalid("API assistants do not launch a native CLI.")),
     }
@@ -269,6 +275,7 @@ pub fn parse_answer(agent: Agent, directory: &Path, output: &[u8], name: &str, s
             .ok()
             .filter(|object| object.get("is_error").and_then(Value::as_bool) != Some(true))
             .and_then(|object| object.get("result").and_then(Value::as_str).map(str::to_string)),
+        Agent::Gemini => gemini::answer(output),
         _ => None,
     };
     match text {
@@ -417,46 +424,62 @@ fn sweep_worker_folders_in(parent: &Path) {
     }
 }
 
+/// One task for one assistant.
+#[derive(Clone, Default)]
+pub struct Assignment {
+    pub prompt: String,
+    pub workspace: Option<PathBuf>,
+    pub timeout: u64,
+    pub stop_file: Option<PathBuf>,
+    /// The caller's resolved selection, if any.
+    pub model: Option<String>,
+    /// The caller already holds the project for several workers.
+    pub project_held: bool,
+    pub retries: Option<u32>,
+}
+
 /// Runs one assignment. An `Err` means nothing was launched. Once a worker has
 /// been launched the result is `Ok`, with any failure in `answer`.
-/// `model` is the caller's resolved selection, if any.
-pub fn run(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>, timeout: u64, stop_file: Option<PathBuf>, model: Option<String>) -> Result<WorkerOutcome> {
-    if prompt.is_empty() || prompt.len() > PROMPT_LIMIT {
+pub fn run(engine: &Engine, agent: Agent, task: &Assignment) -> Result<WorkerOutcome> {
+    if task.prompt.is_empty() || task.prompt.len() > PROMPT_LIMIT {
         return Err(Error::invalid("The worker brief must be 1 byte to 120 KB."));
     }
     if std::env::var_os("DELEGATE_WORKER_DEPTH").is_some_and(|value| !value.is_empty()) {
         return Err(Error::invalid("Nested delegation is disabled."));
     }
     let _access = engine.lock_worker_access()?;
-    let authorized = workspace.map(|path| engine.approved_workspace(&path.to_string_lossy())).transpose()?;
-    let _locks = engine.lock_worker(agent, authorized.as_deref())?;
-    let prompt = skills::enrich_prompt(prompt, authorized.as_deref(), &engine.home);
+    let authorized = task.workspace.as_deref().map(|path| engine.approved_workspace(&path.to_string_lossy())).transpose()?;
+    let _locks = engine.lock_worker(agent, authorized.as_deref().filter(|_| !task.project_held))?;
+    let prompt = skills::enrich_prompt(&task.prompt, authorized.as_deref(), &engine.home);
     let landlock = confine::landlock_available(engine.helper.as_deref());
     let confinement = choose_confinement(engine, agent, authorized.is_some(), landlock)?;
     enum Launch {
         Native(NativeLaunch),
-        Api(ApiAssistant, Option<PathBuf>),
+        Api(ApiAssistant),
     }
     let launch = if engine.runner(agent).is_some() {
-        Launch::Native(prepare_native(engine, agent, &prompt, authorized.as_deref(), timeout, stop_file, model, landlock)?)
+        Launch::Native(prepare_native(engine, agent, &prompt, authorized.as_deref(), task, landlock)?)
     } else {
         let mut assistant = ApiAssistantStore::new(&engine.root)
             .load(agent)?
             .filter(|assistant| assistant.enabled)
             .ok_or_else(|| Error::invalid("Connect this assistant in Sudo Interns first."))?;
-        if let Some(model) = model {
-            assistant.model = model;
+        if let Some(model) = &task.model {
+            assistant.model = model.clone();
         }
         assistant.validate()?;
         if assistant.model.is_empty() {
             return Err(Error::invalid("Choose a model for this assistant first."));
         }
-        Launch::Api(assistant, stop_file)
+        Launch::Api(assistant)
     };
-    let before = authorized.as_deref().map(confine::git_manifest);
+    // Several workers may share one project. Then its owner compares .git once, for all of them.
+    let before = authorized.as_deref().filter(|_| !task.project_held).map(confine::git_manifest);
     let answer = match launch {
         Launch::Native(launch) => run_native(engine, agent, launch),
-        Launch::Api(assistant, stop_file) => ApiWorker { engine, transport: engine.transport.clone(), stop_file }.run(&assistant, &prompt, authorized.as_deref(), timeout),
+        Launch::Api(assistant) => {
+            ApiWorker { engine, transport: engine.transport.clone(), stop_file: task.stop_file.clone() }.run(&assistant, &prompt, authorized.as_deref(), task.timeout)
+        }
     };
     // Taken only now, when the worker and anything it started have ended.
     let (git_changes, git_scan_incomplete) = match (&before, authorized.as_deref()) {
@@ -467,6 +490,14 @@ pub fn run(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>
         _ => (Vec::new(), false),
     };
     Ok(WorkerOutcome { answer, confinement, git_changes, git_scan_incomplete })
+}
+
+/// The shortest request that proves an assistant answers. Claude Code repeats a refused
+/// request ten times, which takes about three minutes at a used-up plan. The test would run
+/// out of time first and never show the refusal, so here it is repeated once.
+pub fn test(engine: &Engine, agent: Agent, model: Option<String>) -> Result<String> {
+    let task = Assignment { prompt: "Reply briefly: Fawaly connection ready.".to_string(), timeout: 90, model, retries: Some(1), ..Default::default() };
+    run(engine, agent, &task)?.answer
 }
 
 fn load_plan(engine: &Engine, agent: Agent, model: Option<String>) -> Result<Plan> {
@@ -488,17 +519,19 @@ struct NativeLaunch {
     _folder: WorkerFolder,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>, timeout: u64, stop_file: Option<PathBuf>, model: Option<String>, landlock: bool) -> Result<NativeLaunch> {
+fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option<&Path>, task: &Assignment, landlock: bool) -> Result<NativeLaunch> {
     let runner = engine.runner(agent).ok_or_else(|| Error::invalid("API assistants do not launch a native CLI."))?;
     let executable = engine.executable(runner).ok_or_else(|| Error::invalid(format!("{} CLI is not installed.", runner.label())))?;
     if !engine.is_ready(agent) {
         return Err(Error::invalid(format!("Open Services in Sudo Interns and connect {}.", agent.label())));
     }
-    let plan = if agent.is_native() { None } else { Some(load_plan(engine, agent, model.clone())?) };
-    let model = plan.as_ref().map(|plan| plan.model.clone()).or(model);
+    // Signed out, it would open a browser page in the middle of someone's work.
+    if agent == Agent::Gemini && !crate::signin::NativeSignIn::new(engine.clone()).verify(Agent::Gemini, &AtomicBool::new(false))? {
+        return Err(Error::WorkerAuthentication);
+    }
+    let plan = if agent.is_native() { None } else { Some(load_plan(engine, agent, task.model.clone())?) };
+    let model = plan.as_ref().map(|plan| plan.model.clone()).or(task.model.clone());
     let claude_home = (agent == Agent::Claude && engine.has_sign_in(Agent::Claude)).then(|| engine.auth_dir(Agent::Claude));
-    let token = if agent == Agent::Claude && claude_home.is_none() { engine.secrets.get(CLAUDE_TOKEN_ACCOUNT)? } else { None };
     let folder = WorkerFolder::create()?;
     let directory = folder.path.clone();
     let kimi_home = (agent == Agent::Kimi).then(|| engine.auth_dir(Agent::Kimi));
@@ -509,7 +542,7 @@ fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option
         engine,
         runner,
         &directory,
-        InvocationOptions { workspace, token, claude_home: claude_home.clone(), kimi_home: kimi_home.clone(), model, plan },
+        InvocationOptions { workspace, claude_home: claude_home.clone(), kimi_home: kimi_home.clone(), model, plan, retries: task.retries },
     )?;
     let worker_prompt = match workspace {
         Some(path) => format!("The only approved project directory is {}. Use absolute paths under that directory.\n\n{prompt}", path.display()),
@@ -517,20 +550,24 @@ fn prepare_native(engine: &Engine, agent: Agent, prompt: &str, workspace: Option
     };
     let (program, arguments) = if landlock {
         let auth = match agent {
-            Agent::Codex => Some(engine.auth_dir(Agent::Codex)),
-            Agent::Kimi => kimi_home.clone(),
-            _ => claude_home.clone(),
+            Agent::Codex => vec![engine.auth_dir(Agent::Codex)],
+            Agent::Kimi => kimi_home.iter().cloned().collect(),
+            Agent::Gemini => gemini::writable(&gemini::home(&engine.home)),
+            _ => claude_home.iter().cloned().collect(),
         };
         let mut write = vec![directory.clone(), PathBuf::from("/dev/null")];
         write.extend(workspace.map(Path::to_path_buf));
         write.extend(auth);
         let mut read = confine::linux_system_read_paths();
         read.extend(executable.parent().map(Path::to_path_buf));
+        if agent == Agent::Gemini {
+            read.push(gemini::home(&engine.home));
+        }
         confined_program(engine, &executable, invocation.arguments, read, write)?
     } else {
         (executable, invocation.arguments)
     };
-    let spec = WorkerSpec { program, arguments, environment: invocation.environment, directory, prompt: worker_prompt, timeout, stop_file };
+    let spec = WorkerSpec { program, arguments, environment: invocation.environment, directory, prompt: worker_prompt, timeout: task.timeout, stop_file: task.stop_file.clone() };
     Ok(NativeLaunch { spec, kimi_home, _folder: folder })
 }
 
@@ -570,7 +607,7 @@ mod tests {
     fn claude_workers_never_get_a_shell() {
         let (root, engine) = engine();
         let project = root.path().join("project");
-        let options = InvocationOptions { workspace: Some(&project), token: Some("t".into()), ..Default::default() };
+        let options = InvocationOptions { workspace: Some(&project), claude_home: Some(root.path().join("c")), ..Default::default() };
         let invocation = invocation(&engine, Agent::Claude, root.path(), options).unwrap();
         let tools = invocation.arguments.iter().position(|value| value == "--tools").unwrap();
         assert_eq!(invocation.arguments[tools + 1], "Read,Glob,Grep,Edit,Write");
@@ -580,7 +617,7 @@ mod tests {
     #[test]
     fn workers_cannot_delegate_again() {
         let (root, engine) = engine();
-        let options = InvocationOptions { token: Some("t".into()), ..Default::default() };
+        let options = InvocationOptions { claude_home: Some(root.path().join("c")), ..Default::default() };
         let invocation = invocation(&engine, Agent::Claude, root.path(), options).unwrap();
         assert!(invocation.environment.iter().any(|(key, value)| key == "DELEGATE_WORKER_DEPTH" && value == "1"));
         assert!(invocation.arguments.iter().any(|value| value == "--strict-mcp-config"));
@@ -610,7 +647,7 @@ mod tests {
     #[test]
     fn invalid_model_ids_are_refused() {
         let (root, engine) = engine();
-        let options = InvocationOptions { token: Some("t".into()), model: Some("--dangerous flag".into()), ..Default::default() };
+        let options = InvocationOptions { claude_home: Some(root.path().join("c")), model: Some("--dangerous flag".into()), ..Default::default() };
         assert!(invocation(&engine, Agent::Claude, root.path(), options).is_err());
     }
 
@@ -674,7 +711,7 @@ mod tests {
         });
         let (_base, engine, project) = local_worker(transport);
         *tampered.lock().unwrap() = Some(project.join(".git/hooks/pre-commit"));
-        let outcome = run(&engine, Agent::Ollama, "brief", Some(&project), 30, None, None).unwrap();
+        let outcome = run(&engine, Agent::Ollama, &Assignment { prompt: "brief".into(), workspace: Some(project.clone()), timeout: 30, ..Default::default() }).unwrap();
         assert!(outcome.answer.is_err());
         assert_eq!(outcome.confinement, Confinement::AppEnforced);
         assert_eq!(outcome.git_changes, vec!["added .git/hooks/pre-commit".to_string()]);
@@ -683,8 +720,8 @@ mod tests {
     #[test]
     fn nothing_launched_is_an_error_rather_than_an_outcome() {
         let (_root, engine) = engine();
-        assert!(run(&engine, Agent::Ollama, "brief", None, 30, None, None).is_err(), "not connected");
-        assert!(run(&engine, Agent::Claude, "brief", None, 30, None, None).is_err(), "not installed");
+        assert!(run(&engine, Agent::Ollama, &Assignment { prompt: "brief".into(), timeout: 30, ..Default::default() }).is_err(), "not connected");
+        assert!(run(&engine, Agent::Claude, &Assignment { prompt: "brief".into(), timeout: 30, ..Default::default() }).is_err(), "not installed");
     }
 
     #[test]
@@ -730,7 +767,6 @@ mod tests {
         let value = |name: &str| invocation.environment.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
         assert_eq!(value("ANTHROPIC_BASE_URL"), Some("https://api.z.ai/api/anthropic"));
         assert_eq!(value("ANTHROPIC_AUTH_TOKEN"), Some("plan-key"));
-        assert_eq!(value("CLAUDE_CODE_OAUTH_TOKEN"), None);
         assert!(!invocation.arguments.iter().any(|argument| argument.contains("plan-key")));
     }
 

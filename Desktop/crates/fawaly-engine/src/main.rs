@@ -4,6 +4,8 @@ use fawaly_core::bridge::Bridge;
 use fawaly_core::claude_hook;
 use fawaly_core::client_link::{self, ClientLink};
 use fawaly_core::confine;
+use fawaly_core::long_work::LongWorkHost;
+use fawaly_core::long_work_runner::LongWorkRunner;
 use fawaly_core::mcp::Server;
 use fawaly_core::model::Agent;
 use fawaly_core::secrets::{SecretStore, SystemSecrets};
@@ -14,7 +16,7 @@ use std::process::ExitCode;
 
 /// A Write call carries the whole new file.
 const HOOK_INPUT_LIMIT: u64 = 64 * 1024 * 1024;
-const USAGE: &str = "Usage: sudo-interns-engine mcp --client codex|claude, status, version, allow-workspace PATH, deny-workspace PATH, disconnect, confine-probe";
+const USAGE: &str = "Usage: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other, work, status, version, allow-workspace PATH, deny-workspace PATH, disconnect, confine-probe";
 
 /// Agent apps start MCP servers with a trimmed environment. The stable launcher
 /// sits inside the data folder, so it can find its data without those variables.
@@ -59,15 +61,32 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
         Some("mcp") => {
             let client = match arguments.get(1..).unwrap_or_default() {
                 [] => None,
-                [flag, value] if flag == "--client" => Some(Agent::from_provider(value).filter(|agent| agent.is_primary()).ok_or_else(|| Error::invalid("Use: sudo-interns-engine mcp --client codex|claude"))?),
-                _ => return Err(Error::invalid("Use: sudo-interns-engine mcp --client codex|claude")),
+                [flag, value] if flag == "--client" => Some(Agent::from_provider(value).filter(|agent| agent.is_primary()).ok_or_else(|| Error::invalid("Use: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other"))?),
+                _ => return Err(Error::invalid("Use: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other")),
             };
             let bridge = Bridge::new(engine()?, client);
             process::stop_on_shutdown_signals();
             native::sweep_stale_worker_folders();
             // Bookkeeping about a past crash must not stop this session from starting.
             let _ = bridge.mark_interrupted_jobs();
+            // After a crash or a restart, opening the primary is enough for saved work to go on.
+            let host = LongWorkHost::new(&bridge.engine);
+            std::thread::spawn(move || host.keep_running());
             Server::new(bridge).serve(BufReader::new(std::io::stdin()), std::io::stdout());
+            Ok(ExitCode::SUCCESS)
+        }
+        // Started by the app or the primary's connection to do the saved long work.
+        Some("work") if arguments.len() == 1 => {
+            let engine = engine()?;
+            let host = LongWorkHost::new(&engine);
+            process::stop_on_shutdown_signals();
+            native::sweep_stale_worker_folders();
+            LongWorkRunner::new(engine).run()?;
+            host.forget_start();
+            // Whatever is left goes to the version of the app that replaced this one.
+            if !process::CANCELLED.load(std::sync::atomic::Ordering::SeqCst) {
+                host.ensure_running();
+            }
             Ok(ExitCode::SUCCESS)
         }
         Some("status") => {

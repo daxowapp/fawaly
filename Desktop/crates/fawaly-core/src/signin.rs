@@ -1,7 +1,7 @@
 use crate::engine::{Engine, CLAUDE_TOKEN_ACCOUNT};
 use crate::model::Agent;
 use crate::process::{self, LoginCommand, LoginReply, UrlCallback};
-use crate::{paths, Error, Result};
+use crate::{gemini, paths, Error, Result};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -52,9 +52,13 @@ impl NativeSignIn {
                     text(&["auth", "status", "--json"])
                 }
             }
+            Agent::Gemini => {
+                environment.extend(gemini::environment());
+                if login { text(&["login"]) } else { text(&["login", "--status"]) }
+            }
             _ => return Err(Error::invalid("Configure API assistants from the app's API services section.")),
         };
-        Ok(LoginCommand { executable, arguments, environment, directory, input: None })
+        Ok(LoginCommand { executable, arguments, environment, directory, input: None, finished: None })
     }
 
     pub fn sign_in(&self, agent: Agent, region: &str, cancel: &AtomicBool, on_url: UrlCallback<'_>) -> Result<()> {
@@ -82,8 +86,24 @@ impl NativeSignIn {
             return Ok(false);
         }
         let result = (self.execute)(&self.command(agent, false, "global")?, Duration::from_secs(20), cancel, &|_| {})?;
+        let said = format!("{}\n{}", result.output, result.error_output).to_lowercase();
+        // An answer that says neither yes nor no, such as one given offline, is no news.
+        let unclear = || Error::invalid("Sign-in has not been confirmed. Please retry.");
         let connected = match agent {
-            Agent::Codex => result.exit_code == 0 && format!("{}\n{}", result.output, result.error_output).lines().any(|line| line.trim().to_lowercase().starts_with("logged in")),
+            Agent::Codex => {
+                let connected = result.exit_code == 0 && said.lines().any(|line| line.trim().starts_with("logged in"));
+                if !connected && !said.contains("not logged in") {
+                    return Err(unclear());
+                }
+                connected
+            }
+            Agent::Gemini => {
+                let connected = result.exit_code == 0;
+                if !connected && !said.contains("not signed in") && !said.contains("expired or revoked") {
+                    return Err(unclear());
+                }
+                connected
+            }
             Agent::Kimi => {
                 let object: Option<Value> = serde_json::from_str(&result.output).ok();
                 let has_providers = object.and_then(|value| value.get("providers").and_then(Value::as_object).map(|providers| !providers.is_empty())).unwrap_or(false);
@@ -91,7 +111,11 @@ impl NativeSignIn {
             }
             Agent::Claude => {
                 let object: Option<Value> = serde_json::from_str(&result.output).ok();
-                result.exit_code == 0 && object.and_then(|value| value.get("loggedIn").and_then(Value::as_bool)) == Some(true)
+                let connected = object.and_then(|value| value.get("loggedIn").and_then(Value::as_bool)).ok_or_else(unclear)?;
+                if connected && result.exit_code != 0 {
+                    return Err(unclear());
+                }
+                connected
             }
             _ => return Err(Error::invalid("Configure API assistants from the app's API services section.")),
         };
@@ -111,10 +135,10 @@ impl NativeSignIn {
             return self.engine.record_sign_in(Agent::Kimi, false);
         }
         let mut command = self.command(agent, false, "global")?;
-        command.arguments = if agent == Agent::Codex {
-            ["logout", "-c", "cli_auth_credentials_store=\"file\""].map(str::to_string).to_vec()
-        } else {
-            ["auth", "logout"].map(str::to_string).to_vec()
+        command.arguments = match agent {
+            Agent::Codex => ["logout", "-c", "cli_auth_credentials_store=\"file\""].map(str::to_string).to_vec(),
+            Agent::Gemini => vec!["logout".to_string()],
+            _ => ["auth", "logout"].map(str::to_string).to_vec(),
         };
         let reply = (self.execute)(&command, Duration::from_secs(20), cancel, &|_| {})?;
         if reply.exit_code != 0 {

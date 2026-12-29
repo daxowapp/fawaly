@@ -457,9 +457,9 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         let engine = Engine::with(home.join(".local/share/data"), home, Arc::new(MemorySecrets::default()));
         engine.allow_workspace(&project.to_string_lossy()).unwrap();
-        let state = WorkshopState { team: Some(TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi] }), ..Default::default() };
+        let state = WorkshopState { team: Some(TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi], designer: None }), ..Default::default() };
         WorkshopStore::new(&engine.root).save(&state).unwrap();
-        let bridge = Bridge::with_doubles(engine, Some(Agent::Claude), Arc::new(|_, _, _, _, _, _| Err(Error::invalid("unused"))), Arc::new(move |_| ready));
+        let bridge = Bridge::with_doubles(engine, Some(Agent::Claude), Arc::new(|_, _| Err(Error::invalid("unused"))), Arc::new(move |_| ready));
         Fixture { _base: base, bridge, project }
     }
 

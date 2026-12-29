@@ -140,7 +140,7 @@ impl ClientLink {
     }
 
     fn command(&self, executable: &Path, arguments: Vec<String>) -> LoginCommand {
-        LoginCommand { executable: executable.to_path_buf(), arguments, environment: self.environment(), directory: self.engine.root.clone(), input: None }
+        LoginCommand { executable: executable.to_path_buf(), arguments, environment: self.environment(), directory: self.engine.root.clone(), input: None, finished: None }
     }
 
     fn remove_arguments(primary: Agent) -> Vec<String> {

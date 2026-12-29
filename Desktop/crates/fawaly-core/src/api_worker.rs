@@ -93,7 +93,7 @@ impl ApiWorker<'_> {
         let usage = ApiUsage::new(&self.engine.root);
         for _ in 0..assistant.max_rounds {
             self.check_stop(deadline)?;
-            let mut body = json!({"model":assistant.model,"messages":messages,"max_tokens":4096,"stream":false});
+            let mut body = json!({"model":assistant.model,"messages":messages,"max_tokens":assistant.reply_limit(),"stream":false});
             if assistant.agent == Agent::Minimax && assistant.model == "MiniMax-M3.1-Flash" {
                 match assistant.format {
                     ApiFormat::OpenAi => body["reasoning_effort"] = json!("medium"),
