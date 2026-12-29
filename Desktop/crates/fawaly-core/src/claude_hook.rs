@@ -473,23 +473,7 @@ mod tests {
     }
 
     fn hand_over(fixture: &Fixture) {
-        let job = TeamJob {
-            id: uuid::Uuid::new_v4(),
-            primary: Some(Agent::Claude),
-            worker: Agent::Kimi,
-            title: "t".into(),
-            status: "failed".into(),
-            started: Utc::now(),
-            finished: Some(Utc::now()),
-            result: None,
-            review_required: false,
-            reviews: Vec::new(),
-            confinement: None,
-            git_changes: Vec::new(),
-            git_scan_incomplete: false,
-            changed_files: None,
-            changed_file_count: None,
-        };
+        let job = TeamJob { status: "failed".into(), finished: Some(Utc::now()), ..TeamJob::new(Some(Agent::Claude), Agent::Kimi, "t") };
         TeamJobLog::new(&fixture.bridge.engine.root).save(&job).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }

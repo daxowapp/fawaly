@@ -290,6 +290,71 @@ pub struct TeamJob {
     /// How many changed in all, because the list is cut.
     #[serde(default)]
     pub changed_file_count: Option<usize>,
+    /// The seconds the worker was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u64>,
+    /// The worker itself ended with an error. A project task then still waits for a review,
+    /// so its status alone does not say so. None in records from before it was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+    /// The kind of work the primary asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Interface files among the changed ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interface_files: Vec<String>,
+    /// Its place in a request that was split between workers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<JobPart>,
+    /// Who had this task before, and who took it over when this worker could not finish it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_from: Option<Agent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_to: Option<Agent>,
+    /// The user sent it from the app, not through the primary.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_user: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobPart {
+    pub batch: Uuid,
+    pub number: usize,
+    pub of: usize,
+}
+
+impl TeamJob {
+    pub fn new(primary: Option<Agent>, worker: Agent, title: impl Into<String>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            primary,
+            worker,
+            title: title.into(),
+            status: "running".to_string(),
+            started: Utc::now(),
+            finished: None,
+            result: None,
+            review_required: false,
+            reviews: Vec::new(),
+            confinement: None,
+            git_changes: Vec::new(),
+            git_scan_incomplete: false,
+            changed_files: None,
+            changed_file_count: None,
+            timeout: None,
+            failed: None,
+            kind: None,
+            interface_files: Vec::new(),
+            part: None,
+            taken_from: None,
+            handed_to: None,
+            by_user: false,
+        }
+    }
+
+    pub fn has_failed(&self) -> bool {
+        self.failed.unwrap_or(false) || matches!(self.status.as_str(), "failed" | "interrupted")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

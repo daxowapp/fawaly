@@ -382,23 +382,7 @@ impl Bridge {
             return Err(Error::invalid("Use a short, single-line task title."));
         }
         let log = TeamJobLog::new(&self.engine.root);
-        let mut job = TeamJob {
-            id: Uuid::new_v4(),
-            primary: self.client,
-            worker: agent,
-            title: title.map(str::to_string).unwrap_or_else(|| request.brief.chars().take(180).collect()),
-            status: "running".to_string(),
-            started: Utc::now(),
-            finished: None,
-            result: None,
-            review_required: false,
-            reviews: Vec::new(),
-            confinement: None,
-            git_changes: Vec::new(),
-            git_scan_incomplete: false,
-            changed_files: None,
-            changed_file_count: None,
-        };
+        let mut job = TeamJob::new(self.client, agent, title.map(str::to_string).unwrap_or_else(|| request.brief.chars().take(180).collect()));
         log.save(&job)?;
         started(job.id);
         let model = self.selected_model(&state, agent)?;
@@ -846,23 +830,7 @@ mod tests {
     }
 
     fn abandoned_job(harness: &Harness, worker: Agent, age: i64) -> Uuid {
-        let job = TeamJob {
-            id: Uuid::new_v4(),
-            primary: Some(Agent::Claude),
-            worker,
-            title: "t".to_string(),
-            status: "running".to_string(),
-            started: Utc::now() - chrono::Duration::seconds(age),
-            finished: None,
-            result: None,
-            review_required: false,
-            reviews: Vec::new(),
-            confinement: None,
-            git_changes: Vec::new(),
-            git_scan_incomplete: false,
-            changed_files: None,
-            changed_file_count: None,
-        };
+        let job = TeamJob { started: Utc::now() - chrono::Duration::seconds(age), ..TeamJob::new(Some(Agent::Claude), worker, "t") };
         TeamJobLog::new(&harness.engine.root).save(&job).unwrap();
         job.id
     }
