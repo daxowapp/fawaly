@@ -502,6 +502,9 @@ async function commitTeam(team) {
     ui.issue = problem(error);
     return false;
   }
+  // What was found before the team was connected no longer holds.
+  healthCheck += 1;
+  ui.health = null;
   if (team.primary === "other") setTimeout(openToolGuide);
   toast(
     stillConnected

@@ -55,13 +55,15 @@ function needs() {
 
 const runningJobs = () => (ui.activity?.jobs ?? []).filter((job) => job.status === "running");
 
+let healthCheck = 0;
+
+/** Checks can overlap, and an earlier one may end last. Only the newest counts. */
 async function loadHealth() {
   if (!ui.data.state.team || ui.repairing) return;
-  try {
-    ui.health = await invoke("team_health");
-  } catch {
-    ui.health = null;
-  }
+  const mine = ++healthCheck;
+  const found = await invoke("team_health").catch(() => null);
+  if (mine !== healthCheck) return;
+  ui.health = found;
   render();
 }
 

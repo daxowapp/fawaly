@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Sudo Interns",
   "mainBinaryName": "sudo-interns",
-  "version": "0.7.0",
+  "version": "1.2.1",
   "identifier": "com.daxow.fawaly.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -27,7 +27,7 @@
     "targets": ["nsis", "msi", "appimage", "deb", "rpm"],
     "category": "DeveloperTool",
     "shortDescription": "Overprompted. Underpaid.",
-    "longDescription": "A free, open-source workshop for your AI coding crew. Keep working in Codex or Claude Code while an advisor and supporting workers join through MCP.",
+    "longDescription": "A free, open-source workshop for your AI coding crew. Keep working in Codex, Claude Code, Cursor, VS Code or another MCP app while an advisor and supporting workers join in.",
     "publisher": "Daxow and contributors",
     "copyright": "AGPL-3.0-or-later. Original idea and name by Ahmed Nagdy.",
     "license": "AGPL-3.0-or-later",

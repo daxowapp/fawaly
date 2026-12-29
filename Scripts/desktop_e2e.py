@@ -4,6 +4,7 @@
   smoke APP [ENGINE]   launch, relaunch, and check the bundled engine
   onboarding APP       drive the real UI with a fresh profile through tauri-driver,
                        then run a scripted primary over the MCP entry the UI registered
+  upgraded APP         after `onboarding` with an older version: check that a new one kept everything
   real-primary APP     same setup, then a real Claude Code model leads (needs a token)
   real-worker APP      scripted primary; the app launches real Claude Code as the worker (needs a token)
 
@@ -405,6 +406,43 @@ def onboarding(app):
         log("the ledger shows the reviewed task after relaunch")
     finally:
         driver.quit()
+
+
+def upgraded(app):
+    """After `onboarding` with an older version: the new one keeps the team, its connection and the work."""
+    app = pathlib.Path(app).resolve()
+    data = default_data_root()
+    driver = WebDriver(app)
+    try:
+        driver.find("nav-home")
+        driver.screenshot("10-home-after-upgrade")
+        driver.click("nav-work")
+        driver.click("nav-tasks")
+        driver.wait_text("Update greeting")
+        driver.click("nav-settings")
+        driver.wait_text("Version " + app_version())
+        driver.screenshot("11-settings-after-upgrade")
+        driver.click("nav-team")
+        driver.wait_text("Connected", 60)
+        driver.screenshot("12-team-after-upgrade")
+    finally:
+        driver.quit()
+
+    state = json.loads((data / "workshop.json").read_text(encoding="utf-8"))
+    assert state["team"] == {"primary": "codex", "advisor": "ollama", "workers": ["lmstudio"]}, state["team"]
+    text = (codex_home() / "config.toml").read_text(encoding="utf-8")
+    assert "[mcp_servers.keep_me]" in text and "[mcp_servers.fawaly_team]" in text, text
+    launcher = pathlib.Path(codex_team_entry(data)["command"])
+    assert launcher.read_bytes() == engine_beside(app).read_bytes(), "the agent still starts the old engine"
+    primary = Primary([str(launcher), "mcp", "--client", "codex"], os.environ.copy())
+    assert primary.tool("roster_get", {})["team"]["primary"] == "codex"
+    primary.close()
+    log("the upgrade kept the team, its connection and the work")
+
+
+def app_version():
+    config = pathlib.Path(__file__).resolve().parent.parent / "Desktop" / "app" / "src-tauri" / "tauri.conf.json"
+    return json.loads(config.read_text(encoding="utf-8"))["version"]
 
 
 def start_driver():
@@ -891,6 +929,6 @@ def real_worker(app):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("smoke", "onboarding", "real-primary", "real-worker"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("smoke", "onboarding", "upgraded", "real-primary", "real-worker"):
         raise SystemExit(__doc__)
-    {"smoke": smoke, "onboarding": onboarding, "real-primary": real_primary, "real-worker": real_worker}[sys.argv[1]](*sys.argv[2:])
+    {"smoke": smoke, "onboarding": onboarding, "upgraded": upgraded, "real-primary": real_primary, "real-worker": real_worker}[sys.argv[1]](*sys.argv[2:])

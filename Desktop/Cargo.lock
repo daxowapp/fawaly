@@ -1110,7 +1110,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fawaly-core"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "cap-fs-ext",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "fawaly-engine"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "fawaly-core",
  "serde_json",
@@ -3940,7 +3940,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sudo-interns"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "chrono",
  "dunce",

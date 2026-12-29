@@ -112,6 +112,7 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
             for primary in Agent::PRIMARY {
                 let _ = link.disconnect(primary);
             }
+            client_link::retire_launcher(&link.engine);
             Ok(ExitCode::SUCCESS)
         }
         // Started by the primary around its edits. It must never get in the way of

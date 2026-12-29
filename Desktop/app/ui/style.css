@@ -793,13 +793,27 @@ select,
 textarea {
   width: 100%;
   padding: 8px 11px;
-  background: var(--field);
+  background-color: var(--field);
   border: 1px solid var(--line);
   border-radius: 9px;
 }
 
 textarea {
   resize: vertical;
+}
+
+/* WebKitGTK draws its own frame around a list unless told not to. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23807c74' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5l3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px;
+}
+
+html[dir="rtl"] select:not([multiple]):not([size]) {
+  background-position: left 9px center;
 }
 
 input[type="search"].grow {
@@ -809,8 +823,8 @@ input[type="search"].grow {
 select.short {
   width: auto;
   max-width: 250px;
-  padding: 5px 9px;
-  background: var(--button);
+  padding-block: 5px;
+  background-color: var(--button);
   border-color: transparent;
 }
 

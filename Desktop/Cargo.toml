@@ -4,7 +4,7 @@ members = ["crates/fawaly-core", "crates/fawaly-engine", "app/src-tauri"]
 default-members = ["crates/fawaly-core", "crates/fawaly-engine"]
 
 [workspace.package]
-version = "0.7.0"
+version = "1.2.1"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/daxowapp/fawaly"

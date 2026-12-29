@@ -88,6 +88,17 @@ pub fn prepare_launcher(engine: &Engine, source: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
+/// Takes the launcher away when the app is uninstalled, so that long work ends after the
+/// parts under way instead of going on without an app. The next version of the app puts it
+/// back, and the work continues. A running executable can be renamed on Windows, not deleted.
+pub fn retire_launcher(engine: &Engine) {
+    let target = launcher_path(engine);
+    let parked = target.with_file_name(format!(".old-{}", uuid::Uuid::new_v4()));
+    if std::fs::rename(&target, &parked).is_ok() {
+        let _ = std::fs::remove_file(parked);
+    }
+}
+
 /// The old launcher is deleted only once the new one is in place.
 fn swap_launcher(temporary: &Path, target: &Path, parked: &Path, rename: &impl Fn(&Path, &Path) -> std::io::Result<()>, pause: Duration) -> std::io::Result<()> {
     retry_while_denied(|| rename(target, parked), pause)?;
@@ -658,6 +669,17 @@ mod tests {
         std::fs::write(&fixture.source, "engine-v2").unwrap();
         prepare_launcher(&fixture.link.engine, &fixture.source).unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "engine-v2");
+    }
+
+    #[test]
+    fn uninstalling_takes_the_launcher_and_the_next_version_puts_it_back() {
+        let fixture = fixture(|_| tools_reply());
+        let launcher = prepare_launcher(&fixture.link.engine, &fixture.source).unwrap();
+        retire_launcher(&fixture.link.engine);
+        assert_eq!(std::fs::read_dir(launcher.parent().unwrap()).unwrap().count(), 0);
+        retire_launcher(&fixture.link.engine);
+        assert_eq!(prepare_launcher(&fixture.link.engine, &fixture.source).unwrap(), launcher);
+        assert!(launcher.is_file());
     }
 
     fn launcher_folder() -> (tempfile::TempDir, PathBuf, PathBuf) {

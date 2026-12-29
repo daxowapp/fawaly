@@ -288,6 +288,82 @@ jobs:
           "$image" --appimage-extract usr/bin/sudo-interns-engine >/dev/null
           xvfb-run -a python3 "$GITHUB_WORKSPACE/Scripts/desktop_e2e.py" smoke "$image" "$RUNNER_TEMP/squashfs-root/usr/bin/sudo-interns-engine"
 
+  upgrade:
+    name: Upgrade from the public 0.7.0 (${{ matrix.runner }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            artifact: windows-x64
+            old: Sudo-Interns-0.7.0-windows-x64-setup.exe
+            sha256: 3306bb4fa3734c0695c8f62750df03a5e6d3b53af91b4618d462197c1a59e020
+          - runner: ubuntu-24.04
+            artifact: linux-x64
+            old: Sudo-Interns-0.7.0-linux-amd64.deb
+            sha256: 9254a9d22d5cd1dbf724925219a65151eb9d1ddeefe3080e729396cc784e2b8d
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      E2E_SCREENSHOTS: ${{ github.workspace }}/e2e-screenshots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The test that belongs to 0.7.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 7038d0f89ca260f880e410f58b42dea3d9a6effb
+          path: old
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sudo-interns-${{ matrix.artifact }}
+          path: packages
+      - name: Download 0.7.0 as a customer does
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 "https://github.com/daxowapp/fawaly/releases/download/desktop-v0.7.0/${{ matrix.old }}" -o "${{ matrix.old }}"
+          echo "${{ matrix.sha256 }}  ${{ matrix.old }}" | sha256sum --check --strict
+          rustup toolchain install stable --profile minimal
+          cargo install tauri-driver --version "$TAURI_DRIVER_VERSION" --locked
+      - name: Upgrade (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./${{ matrix.old }}" xvfb webkit2gtk-driver
+          xvfb-run -a bash -c 'tauri-driver & sleep 3; python3 old/Scripts/desktop_e2e.py onboarding /usr/bin/sudo-interns'
+          sudo apt-get install -y "$(find "$PWD/packages" -name '*.deb' | head -1)"
+          xvfb-run -a bash -c 'tauri-driver & sleep 3; python3 Scripts/desktop_e2e.py upgraded /usr/bin/sudo-interns'
+      - name: Upgrade (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$id"
+          $version = $keys | ForEach-Object { (Get-ItemProperty $_ -ErrorAction SilentlyContinue).pv } | Where-Object { $_ } | Select-Object -First 1
+          if (-not $version) { throw "WebView2 runtime version not found" }
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$env:RUNNER_TEMP\edgedriver.zip"
+          Expand-Archive "$env:RUNNER_TEMP\edgedriver.zip" "$env:RUNNER_TEMP\edgedriver"
+          $driver = Start-Process tauri-driver -ArgumentList "--native-driver","$env:RUNNER_TEMP\edgedriver\msedgedriver.exe" -PassThru
+          Start-Sleep 3
+          $app = "$env:LOCALAPPDATA\Sudo Interns\sudo-interns.exe"
+          Start-Process ".\${{ matrix.old }}" -ArgumentList "/S" -Wait
+          python old/Scripts/desktop_e2e.py onboarding $app
+          if ($LASTEXITCODE -ne 0) { throw "0.7.0 could not be set up" }
+          $installer = Get-ChildItem packages -Recurse -Filter *setup.exe | Select-Object -First 1
+          Start-Process $installer.FullName -ArgumentList "/S" -Wait
+          python Scripts/desktop_e2e.py upgraded $app
+          if ($LASTEXITCODE -ne 0) { throw "the upgrade lost something" }
+          Stop-Process $driver -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-upgrade-${{ matrix.runner }}
+          path: e2e-screenshots
+          if-no-files-found: ignore
+
   install-rpm:
     name: Install (rpm, ${{ matrix.artifact }})
     needs: package
