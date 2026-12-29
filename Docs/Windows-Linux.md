@@ -63,19 +63,23 @@ Each result lists the project files that changed while the worker ran, because a
 
 ## What has been tested
 
-Results from CI run [42649937207](https://github.com/daxowapp/fawaly/actions/runs/42649937207), commit `7038d0f`, on GitHub-hosted runners, and from the runs below on the packages it built. These are real installs on those virtual machines, not on physical devices.
+Results for 1.2.1 from the [checks of its pull request](https://github.com/daxowapp/fawaly/pull/17/checks), on GitHub-hosted runners. These are real installs of the published packages on those virtual machines, not on physical devices. The runs with real Claude Code further down used the 0.7.0 packages and were not repeated.
 
 | System | Arch | Packages built | Install, launch, relaunch, remove | Page rendered in English and Arabic | Full onboarding by UI automation | Official CLIs ran |
 | --- | --- | --- | --- | --- | --- | --- |
 | Windows Server 2022 | x64 | NSIS, MSI | Yes, both | Yes | Yes | Yes |
-| Windows Server 2025 | x64 | Same x64 build | Yes, both | Yes | **No:** driver refused WebView2 156 | Not run |
+| Windows Server 2025 | x64 | Same x64 build | Yes, both | Yes | **No:** the driver refused WebView2 156 when 0.7.0 was tested | Not run |
 | Windows 11 | arm64 | NSIS, MSI | Yes, both | Yes | **No:** same | Yes |
 | Ubuntu 22.04 | x64 | deb, rpm, AppImage | deb yes, AppImage launch | Yes | Yes | Not run |
 | Ubuntu 24.04 | x64 | Same x64 build | deb yes, AppImage launch | Yes | Yes | Yes |
 | Ubuntu 24.04 | arm64 | deb, rpm, AppImage | deb yes, AppImage launch | Yes | Yes | Yes |
 | Fedora 42 (container) | x64, arm64 | rpm from above | Yes | Yes | No | Not run |
 
-Full onboarding means: a fresh profile, the real interface, downloading the official Codex CLI, registering the team in Codex's real settings while keeping another MCP server, then consult, delegate and review, and seeing the task after a relaunch. On those runs the primary was a script and the model was a local fake. **That shows the app, engine and tools work. It does not show that a real model chooses to consult, delegate and review.** The next section covers real models.
+The official CLIs that were downloaded and started are Codex, Claude Code, Kimi and Gemini.
+
+**Upgrade from 0.7.0**, on Windows Server 2022 with the EXE and on Ubuntu 24.04 with the deb: the public 0.7.0 was downloaded, set up and given a task, and 1.2.1 was installed over it. The team, its connection to Codex and the finished task were still there.
+
+Full onboarding means: a fresh profile, the real interface, downloading the official Codex CLI, registering the team in Codex's real settings while keeping another MCP server, then consult, delegate and review, and seeing the task after a relaunch. On these runs the primary was a script and the model was a local fake. **That shows the app, engine and tools work. It does not show that a real model chooses to consult, delegate and review.** The next section covers real models.
 
 ### Real Claude Code
 
@@ -88,11 +92,11 @@ The primary got a goal only, with no mention of the team: find out why a project
 
 Two earlier results changed the product. With the first wording, a real model made the fix itself and never used the team, on both systems. With the new wording, one of two Windows runs delegated without consulting, which led to the engine check described above.
 
-Also verified on the same packages, in run [42655164403](https://github.com/daxowapp/fawaly/actions/runs/42655164403):
+Also verified on the 0.7.0 packages, in run [42655164403](https://github.com/daxowapp/fawaly/actions/runs/42655164403):
 
 - The MSI on clean Windows Server 2022, Windows Server 2025 and Windows 11 arm64 machines: install, launch, relaunch, English and Arabic page, removal.
 - Cancelling the EXE uninstall at the prompt that the app is running leaves the app, the team registration and another MCP server in place. A normal uninstall afterwards removes the registration.
-- An uninstall with `/UPDATE` keeps the team registration. After a normal uninstall and reinstall, the first launch of a newer version restores it. The newer version was simulated, because only one version has been built.
+- An uninstall with `/UPDATE` keeps the team registration. After a normal uninstall and reinstall, the first launch of a newer version restores it. The newer version was simulated.
 - Real Developer Daily feeds and a real Skills download, checksum check and install, on Windows Server 2022 and Ubuntu 24.04.
 
 Also verified in CI:
@@ -102,6 +106,7 @@ Also verified in CI:
 - Windows: file tools refuse junctions that lead outside the project.
 - The system secret store round-trips on Windows and Linux. On Linux, with no Secret Service, it fails closed.
 - Uninstalling the EXE on Windows Server 2022 removes the team registration and keeps the other MCP server.
+- The team's hooks for Codex, Gemini, Copilot and Devin Desktop run on Windows from a user folder with a space in its name, in cmd and in PowerShell, whichever each program uses. The programs themselves were not started for this.
 - The `disconnect` command on Ubuntu removes the team registration and keeps the other MCP server.
 
 Not verified:
@@ -109,13 +114,10 @@ Not verified:
 - Codex or Kimi as a real primary or worker on these systems, and Codex's own Windows sandbox. These need accounts.
 - A real primary working with a real advisor and a real worker together.
 - Browser sign-in through a real provider account on these systems.
-- A real upgrade between two released versions.
+- An upgrade with the MSI, the rpm or the AppImage.
+- Cursor, VS Code, Devin Desktop and Zed themselves on these systems. Their settings files are checked by automated tests.
 - Real OpenRouter requests. This needs a key. The logic has automated tests with simulated responses.
 - Physical machines, desktop environments beyond the runners' X virtual display, antivirus products, and SmartScreen behavior.
-
-One earlier CI run lost its connection to the UI test driver partway through onboarding on all three Linux jobs. It did not recur, and the cause was not established.
-
-In an earlier run, the Ubuntu 24.04 arm64 install job failed on its first attempt when the app could not download Codex, and passed when that job was re-run. The cause is not known, because the app reports every download failure with the same message.
 
 ## Build from source
 

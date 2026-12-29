@@ -333,9 +333,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y "./${{ matrix.old }}" xvfb webkit2gtk-driver
-          xvfb-run -a bash -c 'tauri-driver & sleep 3; python3 old/Scripts/desktop_e2e.py onboarding /usr/bin/sudo-interns'
-          sudo apt-get install -y "$(find "$PWD/packages" -name '*.deb' | head -1)"
-          xvfb-run -a bash -c 'tauri-driver & sleep 3; python3 Scripts/desktop_e2e.py upgraded /usr/bin/sudo-interns'
+          # One driver for both versions: a second one could not take its port from the first.
+          xvfb-run -a bash -ec '
+            tauri-driver &
+            sleep 3
+            python3 old/Scripts/desktop_e2e.py onboarding /usr/bin/sudo-interns
+            sudo apt-get install -y "$(find "$PWD/packages" -name "*.deb" | head -1)"
+            python3 Scripts/desktop_e2e.py upgraded /usr/bin/sudo-interns
+          '
       - name: Upgrade (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
