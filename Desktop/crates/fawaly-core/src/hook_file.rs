@@ -41,9 +41,10 @@ fn quoted(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-/// Whether every shell on Windows takes this path without quotes around it.
+/// Whether every shell on Windows takes this path without quotes around it. A "~" is plain:
+/// it only means something at the start of a word, and short names have one.
 fn is_plain(path: &str) -> bool {
-    !path.chars().any(|character| character.is_whitespace() || "\"'&|<>()^%!;,=`$@{}[]~+".contains(character))
+    !path.chars().any(|character| character.is_whitespace() || "\"'&|<>()^%!;,=`$@{}[]+".contains(character))
 }
 
 /// The path with its folder in the short form when the long one needs quotes, which not
@@ -91,8 +92,9 @@ fn windows_command(launcher: &str, client: Agent, argument: &str) -> String {
         // Both hand the line to cmd.
         Agent::Codex => format!("if exist {path} ({path} hook {name} {argument} 2>nul)"),
         Agent::Gemini => format!("if exist {path} ({path} hook {name} {argument} 2>nul) else (echo {{}})"),
-        // PowerShell runs it, and a hook that ends in an error refuses the edit.
-        Agent::Copilot => format!("cmd /c \"if exist {path} ({path} hook {name} {argument} 2>nul) else (echo {{}})\""),
+        // PowerShell runs it, and a hook that ends in an error refuses the edit. Its single
+        // quotes keep those around the path.
+        Agent::Copilot => format!("cmd /c 'if exist {path} ({path} hook {name} {argument} 2>nul) else (echo {{}})'", path = path.replace('\'', "''")),
         // Its shell is not documented. This works in cmd and PowerShell, and an error in
         // any other lets the work go on.
         _ => format!("{path} hook {name} {argument}"),
@@ -345,6 +347,8 @@ mod tests {
         assert_eq!(windows_command(path, Agent::Gemini, "stop"), format!("if exist {path} ({path} hook gemini stop 2>nul) else (echo {{}})"));
         assert_eq!(windows_command(path, Agent::Devin, "stop"), format!("{path} hook devin stop"));
         assert!(!is_plain(r"C:\Users\Mona Ali\x.exe"));
+        assert!(is_plain(r"C:\Users\MONAAL~1\x.exe"), "a short name must stay unquoted");
+        assert_eq!(windows_command(path, Agent::Copilot, "stop"), format!("cmd /c 'if exist {path} ({path} hook copilot stop 2>nul) else (echo {{}})'"));
         assert!(is_plain(r"C:\Users\منى\x.exe"));
     }
 

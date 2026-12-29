@@ -409,7 +409,13 @@ fn a_hook_line_reaches_the_engine_in_the_shells_that_run_it() {
         assert!(hooks.installed(), "{client:?}");
         let line = hooks.line("prompt");
         let input = json!({"session_id": "s1", "conversation_id": "s1", "sessionId": "s1", "conversationId": "s1", "cwd": profile.project, "workspacePaths": [profile.project], "workspace_roots": [profile.project], "prompt": "change the greeting"});
-        for shell in *shells {
+        let mut runs: Vec<(&[&str], String)> = shells.iter().map(|shell| (*shell, line.clone())).collect();
+        // Not every Windows drive keeps short names, and then the path stays long and quoted.
+        if let Some((path, _)) = line.split_once("if exist ").and_then(|(_, rest)| rest.split_once(" (")) {
+            let long = client_link::launcher_path(&engine).to_string_lossy().to_string();
+            runs.push((shells[0], line.replace(path, &format!("\"{long}\""))));
+        }
+        for (shell, line) in runs {
             let output = run_hook(shell, &line, &profile, &input);
             let said = String::from_utf8_lossy(&output.stdout).trim().to_string();
             assert!(output.status.success(), "{client:?} in {}: {line}\n{}", shell[0], String::from_utf8_lossy(&output.stderr));
