@@ -28,6 +28,7 @@ pub mod long_work_runner;
 pub mod mcp;
 pub mod model;
 pub mod native;
+pub mod official_models;
 pub mod openrouter;
 pub mod paths;
 pub mod plan_limits;
