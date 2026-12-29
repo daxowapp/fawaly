@@ -45,8 +45,8 @@ pub fn capabilities(engine: &Engine) -> Vec<Capability> {
         list.push(item(
             "kimi_project",
             Level::Unavailable,
-            "Kimi cannot edit projects on Windows by default, because it has no boundary the app can verify. On text tasks nothing in the OS limits its Read tool, so it could read any file your account can open. You can opt in to project edits from Settings.",
-            "Kimi مش بيعدّل مشاريع على ويندوز افتراضيًا، لأن مفيش حدود التطبيق يقدر يتأكد منها. في المهام النصية مفيش حدود من النظام على أداة القراية بتاعته، فممكن يقرا أي ملف حسابك يقدر يفتحه. وتقدر تسمح له بتعديل المشاريع من الإعدادات على مسؤوليتك.",
+            "Kimi cannot edit projects on Windows by default, because it has no boundary the app can verify. On text tasks nothing in the OS limits its Read tool, so it could read any file your account can open. You can opt in to project edits on the Rules page.",
+            "Kimi مش بيعدّل مشاريع على ويندوز افتراضيًا، لأن مفيش حدود التطبيق يقدر يتأكد منها. في المهام النصية مفيش حدود من النظام على أداة القراية بتاعته، فممكن يقرا أي ملف حسابك يقدر يفتحه. وتقدر تسمح له بتعديل المشاريع من صفحة القواعد على مسؤوليتك.",
         ));
     } else if cfg!(target_os = "linux") {
         if landlock {
@@ -60,8 +60,8 @@ pub fn capabilities(engine: &Engine) -> Vec<Capability> {
             list.push(item(
                 "native_workers",
                 Level::Unavailable,
-                "This kernel does not provide Landlock, so Codex, Claude Code, Gemini and Kimi cannot edit projects unless you allow it in Settings. On text tasks nothing in the OS limits Kimi's Read tool. API and local assistants still work.",
-                "الكيرنل ده مفيهوش Landlock، فـCodex وClaude Code وGemini وKimi مش هيعدّلوا مشاريع إلا لو سمحت من الإعدادات. وفي المهام النصية مفيش حدود من النظام على أداة القراية بتاعة Kimi. مساعدين API والموديلات المحلية شغّالين عادي.",
+                "This kernel does not provide Landlock, so Codex, Claude Code, Gemini and Kimi cannot edit projects unless you allow it on the Rules page. On text tasks nothing in the OS limits Kimi's Read tool. API and local assistants still work.",
+                "الكيرنل ده مفيهوش Landlock، فـCodex وClaude Code وGemini وKimi مش هيعدّلوا مشاريع إلا لو سمحت من صفحة القواعد. وفي المهام النصية مفيش حدود من النظام على أداة القراية بتاعة Kimi. مساعدين API والموديلات المحلية شغّالين عادي.",
             ));
         }
     }

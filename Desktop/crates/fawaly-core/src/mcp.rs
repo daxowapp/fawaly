@@ -671,7 +671,15 @@ mod tests {
         let wait = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wait","arguments":{"callId":content["callId"]}}});
         assert_eq!(call(&server, wait.clone(), &mut true)["result"]["structuredContent"]["status"], "running");
         server.controls()[0].cancel(&server.bridge.engine);
-        assert_eq!(call(&server, wait.clone(), &mut true)["result"]["structuredContent"]["status"], "cancelled");
+        // Ending the worker can take longer than this program's patience.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let ended = loop {
+            let status = call(&server, wait.clone(), &mut true)["result"]["structuredContent"]["status"].clone();
+            if status != "running" || std::time::Instant::now() > deadline {
+                break status;
+            }
+        };
+        assert_eq!(ended, "cancelled");
         assert_eq!(call(&server, wait, &mut true)["result"]["isError"], true, "an answer is given out once");
     }
 

@@ -346,14 +346,14 @@ pub fn choose_confinement(engine: &Engine, agent: Agent, has_workspace: bool, la
         return if state.allow_unconfined_linux_workers {
             Ok(Confinement::UnconfinedByChoice)
         } else {
-            Err(Error::invalid("This Linux kernel does not provide Landlock, so a native worker cannot be kept inside the project. Use an API or local assistant, or allow unconfined workers in Settings."))
+            Err(Error::invalid("This Linux kernel does not provide Landlock, so a native worker cannot be kept inside the project. Use an API or local assistant, or allow unconfined workers on the Rules page."))
         };
     }
     if cfg!(windows) && agent == Agent::Kimi {
         return if state.allow_unconfined_windows_kimi {
             Ok(Confinement::UnconfinedByChoice)
         } else {
-            Err(Error::invalid("Kimi cannot be kept inside the project on Windows, so project editing is off for it. Use it for text-only work, choose another worker, or enable it in Settings."))
+            Err(Error::invalid("Kimi cannot be kept inside the project on Windows, so project editing is off for it. Use it for text-only work, choose another worker, or enable it on the Rules page."))
         };
     }
     Ok(Confinement::ToolLevel)

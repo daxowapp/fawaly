@@ -46,22 +46,24 @@ fn is_plain(path: &str) -> bool {
     !path.chars().any(|character| character.is_whitespace() || "\"'&|<>()^%!;,=`$@{}[]~+".contains(character))
 }
 
-/// The path in its short form when the long one needs quotes, which not every program
-/// passes on to the shell unharmed.
+/// The path with its folder in the short form when the long one needs quotes, which not
+/// every program passes on to the shell unharmed. The file keeps its own name, because that
+/// is how `is_ours` finds the hook again.
 #[cfg(windows)]
 fn plain_path(path: &str) -> String {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     if is_plain(path) {
         return path.to_string();
     }
-    let wide: Vec<u16> = std::ffi::OsStr::new(path).encode_wide().chain([0]).collect();
+    let Some((folder, file)) = path.rsplit_once('\\') else { return path.to_string() };
+    let wide: Vec<u16> = std::ffi::OsStr::new(folder).encode_wide().chain([0]).collect();
     let mut buffer = vec![0u16; 1024];
     // SAFETY: both buffers outlive the call, and the length given is the buffer's own.
     let length = unsafe { windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     if length == 0 || length >= buffer.len() {
         return path.to_string();
     }
-    std::ffi::OsString::from_wide(&buffer[..length]).to_string_lossy().to_string()
+    format!("{}\\{file}", std::ffi::OsString::from_wide(&buffer[..length]).to_string_lossy())
 }
 
 #[cfg(not(windows))]
@@ -170,7 +172,7 @@ impl HookFile {
             return handler.pointer("/args/0").and_then(Value::as_str) == Some("hook");
         }
         ["command", "powershell"].into_iter().map(command).any(|command| {
-            command.contains(&format!("{} hook ", quoted(&self.launcher))) || (cfg!(windows) && command.contains(&format!("{} hook ", crate::paths::exe_name(crate::client_link::ENGINE_NAME))))
+            command.contains(&format!("{} hook ", quoted(&self.launcher))) || (cfg!(windows) && command.replace('"', "").contains(&format!("{} hook ", crate::paths::exe_name(crate::client_link::ENGINE_NAME))))
         })
     }
 
@@ -260,6 +262,12 @@ impl HookFile {
             self.file.write(&settings)?;
         }
         Ok(true)
+    }
+
+    /// The line the program gives to its shell for one event.
+    pub fn line(&self, argument: &str) -> String {
+        let handler = self.handler(argument);
+        ["powershell", "command"].into_iter().find_map(|key| handler[key].as_str()).unwrap_or_default().to_string()
     }
 
     /// How this app's hooks are told apart in a list the program gives.
