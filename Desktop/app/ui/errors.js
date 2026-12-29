@@ -63,6 +63,7 @@ const KNOWN = {
   "Sign-out could not be completed. Please retry.": "تسجيل الخروج ما كملش. جرّب تاني.",
   "Codex could not save the team's task duration. Please retry setup.": "مدة المهام ما اتحفظتش عند Codex. جرّب الإعداد تاني.",
   "The downloaded service could not be verified or prepared.": "الملف نزل، بس ما قدرناش نتأكد منه أو نجهّزه. جرّب تاني.",
+  "GitHub is limiting downloads from your network for now. Try again in an hour.": "GitHub بيحدّد التنزيل من شبكتك دلوقتي. جرّب تاني بعد ساعة.",
   "The official download service is unavailable. Please retry.": "موقع التنزيل الرسمي مش بيرد. راجع الإنترنت وجرّب تاني.",
   "The official service download could not be verified.": "ما قدرناش نتأكد إن الملف اللي نزل هو الرسمي. جرّب تاني.",
   "The official service manifest is incomplete.": "بيانات التنزيل الرسمية ناقصة. جرّب تاني بعد شوية.",

@@ -131,8 +131,37 @@ fn host_allowed(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https" && parsed.host_str().is_some_and(|host| ALLOWED_HOSTS.contains(&host)))
 }
 
-/// Follows redirects by hand, so every hop stays on an official host.
+/// Why a download could not start.
+#[derive(Debug)]
+enum Refusal {
+    /// The network or the service failed in a way that often passes by itself.
+    Passing,
+    Final(Error),
+}
+
+fn refusal(host: Option<&str>, status: u16) -> Refusal {
+    match status {
+        // GitHub answers a limited number of requests an hour from one network.
+        403 | 429 if host == Some("api.github.com") => Refusal::Final(Error::invalid("GitHub is limiting downloads from your network for now. Try again in an hour.")),
+        408 | 429 | 500..=599 => Refusal::Passing,
+        _ => Refusal::Final(unavailable()),
+    }
+}
+
+/// Tries again when the connection drops, so one bad moment does not stop the setup.
 fn open(url: &str, timeout: Duration) -> Result<ureq::http::Response<ureq::Body>> {
+    for pause in [1, 3, 0] {
+        match open_once(url, timeout) {
+            Ok(response) => return Ok(response),
+            Err(Refusal::Final(error)) => return Err(error),
+            Err(Refusal::Passing) => std::thread::sleep(Duration::from_secs(pause)),
+        }
+    }
+    Err(unavailable())
+}
+
+/// Follows redirects by hand, so every hop stays on an official host.
+fn open_once(url: &str, timeout: Duration) -> std::result::Result<ureq::http::Response<ureq::Body>, Refusal> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .max_redirects_will_error(false)
@@ -144,20 +173,20 @@ fn open(url: &str, timeout: Duration) -> Result<ureq::http::Response<ureq::Body>
     let mut current = url.to_string();
     for _ in 0..6 {
         if !host_allowed(&current) {
-            return Err(Error::invalid("The official service download could not be verified."));
+            return Err(Refusal::Final(Error::invalid("The official service download could not be verified.")));
         }
-        let response = agent.get(&current).header("Accept", "*/*").call().map_err(|_| unavailable())?;
+        let response = agent.get(&current).header("Accept", "*/*").call().map_err(|_| Refusal::Passing)?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
-            current = response.headers().get("location").and_then(|value| value.to_str().ok()).ok_or_else(unavailable)?.to_string();
+            current = response.headers().get("location").and_then(|value| value.to_str().ok()).ok_or_else(|| Refusal::Final(unavailable()))?.to_string();
             continue;
         }
         if !(200..300).contains(&status) {
-            return Err(unavailable());
+            return Err(refusal(url::Url::parse(&current).ok().as_ref().and_then(url::Url::host_str), status));
         }
         return Ok(response);
     }
-    Err(unavailable())
+    Err(Refusal::Final(unavailable()))
 }
 
 fn metadata(url: &str, limit: u64) -> Result<Vec<u8>> {
@@ -555,6 +584,19 @@ mod tests {
         assert!(!names_musl_loader(program("/lib64/ld-linux-x86-64.so.2").as_slice()));
         assert!(!names_musl_loader(program("/lib/ld-linux-aarch64.so.1").as_slice()));
         assert!(!names_musl_loader(&b""[..]));
+    }
+
+    #[test]
+    fn a_passing_failure_is_tried_again_and_a_limit_is_named() {
+        assert!(matches!(refusal(Some("github.com"), 503), Refusal::Passing));
+        assert!(matches!(refusal(Some("downloads.claude.ai"), 429), Refusal::Passing));
+        let said = |host, status| match refusal(Some(host), status) {
+            Refusal::Final(error) => error.to_string(),
+            Refusal::Passing => String::new(),
+        };
+        assert!(said("api.github.com", 403).contains("Try again in an hour"));
+        assert!(said("api.github.com", 429).contains("Try again in an hour"));
+        assert_eq!(said("github.com", 404), unavailable().to_string());
     }
 
     #[test]

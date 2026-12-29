@@ -186,6 +186,9 @@ class WebDriver:
                 raise RuntimeError(f"element not found: {testid}\n{self.text()}")
             time.sleep(0.25)
 
+    def has(self, testid):
+        return bool(self.do("POST", "/elements", {"using": "css selector", "value": f'[data-testid="{testid}"]'}))
+
     def click(self, testid, timeout=30):
         deadline = time.time() + timeout
         while True:
@@ -290,8 +293,17 @@ def ui_setup(driver, primary, primary_label, worker="lmstudio"):
     log(f"downloading the official {primary_label} CLI through the app")
     driver.find("next")
     driver.wait_text(primary_label)
-    driver.click("next", 60)
-    driver.find("save-ollama", 600)
+    # The app asks for a retry when a download fails, so press again as a person would.
+    for wait in (30, 60, 0):
+        driver.click("next", 60)
+        time.sleep(1)
+        # "Back" returns when the app is done, whether or not it worked.
+        driver.find("back", 600)
+        if driver.has("save-ollama") or not wait:
+            break
+        log(f"the download failed, trying again in {wait} s:\n{driver.text()}")
+        time.sleep(wait)
+    driver.find("save-ollama")
     driver.screenshot("04-accounts")
 
     # A native worker has no model form. "Continue" stays disabled until it is ready.
