@@ -358,6 +358,7 @@ def onboarding(app):
 
         ui_setup(driver, "codex", "Codex")
         driver.screenshot("06-home")
+        driver.click("nav-tools")
         driver.click("nav-skills")
         driver.wait_text("Skills")
         driver.screenshot("07-skills")
@@ -397,7 +398,7 @@ def onboarding(app):
 
     driver = WebDriver(app)
     try:
-        driver.find("nav-tasks")
+        driver.click("nav-work")
         driver.click("nav-tasks")
         driver.wait_text("Update greeting")
         driver.screenshot("09-ledger-after-relaunch")
