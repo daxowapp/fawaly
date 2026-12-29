@@ -1,9 +1,9 @@
 //! Console engine started by Codex or Claude Code over MCP stdio.
 
 use fawaly_core::bridge::Bridge;
-use fawaly_core::claude_hook;
 use fawaly_core::client_link::{self, ClientLink};
 use fawaly_core::confine;
+use fawaly_core::hooks;
 use fawaly_core::long_work::LongWorkHost;
 use fawaly_core::long_work_runner::LongWorkRunner;
 use fawaly_core::mcp::Server;
@@ -114,16 +114,21 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        // Started by Claude Code around its edits. It must never get in the way of
+        // Started by the primary around its edits. It must never get in the way of
         // the user's session, so every problem ends quietly.
-        Some("hook") if arguments.len() == 2 => {
+        Some("hook") if matches!(arguments.len(), 2 | 3) => {
             let mut input = Vec::new();
             let readable = std::io::stdin().take(HOOK_INPUT_LIMIT).read_to_end(&mut input).is_ok();
             let worker = std::env::var_os("DELEGATE_WORKER_DEPTH").is_some_and(|value| !value.is_empty());
+            // A worker is not the primary, whatever program it runs on.
             if let (true, false, Ok(engine)) = (readable, worker, engine()) {
-                if let Some(reply) = claude_hook::respond(&Bridge::new(engine, Some(Agent::Claude)), &arguments[1], &input) {
+                let devin = std::env::var("DEVIN_PROJECT_DIR").ok();
+                if let Some(reply) = hooks::reply(engine, &arguments[1..], &input, devin.as_deref()) {
                     println!("{reply}");
                 }
+            } else if matches!(arguments[1].as_str(), "gemini" | "cursor" | "copilot") {
+                // These refuse a hook that prints nothing.
+                println!("{{}}");
             }
             Ok(ExitCode::SUCCESS)
         }

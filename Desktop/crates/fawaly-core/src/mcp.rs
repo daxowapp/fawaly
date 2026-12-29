@@ -1,3 +1,4 @@
+use crate::client_link::ClientSeen;
 use crate::bridge::Bridge;
 use crate::log::TeamJobLog;
 use crate::long_work::{LongAction, LongRequest};
@@ -391,6 +392,9 @@ impl Server {
                 let arabic = WorkshopStore::new(&self.bridge.engine.root).load().is_ok_and(|state| state.arabic);
                 let name = if arabic { "الفواعلي (Fawaly)" } else { "Sudo Interns (Fawaly)" };
                 *initialized = true;
+                if let Some(client) = self.bridge.client {
+                    ClientSeen::note(&self.bridge.engine, client, params.get("clientInfo"));
+                }
                 json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":name,"title":name,"version":crate::VERSION},"instructions":INSTRUCTIONS})
             }
             "ping" => json!({}),

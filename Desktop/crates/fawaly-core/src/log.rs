@@ -25,6 +25,9 @@ pub struct TeamJobLog {
     root: PathBuf,
 }
 
+/// So many in a row are no longer chance.
+pub const FAILURES_IN_A_ROW: usize = 3;
+
 impl TeamJobLog {
     pub fn new(root: &Path) -> Self {
         Self { root: root.to_path_buf() }
@@ -62,6 +65,17 @@ impl TeamJobLog {
         let mut statement = connection.prepare(&format!("SELECT payload FROM team_jobs WHERE {filter} ORDER BY started DESC"))?;
         let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.iter().filter_map(|payload| serde_json::from_slice(payload).ok()).collect())
+    }
+
+    /// Whether an assistant's latest tasks all failed today, with no answer from it since.
+    /// The jobs come newest first.
+    pub fn keeps_failing(agent: Agent, jobs: &[TeamJob], answered: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+        let latest: Vec<&TeamJob> = jobs.iter().filter(|job| job.worker == agent && job.status != "running").take(FAILURES_IN_A_ROW).collect();
+        let Some(last) = latest.first().map(|job| job.started) else { return false };
+        latest.len() == FAILURES_IN_A_ROW
+            && last > now - Duration::days(1)
+            && latest.iter().all(|job| job.failed.unwrap_or(job.status == "failed"))
+            && answered.is_none_or(|answered| answered < last)
     }
 
     pub fn get(&self, id: Uuid) -> Result<Option<TeamJob>> {
@@ -170,6 +184,11 @@ pub struct ConsultLog {
 }
 
 impl ConsultLog {
+    /// When an assistant last answered as an advisor.
+    pub fn last_answer(agent: Agent, records: &[ConsultRecord]) -> Option<DateTime<Utc>> {
+        records.iter().filter(|record| Agent::from_provider(&record.provider) == Some(agent)).flat_map(|record| &record.rounds).filter(|round| round.status == "completed").map(|round| round.finished_at).max()
+    }
+
     pub fn new(root: &Path) -> Self {
         Self { root: root.to_path_buf() }
     }

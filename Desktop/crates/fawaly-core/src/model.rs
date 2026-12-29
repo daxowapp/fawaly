@@ -135,9 +135,10 @@ impl Agent {
     }
 
     /// Primaries whose hooks can hold an edit until the team has the work. The others only
-    /// get instructions, and a model can skip those.
+    /// get instructions, and a model can skip those. Cursor is one of them on Windows: there
+    /// it wraps each hook in a script that some shells refuse, and then blocks every edit.
     pub fn takes_delegation_rules(self) -> bool {
-        self.is_primary() && !matches!(self, Agent::Zed | Agent::Other)
+        self.is_primary() && !matches!(self, Agent::Zed | Agent::Other) && !(cfg!(windows) && self == Agent::Cursor)
     }
 
     /// Whether a hook can put a question to the user about one edit. In the others the edit
@@ -377,6 +378,12 @@ pub struct WorkshopState {
     pub allow_paid_fallback: bool,
     /// Off by default: Claude Code hands work to the team before editing a project itself.
     pub allow_direct_edits: bool,
+    /// The primary is a desktop app with a sign-in of its own, so its command's does not matter.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uses_desktop_primary: bool,
+    /// When each assistant last answered a test the user asked for.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tested_assistants: BTreeMap<String, DateTime<Utc>>,
     /// Off by default: Kimi on Windows has no enforceable file boundary.
     pub allow_unconfined_windows_kimi: bool,
     /// Off by default: without Landlock, native workers cannot edit a project.
@@ -513,6 +520,11 @@ impl TeamJob {
 
     pub fn latest_review(&self) -> Option<&TeamReview> {
         self.reviews.last()
+    }
+
+    /// It runs past the time its worker was given.
+    pub fn is_stuck(&self, now: DateTime<Utc>) -> bool {
+        self.status == "running" && now - self.started > chrono::Duration::seconds(self.timeout.unwrap_or(3600) as i64 + 300)
     }
 
     pub fn has_failed(&self) -> bool {

@@ -1131,7 +1131,6 @@ dependencies = [
  "sha2",
  "tar",
  "tempfile",
- "thiserror 2.0.21",
  "ureq",
  "url",
  "uuid",

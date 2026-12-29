@@ -1,7 +1,7 @@
-use crate::claude_hook;
-use crate::client_link::{launcher_path, ClientLink};
+use crate::client_link::{ClientLink, LinkState};
 use crate::daily::{self, DailyReadingState, DailySnapshot, DailyStore};
-use crate::engine::{same_path, CLAUDE_TOKEN_ACCOUNT};
+use crate::engine::{Engine, CLAUDE_TOKEN_ACCOUNT};
+use crate::long_work::{LongState, LongWorkStore};
 use crate::http::Transport;
 use crate::model::{valid_model, AdvisorMode, Agent, TeamSettings, WorkshopState};
 use crate::secrets::{self, SecretStore};
@@ -154,16 +154,15 @@ pub fn restore_team_link(link: &ClientLink, engine_source: &Path) -> Result<bool
     let Some(team) = WorkshopStore::new(&engine.root).load()?.team else {
         return Ok(false);
     };
-    let Some(executable) = engine.executable(team.primary) else {
+    if !team.primary.is_lead_only() && engine.executable(team.primary).is_none() {
         return Ok(false);
-    };
-    let entry = link.entry(team.primary, &executable)?;
-    let missing = entry.is_none();
+    }
+    let missing = link.entry(team.primary)?.is_none();
     if missing {
         link.connect(team.primary, engine_source)?;
-    } else if team.primary == Agent::Claude && entry.is_some_and(|entry| same_path(Path::new(&entry.command), &launcher_path(engine))) {
-        // A team connected by an earlier version has no hooks yet.
-        let _ = claude_hook::install(engine);
+    } else if link.state(team.primary) == LinkState::Connected {
+        // A team connected by an earlier version may have older hooks, or none.
+        let _ = link.install_rules(team.primary);
     }
     // Recorded only now, so an upgrade whose reconnect failed is retried next launch.
     let _ = marker.set();
@@ -189,16 +188,11 @@ pub fn apply_team(state: &mut WorkshopState, team: TeamSettings, mode: AdvisorMo
 
 /// A registration that points somewhere else is not ours to remove or to fail on.
 fn disconnect_own(link: &ClientLink, primary: Agent) -> Result<bool> {
-    if primary == Agent::Claude {
-        claude_hook::remove(&link.engine)?;
-    }
-    let Some(executable) = link.engine.executable(primary) else {
+    if link.state(primary) == LinkState::ConnectedElsewhere {
+        link.remove_rules(primary)?;
         return Ok(false);
-    };
-    match link.entry(primary, &executable)? {
-        Some(entry) if same_path(Path::new(&entry.command), &launcher_path(&link.engine)) => link.disconnect(primary),
-        _ => Ok(false),
     }
+    link.disconnect(primary)
 }
 
 /// Finishes a team edit. Nothing is saved unless the new primary connects. Returns
@@ -220,17 +214,37 @@ fn in_language(arabic: bool, english: String, egyptian: String) -> Error {
     Error::invalid(if arabic { egyptian } else { english })
 }
 
+/// Its process works on by itself, so it is told to end and given time to notice.
+fn end_long_work(engine: &Engine) -> bool {
+    let store = LongWorkStore::new(&engine.root);
+    for work in store.open().unwrap_or_default() {
+        let _ = store.advance(work.id, &[LongState::Running, LongState::Paused], LongState::Stopped);
+    }
+    for _ in 0..150 {
+        match engine.lock_long_work() {
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// Nothing is deleted unless every registration of this app could be removed, so
 /// an agent is never left pointing at a launcher that no longer exists.
 pub fn remove_app_data(link: &ClientLink, arabic: bool) -> Result<()> {
     let engine = &link.engine;
-    let lock = engine.lock_job().map_err(|_| {
+    let busy = || {
         in_language(
             arabic,
             "Sudo Interns could not confirm that no task is running, so nothing was removed. Retry after any running task finishes.".to_string(),
             "مقدرناش نتأكد إن مفيش مهمة شغّالة، فمفيش حاجة اتمسحت. جرّب تاني لما أي مهمة شغّالة تخلص.".to_string(),
         )
-    })?;
+    };
+    drop(engine.lock_job().map_err(|_| busy())?);
+    if !end_long_work(engine) {
+        return Err(busy());
+    }
+    let lock = engine.lock_job().map_err(|_| busy())?;
     // Cleared first: a removal that stops halfway must not reconnect on the next launch.
     TeamLinkMarker::new(&engine.root).clear()?;
     let remaining: Vec<&str> = Agent::PRIMARY.into_iter().filter(|primary| disconnect_own(link, *primary).is_err()).map(Agent::label).collect();
@@ -653,6 +667,7 @@ impl ApiAssistantStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client_link::launcher_path;
     use crate::api_worker::ApiWorker;
     use crate::client_link::{prepare_launcher, Execute, SERVER_NAME};
     use crate::daily::{DailyArticle, DailyTopic};
@@ -985,7 +1000,7 @@ mod tests {
                 _ => LoginReply::default(),
             })
         });
-        Rig { _root: root, link: ClientLink { engine, execute, write_codex_timeout: false }, calls, source, codex_registered, refuse_add, refuse_remove }
+        Rig { _root: root, link: ClientLink { engine, execute, ask_codex: false }, calls, source, codex_registered, refuse_add, refuse_remove }
     }
 
     impl Rig {
