@@ -101,8 +101,25 @@ function shell() {
 
 /* ---------- Drawing ---------- */
 
+// A button that is replaced between press and release never gets its click, so news that
+// arrives in between is drawn right after it.
+let pressed = false;
+let missedRender = false;
+document.addEventListener("mousedown", (event) => { pressed = event.button === 0 && Boolean(event.target.closest("button, label, summary, a")); }, true);
+const release = () => {
+  if (!pressed) return;
+  pressed = false;
+  setTimeout(() => { if (missedRender) render(); });
+};
+for (const name of ["mouseup", "dragend"]) window.addEventListener(name, release, true);
+window.addEventListener("blur", release);
+// A release outside the window is only seen when the pointer comes back.
+window.addEventListener("mousemove", (event) => { if (!(event.buttons & 1)) release(); }, true);
+
 function render() {
   if (!ui.data) return;
+  missedRender = pressed;
+  if (pressed) return;
   const root = document.getElementById("app");
   const active = document.activeElement;
   const focusId = active?.dataset?.testid;
