@@ -1,16 +1,17 @@
 use crate::model::*;
 use crate::store::ApiAssistant;
 use crate::{Error, Result};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::time::Duration as StdDuration;
 use uuid::Uuid;
 
-fn open(root: &Path) -> Result<Connection> {
+pub(crate) fn open(root: &Path) -> Result<Connection> {
     crate::paths::ensure_private_dir(root)?;
     let connection = Connection::open(root.join("worklog.sqlite"))?;
-    connection.busy_timeout(StdDuration::from_secs(3))?;
+    // Dozens of workers may write at once. A finished answer must not be lost to a short wait.
+    connection.busy_timeout(StdDuration::from_secs(30))?;
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS team_jobs(id TEXT PRIMARY KEY, started REAL NOT NULL, payload BLOB NOT NULL);
          CREATE TABLE IF NOT EXISTS consults(id TEXT PRIMARY KEY, created REAL NOT NULL, status TEXT NOT NULL, record TEXT NOT NULL);
@@ -23,6 +24,9 @@ fn open(root: &Path) -> Result<Connection> {
 pub struct TeamJobLog {
     root: PathBuf,
 }
+
+/// So many in a row are no longer chance.
+pub const FAILURES_IN_A_ROW: usize = 3;
 
 impl TeamJobLog {
     pub fn new(root: &Path) -> Self {
@@ -43,6 +47,35 @@ impl TeamJobLog {
         let rows = statement.query_map([limit.max(1)], |row| row.get::<_, Vec<u8>>(0))?;
         // One record that cannot be read must not hide the rest of the history.
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.iter().filter_map(|payload| serde_json::from_slice(payload).ok()).collect())
+    }
+
+    /// The unfinished jobs, however long the history is.
+    pub fn running(&self) -> Result<Vec<TeamJob>> {
+        self.matching("instr(CAST(payload AS TEXT), '\"status\":\"running\"') > 0").map(|jobs| jobs.into_iter().filter(|job| job.status == "running").collect())
+    }
+
+    /// Every job started after a moment, newest first.
+    pub fn since(&self, moment: DateTime<Utc>) -> Result<Vec<TeamJob>> {
+        self.matching(&format!("started > {}", moment.timestamp()))
+    }
+
+    /// `filter` is always written by this file, never by a user.
+    fn matching(&self, filter: &str) -> Result<Vec<TeamJob>> {
+        let connection = open(&self.root)?;
+        let mut statement = connection.prepare(&format!("SELECT payload FROM team_jobs WHERE {filter} ORDER BY started DESC"))?;
+        let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.iter().filter_map(|payload| serde_json::from_slice(payload).ok()).collect())
+    }
+
+    /// Whether an assistant's latest tasks all failed today, with no answer from it since.
+    /// The jobs come newest first.
+    pub fn keeps_failing(agent: Agent, jobs: &[TeamJob], answered: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+        let latest: Vec<&TeamJob> = jobs.iter().filter(|job| job.worker == agent && job.status != "running").take(FAILURES_IN_A_ROW).collect();
+        let Some(last) = latest.first().map(|job| job.started) else { return false };
+        latest.len() == FAILURES_IN_A_ROW
+            && last > now - Duration::days(1)
+            && latest.iter().all(|job| job.failed.unwrap_or(job.status == "failed"))
+            && answered.is_none_or(|answered| answered < last)
     }
 
     pub fn get(&self, id: Uuid) -> Result<Option<TeamJob>> {
@@ -112,12 +145,50 @@ impl TeamJobLog {
     }
 }
 
+/// Long work saves a record for each part, so the work log would grow for ever. What is
+/// recent stays, and so do the newest records however old they are.
+pub struct WorkHistory {
+    pub root: PathBuf,
+    pub most_jobs: u32,
+    pub most_consults: u32,
+}
+
+impl WorkHistory {
+    pub const DAYS: i64 = 90;
+
+    pub fn new(root: &Path) -> Self {
+        Self { root: root.to_path_buf(), most_jobs: 5_000, most_consults: 1_000 }
+    }
+
+    /// The number of records removed.
+    pub fn trim(&self, now: DateTime<Utc>) -> Result<usize> {
+        let before = (now - Duration::days(Self::DAYS)).timestamp() as f64;
+        let mut connection = open(&self.root)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let jobs = transaction.execute(
+            "DELETE FROM team_jobs WHERE started < ?1 AND id NOT IN (SELECT id FROM team_jobs ORDER BY started DESC LIMIT ?2)",
+            params![before, self.most_jobs],
+        )?;
+        let consults = transaction.execute(
+            "DELETE FROM consults WHERE created < ?1 AND status != 'open' AND id NOT IN (SELECT id FROM consults ORDER BY created DESC LIMIT ?2)",
+            params![before, self.most_consults],
+        )?;
+        transaction.commit()?;
+        Ok(jobs + consults)
+    }
+}
+
 #[derive(Clone)]
 pub struct ConsultLog {
     root: PathBuf,
 }
 
 impl ConsultLog {
+    /// When an assistant last answered as an advisor.
+    pub fn last_answer(agent: Agent, records: &[ConsultRecord]) -> Option<DateTime<Utc>> {
+        records.iter().filter(|record| Agent::from_provider(&record.provider) == Some(agent)).flat_map(|record| &record.rounds).filter(|round| round.status == "completed").map(|round| round.finished_at).max()
+    }
+
     pub fn new(root: &Path) -> Self {
         Self { root: root.to_path_buf() }
     }
@@ -261,21 +332,11 @@ mod tests {
 
     fn job() -> TeamJob {
         TeamJob {
-            id: Uuid::new_v4(),
-            primary: Some(Agent::Codex),
-            worker: Agent::Kimi,
-            title: "t".into(),
             status: "needs_handoff".into(),
-            started: Utc::now(),
             finished: Some(Utc::now()),
             result: Some("done".into()),
             review_required: true,
-            reviews: vec![],
-            confinement: None,
-            git_changes: vec![],
-            git_scan_incomplete: false,
-            changed_files: None,
-            changed_file_count: None,
+            ..TeamJob::new(Some(Agent::Codex), Agent::Kimi, "t")
         }
     }
 
@@ -334,5 +395,31 @@ mod tests {
         usage.reserve(&assistant).unwrap();
         assert!(usage.reserve(&assistant).is_err());
         assert_eq!(usage.totals(Agent::Deepseek).unwrap().requests, 1);
+    }
+
+    #[test]
+    fn old_records_go_but_the_newest_stay() {
+        let root = tempfile::tempdir().unwrap();
+        let log = TeamJobLog::new(root.path());
+        for age in [1, 100, 120, 200] {
+            log.save(&TeamJob { started: Utc::now() - Duration::days(age), ..job() }).unwrap();
+        }
+        let history = WorkHistory { most_jobs: 2, ..WorkHistory::new(root.path()) };
+        assert_eq!(history.trim(Utc::now()).unwrap(), 2);
+        assert_eq!(log.recent(10).unwrap().len(), 2);
+        assert_eq!(history.trim(Utc::now()).unwrap(), 0);
+    }
+
+    #[test]
+    fn running_jobs_are_found_behind_a_long_history() {
+        let root = tempfile::tempdir().unwrap();
+        let log = TeamJobLog::new(root.path());
+        let old = TeamJob { started: Utc::now() - Duration::hours(5), ..TeamJob::new(None, Agent::Kimi, "says \"status\":\"running\"") };
+        log.save(&old).unwrap();
+        for _ in 0..5 {
+            log.save(&job()).unwrap();
+        }
+        assert_eq!(log.running().unwrap().iter().map(|job| job.id).collect::<Vec<_>>(), [old.id]);
+        assert_eq!(log.since(Utc::now() - Duration::hours(1)).unwrap().len(), 5);
     }
 }

@@ -1,18 +1,20 @@
-use crate::claude_hook;
+use crate::codex_settings::CodexSettings;
 use crate::engine::{same_path, Engine};
+use crate::hook_file::HookFile;
 use crate::installer::retry_while_denied;
 use crate::model::Agent;
 use crate::process::{self, LoginCommand, LoginReply};
-use crate::{paths, Error, Result};
+use crate::server_file::{config_dir, ServerFile};
+use crate::settings_text::UserFile;
+use crate::{gemini, paths, Error, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const SERVER_NAME: &str = "fawaly_team";
 pub const ENGINE_NAME: &str = "sudo-interns-engine";
@@ -26,6 +28,17 @@ pub struct Entry {
     pub command: String,
     pub arguments: Vec<String>,
     pub environment: bool,
+    /// Turned off in the primary's own settings.
+    pub disabled: bool,
+}
+
+/// What the primary's own settings say about this team.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkState {
+    Connected,
+    Missing,
+    ConnectedElsewhere,
+    Unreadable,
 }
 
 /// Whether the user can give this primary work.
@@ -39,7 +52,8 @@ pub enum Access {
 pub struct ClientLink {
     pub engine: Engine,
     pub execute: Execute,
-    pub write_codex_timeout: bool,
+    /// Off in tests, where Codex is not a real program.
+    pub ask_codex: bool,
 }
 
 /// A stable copy: package install paths and AppImage mounts change between runs.
@@ -72,6 +86,17 @@ pub fn prepare_launcher(engine: &Engine, source: &Path) -> Result<PathBuf> {
     }
     install_launcher(source, &target, cfg!(windows), |from, to| std::fs::rename(from, to), Duration::from_millis(250))?;
     Ok(target)
+}
+
+/// Takes the launcher away when the app is uninstalled, so that long work ends after the
+/// parts under way instead of going on without an app. The next version of the app puts it
+/// back, and the work continues. A running executable can be renamed on Windows, not deleted.
+pub fn retire_launcher(engine: &Engine) {
+    let target = launcher_path(engine);
+    let parked = target.with_file_name(format!(".old-{}", uuid::Uuid::new_v4()));
+    if std::fs::rename(&target, &parked).is_ok() {
+        let _ = std::fs::remove_file(parked);
+    }
 }
 
 /// The old launcher is deleted only once the new one is in place.
@@ -120,27 +145,24 @@ fn expected_arguments(primary: Agent) -> Vec<String> {
 }
 
 impl ClientLink {
-    pub(crate) fn is_dead(&self, primary: Agent, entry: &Entry) -> bool {
-        is_dead_copy(entry, &expected_arguments(primary))
-    }
-
     pub fn new(engine: Engine) -> Self {
         let never = Arc::new(AtomicBool::new(false));
         Self {
             engine,
             execute: Arc::new(move |command, timeout| process::run_login(command, timeout, &never, &|_| {})),
-            write_codex_timeout: true,
+            ask_codex: true,
         }
     }
 
     fn environment(&self) -> Vec<(String, String)> {
         let mut values = process::base_environment(&self.engine.home);
         values.push(("CODEX_HOME".into(), self.engine.home.join(".codex").to_string_lossy().to_string()));
+        values.extend(gemini::environment());
         values
     }
 
     fn command(&self, executable: &Path, arguments: Vec<String>) -> LoginCommand {
-        LoginCommand { executable: executable.to_path_buf(), arguments, environment: self.environment(), directory: self.engine.root.clone(), input: None }
+        LoginCommand { executable: executable.to_path_buf(), arguments, environment: self.environment(), directory: self.engine.root.clone(), input: None, finished: None }
     }
 
     fn remove_arguments(primary: Agent) -> Vec<String> {
@@ -148,30 +170,59 @@ impl ClientLink {
         values.iter().map(ToString::to_string).collect()
     }
 
+    /// Where the installers of its publisher put a program, and what using it leaves behind.
+    fn traces(&self, primary: Agent) -> Vec<PathBuf> {
+        let home = &self.engine.home;
+        let (local, roaming) = (home.join("AppData/Local"), home.join("AppData/Roaming"));
+        let mut traces: Vec<PathBuf> = match primary {
+            Agent::Codex => vec![home.join(".codex/sessions"), local.join("Programs/Codex"), roaming.join("npm/codex.cmd")],
+            Agent::Claude => vec![home.join(".claude/projects"), local.join("AnthropicClaude"), roaming.join("npm/claude.cmd")],
+            Agent::Gemini => vec![home.join(".gemini/antigravity-cli/brain"), local.join("Programs/Antigravity")],
+            _ => Vec::new(),
+        };
+        let (programs, settings, commands): (&[&str], &[&str], &[&str]) = match primary {
+            Agent::Cursor => (&["cursor"], &["Cursor"], &["cursor", "cursor-agent"]),
+            Agent::Copilot => (&["Microsoft VS Code", "Microsoft VS Code Insiders"], &["Code", "Code - Insiders"], &["code", "code-insiders", "copilot"]),
+            Agent::Devin => (&["Devin Desktop", "Devin", "Windsurf"], &["Devin", "Windsurf", "devin"], &["devin", "windsurf"]),
+            Agent::Zed => (&["Zed", "Zed Preview"], &["Zed", "zed"], &["zed", "zeditor"]),
+            _ => (&[], &[], &[]),
+        };
+        if cfg!(windows) {
+            traces.extend(programs.iter().map(|name| local.join("Programs").join(name)));
+            traces.extend(programs.iter().filter_map(|name| Some(PathBuf::from(std::env::var_os("ProgramFiles")?).join(name))));
+            traces.extend(settings.iter().map(|name| roaming.join(name)));
+        } else {
+            traces.extend(settings.iter().map(|name| home.join(".config").join(name)));
+            let folders = [home.join(".local/bin"), "/usr/local/bin".into(), "/usr/bin".into(), "/snap/bin".into()];
+            traces.extend(folders.iter().flat_map(|folder| commands.iter().map(move |name| folder.join(name))));
+        }
+        traces
+    }
+
     /// The user's own command, a desktop app, a package manager's copy, or past sessions.
     pub fn is_present(&self, primary: Agent) -> bool {
-        let codex = primary == Agent::Codex;
-        let home = &self.engine.home;
-        let traces = [
-            home.join(if codex { ".codex/sessions" } else { ".claude/projects" }),
-            home.join("AppData/Roaming/npm").join(format!("{}.cmd", primary.raw())),
-            home.join(if codex { "AppData/Local/Programs/Codex" } else { "AppData/Local/AnthropicClaude" }),
-        ];
-        self.engine.own_executable(primary).is_some() || traces.iter().any(|path| path.exists())
+        // Nobody but the user knows where that one is.
+        primary == Agent::Other || self.engine.own_executable(primary).is_some() || self.traces(primary).iter().any(|path| path.exists())
     }
 
     /// Only a clear answer from the user's own command counts as signed out.
     pub fn access(&self, primary: Agent) -> Access {
-        let Some(executable) = self.engine.own_executable(primary) else {
+        let own = if primary.is_lead_only() { None } else { self.engine.own_executable(primary) };
+        let Some(executable) = own else {
             return if self.is_present(primary) { Access::Ready } else { Access::Missing };
         };
-        let arguments: &[&str] = if primary == Agent::Codex { &["login", "status"] } else { &["auth", "status", "--json"] };
+        let arguments: &[&str] = match primary {
+            Agent::Codex => &["login", "status"],
+            Agent::Gemini => &["login", "--status"],
+            _ => &["auth", "status", "--json"],
+        };
         let command = self.command(&executable, arguments.iter().map(ToString::to_string).collect());
         let Ok(reply) = (self.execute)(&command, Duration::from_secs(20)) else { return Access::Ready };
-        let signed_out = if primary == Agent::Codex {
-            format!("{}{}", reply.output, reply.error_output).to_lowercase().contains("not logged in")
-        } else {
-            serde_json::from_str::<Value>(&reply.output).is_ok_and(|answer| answer.get("loggedIn").and_then(Value::as_bool) == Some(false))
+        let said = format!("{}{}", reply.output, reply.error_output).to_lowercase();
+        let signed_out = match primary {
+            Agent::Codex => said.contains("not logged in"),
+            Agent::Gemini => reply.exit_code != 0 && said.contains("not signed in"),
+            _ => serde_json::from_str::<Value>(&reply.output).is_ok_and(|answer| answer.get("loggedIn").and_then(Value::as_bool) == Some(false)),
         };
         if signed_out { Access::SignedOut } else { Access::Ready }
     }
@@ -179,7 +230,7 @@ impl ClientLink {
     /// Signs the user's own command in through the browser, as its login command does in a terminal.
     pub fn sign_in(&self, primary: Agent, cancel: &AtomicBool, on_url: process::UrlCallback<'_>) -> Result<()> {
         let executable = self.engine.own_executable(primary).ok_or_else(|| Error::invalid("Prepare your primary agent first."))?;
-        let arguments: &[&str] = if primary == Agent::Codex { &["login"] } else { &["auth", "login", "--claudeai"] };
+        let arguments: &[&str] = if primary == Agent::Claude { &["auth", "login", "--claudeai"] } else { &["login"] };
         let command = self.command(&executable, arguments.iter().map(ToString::to_string).collect());
         let reply = process::run_login(&command, Duration::from_secs(600), cancel, on_url)?;
         if reply.exit_code != 0 || self.access(primary) != Access::Ready {
@@ -188,17 +239,27 @@ impl ClientLink {
         Ok(())
     }
 
-    pub fn entry(&self, primary: Agent, executable: &Path) -> Result<Option<Entry>> {
+    /// The command its settings are read and changed with. The settings of the editors are
+    /// a file, so those need none.
+    fn program(&self, primary: Agent) -> Option<PathBuf> {
+        if primary.is_lead_only() { Some(PathBuf::new()) } else { self.engine.executable(primary) }
+    }
+
+    pub fn entry(&self, primary: Agent) -> Result<Option<Entry>> {
         let value: Option<Value> = if primary == Agent::Codex {
+            let executable = self.program(primary).ok_or_else(|| Error::invalid("Prepare your primary agent first."))?;
             let arguments = ["mcp", "get", SERVER_NAME, "--json"].map(str::to_string).to_vec();
-            let reply = (self.execute)(&self.command(executable, arguments), Duration::from_secs(15))?;
+            let reply = (self.execute)(&self.command(&executable, arguments), Duration::from_secs(15))?;
             if reply.exit_code != 0 {
                 if format!("{}{}", reply.output, reply.error_output).contains("No MCP server named") {
                     return Ok(None);
                 }
                 return Err(Error::invalid("Codex settings could not be read. Check your agent's settings and retry."));
             }
-            serde_json::from_str::<Value>(&reply.output)?.get("transport").cloned()
+            let value = serde_json::from_str::<Value>(&reply.output)?;
+            value.get("transport").cloned()
+        } else if let Some(file) = ServerFile::of(primary, &self.engine) {
+            file.server()?
         } else {
             match std::fs::read(self.engine.home.join(".claude.json")) {
                 Ok(data) => serde_json::from_slice::<Value>(&data)?.get("mcpServers").and_then(|servers| servers.get(SERVER_NAME)).cloned(),
@@ -210,25 +271,52 @@ impl ClientLink {
             command: value.get("command").and_then(Value::as_str).unwrap_or("").to_string(),
             arguments: value.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             environment: value.get("env").and_then(Value::as_object).is_some_and(|env| !env.is_empty()),
+            disabled: value.get("disabled").and_then(Value::as_bool).unwrap_or(value.get("enabled").and_then(Value::as_bool) == Some(false)),
         }))
+    }
+
+    /// Changes nothing.
+    pub fn state(&self, primary: Agent) -> LinkState {
+        if primary == Agent::Other {
+            return if ClientSeen::load(&self.engine, primary).is_some() { LinkState::Connected } else { LinkState::Missing };
+        }
+        if self.program(primary).is_none() {
+            return LinkState::Missing;
+        }
+        let expected = expected_arguments(primary);
+        match self.entry(primary) {
+            Err(_) => LinkState::Unreadable,
+            Ok(None) => LinkState::Missing,
+            Ok(Some(entry)) if same_path(Path::new(&entry.command), &launcher_path(&self.engine)) && entry.arguments == expected => {
+                if entry.disabled { LinkState::Missing } else { LinkState::Connected }
+            }
+            // `connect` replaces a dead registration of this app and refuses any other.
+            Ok(Some(entry)) if is_dead_copy(&entry, &expected) => LinkState::Missing,
+            Ok(Some(_)) => LinkState::ConnectedElsewhere,
+        }
     }
 
     /// Only our own registration is touched. Other MCP servers stay as they are.
     pub fn connect(&self, primary: Agent, engine_source: &Path) -> Result<()> {
-        if !primary.is_primary() {
-            return Err(Error::invalid("Prepare your primary agent first."));
-        }
-        let executable = self.engine.executable(primary).ok_or_else(|| Error::invalid("Prepare your primary agent first."))?;
+        let executable = self.program(primary).filter(|_| primary.is_primary()).ok_or_else(|| Error::invalid("Prepare your primary agent first."))?;
         paths::ensure_private_dir(&self.engine.root)?;
         let launcher = launcher_path(&self.engine);
         let launcher_text = launcher.to_string_lossy().to_string();
         let expected = expected_arguments(primary);
-        let mut saved = self.entry(primary, &executable)?;
+        // The user adds it to a program of their own. The guide shows them what to add.
+        if primary == Agent::Other {
+            prepare_launcher(&self.engine, engine_source)?;
+            return self.check_engine(primary);
+        }
+        let file = ServerFile::of(primary, &self.engine);
+        let mut saved = self.entry(primary)?;
         if let Some(existing) = &saved {
             if is_dead_copy(existing, &expected) {
-                let reply = (self.execute)(&self.command(&executable, Self::remove_arguments(primary)), Duration::from_secs(30))?;
-                if reply.exit_code != 0 {
-                    return Err(Error::invalid("An old team connection could not be removed. Please retry."));
+                if file.is_none() {
+                    let reply = (self.execute)(&self.command(&executable, Self::remove_arguments(primary)), Duration::from_secs(30))?;
+                    if reply.exit_code != 0 {
+                        return Err(Error::invalid("An old team connection could not be removed. Please retry."));
+                    }
                 }
                 saved = None;
             } else if !same_path(Path::new(&existing.command), &launcher) || existing.arguments != expected || existing.environment {
@@ -236,7 +324,11 @@ impl ClientLink {
             }
         }
         prepare_launcher(&self.engine, engine_source)?;
-        if saved.take().is_none() {
+        if let Some(file) = file {
+            if saved.is_none_or(|entry| entry.disabled) {
+                file.register(&launcher_text, &expected)?;
+            }
+        } else if saved.is_none() {
             let mut arguments: Vec<String> = if primary == Agent::Codex {
                 vec!["mcp".to_string(), "add".to_string(), SERVER_NAME.to_string(), "--".to_string(), launcher_text.clone()]
             } else {
@@ -248,34 +340,80 @@ impl ClientLink {
                 return Err(Error::invalid("The team connection could not be saved in your primary agent. Please retry."));
             }
         }
-        let confirmed = self.entry(primary, &executable)?;
-        if !confirmed.is_some_and(|entry| same_path(Path::new(&entry.command), &launcher) && entry.arguments == expected) {
+        if self.state(primary) != LinkState::Connected {
             return Err(Error::invalid("The primary agent has not confirmed its team settings. Please retry."));
         }
-        if primary == Agent::Codex && self.write_codex_timeout {
-            write_codex_timeout(&executable, &self.engine.home, &self.engine.root, &self.environment())?;
+        if primary == Agent::Codex && self.ask_codex {
+            self.codex(executable).set_team_timeout()?;
         }
         self.check_engine(primary)?;
-        if primary == Agent::Claude {
-            // The team works without this. The health check reports it if it is missing.
-            let _ = claude_hook::install(&self.engine);
+        // The team works without this. The health check reports it if it is missing.
+        let _ = self.install_rules(primary);
+        Ok(())
+    }
+
+    fn codex(&self, executable: PathBuf) -> CodexSettings {
+        CodexSettings { executable, home: self.engine.home.clone(), directory: self.engine.root.clone(), environment: self.environment() }
+    }
+
+    /// The hooks and instructions that hold the primary to the team.
+    pub fn install_rules(&self, primary: Agent) -> Result<()> {
+        if let Some(hooks) = HookFile::of(primary, &self.engine) {
+            hooks.install()?;
+        }
+        if let Some(block) = InstructionBlock::of(primary, &self.engine) {
+            block.install()?;
         }
         Ok(())
     }
 
-    /// Removes only a registration that points at this app's launcher.
-    pub fn disconnect(&self, primary: Agent) -> Result<bool> {
-        if primary == Agent::Claude {
-            claude_hook::remove(&self.engine)?;
+    /// Whether the primary's own hooks hold it to the team.
+    pub fn enforces(&self, primary: Agent) -> bool {
+        HookFile::of(primary, &self.engine).is_some_and(|hooks| hooks.installed())
+    }
+
+    /// Whether the hooks are in place but do nothing until the user approves them there.
+    pub fn awaits_approval(&self, primary: Agent) -> bool {
+        if primary != Agent::Codex || !self.ask_codex {
+            return false;
         }
-        let Some(executable) = self.engine.executable(primary) else {
+        let (Some(executable), Some(hooks)) = (self.program(primary), HookFile::of(primary, &self.engine)) else { return false };
+        self.codex(executable).approves_hooks(&|command| hooks.names_ours(command)) == Some(false)
+    }
+
+    pub fn remove_rules(&self, primary: Agent) -> Result<()> {
+        if let Some(hooks) = HookFile::of(primary, &self.engine) {
+            hooks.remove()?;
+        }
+        if let Some(block) = InstructionBlock::of(primary, &self.engine) {
+            block.remove()?;
+        }
+        Ok(())
+    }
+
+    /// Undoes `connect`, and leaves a connection that is not this app's alone.
+    pub fn disconnect(&self, primary: Agent) -> Result<bool> {
+        self.remove_rules(primary)?;
+        if primary == Agent::Other {
+            let known = ClientSeen::load(&self.engine, primary).is_some();
+            ClientSeen::forget(&self.engine, primary);
+            return Ok(known);
+        }
+        // Gemini's connection is only a file, so it goes even without its program.
+        let executable = match self.program(primary) {
+            Some(executable) => executable,
+            None if primary == Agent::Gemini => PathBuf::new(),
+            None => return Ok(false),
+        };
+        let Some(entry) = self.entry(primary)? else {
             return Ok(false);
         };
-        let Some(entry) = self.entry(primary, &executable)? else {
-            return Ok(false);
-        };
-        if !same_path(Path::new(&entry.command), &launcher_path(&self.engine)) {
+        if !same_path(Path::new(&entry.command), &launcher_path(&self.engine)) && !is_dead_copy(&entry, &expected_arguments(primary)) {
             return Err(Error::invalid("The saved connection points elsewhere, so it was left in place."));
+        }
+        if let Some(file) = ServerFile::of(primary, &self.engine) {
+            file.unregister()?;
+            return Ok(true);
         }
         let reply = (self.execute)(&self.command(&executable, Self::remove_arguments(primary)), Duration::from_secs(30))?;
         if reply.exit_code != 0 {
@@ -286,7 +424,7 @@ impl ClientLink {
 
     pub fn check_engine(&self, primary: Agent) -> Result<()> {
         let requests = [
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fawaly-setup","version":crate::VERSION}}}),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":SETUP_NAME,"version":crate::VERSION}}}),
             json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         ];
@@ -311,58 +449,111 @@ impl ClientLink {
     }
 }
 
-/// Uses Codex's own config writer so the edit stays limited to this server's timeout.
-fn write_codex_timeout(executable: &Path, home: &Path, directory: &Path, environment: &[(String, String)]) -> Result<()> {
-    let failed = || Error::invalid("Codex could not save the team's task duration. Please retry setup.");
-    let mut command = Command::new(executable);
-    command
-        .arg("app-server")
-        .env_clear()
-        .envs(environment.iter().map(|(key, value)| (key, value)))
-        .current_dir(directory)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+/// The program that last opened the team's connection as a given primary. For a program
+/// this app does not know, it is the only sign that the user has added the connection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSeen {
+    pub name: String,
+    pub at: DateTime<Utc>,
+}
+
+/// The app's own check opens the same connection and says nothing about the user's program.
+pub const SETUP_NAME: &str = "fawaly-setup";
+
+impl ClientSeen {
+    fn file(engine: &Engine, primary: Agent) -> PathBuf {
+        engine.root.join("clients").join(format!("{}.json", primary.raw()))
     }
-    let mut child = command.spawn().map_err(|_| failed())?;
-    let mut stdin = child.stdin.take().ok_or_else(failed)?;
-    let stdout = child.stdout.take().ok_or_else(failed)?;
-    let (sender, receiver) = mpsc::channel::<Value>();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
-            if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                if sender.send(value).is_err() {
-                    return;
-                }
-            }
+
+    pub fn load(engine: &Engine, primary: Agent) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(Self::file(engine, primary)).ok()?).ok()
+    }
+
+    pub fn forget(engine: &Engine, primary: Agent) {
+        let _ = std::fs::remove_file(Self::file(engine, primary));
+    }
+
+    /// `info` is what the program says about itself when it opens the connection.
+    pub fn note(engine: &Engine, primary: Agent, info: Option<&Value>) {
+        let text = |key: &str| info.and_then(|info| info.get(key)).and_then(Value::as_str);
+        if text("name") == Some(SETUP_NAME) {
+            return;
         }
-    });
-    let outcome = (|| -> Result<()> {
-        let mut send = |value: Value| writeln!(stdin, "{value}").map_err(|_| failed());
-        let wait = |id: i64| -> Result<()> {
-            let deadline = Instant::now() + Duration::from_secs(15);
-            loop {
-                let remaining = deadline.checked_duration_since(Instant::now()).ok_or_else(failed)?;
-                let message = receiver.recv_timeout(remaining).map_err(|_| failed())?;
-                if message.get("id") == Some(&json!(id)) {
-                    return if message.get("error").is_none() && message.get("result").is_some() { Ok(()) } else { Err(failed()) };
-                }
-            }
-        };
-        send(json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"fawaly-setup","version":crate::VERSION},"capabilities":{}}}))?;
-        wait(1)?;
-        send(json!({"method":"initialized"}))?;
-        let file = home.join(".codex").join("config.toml");
-        send(json!({"id":2,"method":"config/value/write","params":{"keyPath":format!("mcp_servers.{SERVER_NAME}.tool_timeout_sec"),"value":3610,"mergeStrategy":"replace","filePath":file.to_string_lossy()}}))?;
-        wait(2)
-    })();
-    let _ = child.kill();
-    let _ = child.wait();
-    outcome
+        let name = text("title").or(text("name")).unwrap_or_default().chars().take(60).collect();
+        if let Ok(data) = serde_json::to_vec(&Self { name, at: Utc::now() }) {
+            let _ = paths::write_atomic(&Self::file(engine, primary), &data);
+        }
+    }
+}
+
+/// What the user adds to a program this app does not know.
+#[derive(Clone, Debug, Serialize)]
+pub struct ToolGuide {
+    /// The form most programs take.
+    pub settings: String,
+    /// For programs that ask for one command.
+    pub command: String,
+    pub instructions: &'static str,
+}
+
+const INSTRUCTIONS: &str = "## Fawaly team
+The user set up a team of AI workers and wants it used. You reach it through the fawaly_team MCP tools.
+- For any request that changes files or needs real investigation, call roster_get first, then hand the work out with delegate or delegate_batch before you edit anything yourself.
+- When a result says it is running, call wait with its callId until it is finished.
+- Then read the changed files, run checks and record a review.
+- Answer questions and make one-line changes directly.
+- If the fawaly_team tools are missing, tell the user to open Sudo Interns and check the connection.";
+
+impl ToolGuide {
+    pub fn new(engine: &Engine) -> Self {
+        let launcher = launcher_path(engine).to_string_lossy().to_string();
+        let arguments = expected_arguments(Agent::Other);
+        let servers = json!({"mcpServers": {SERVER_NAME: {"command": launcher, "args": arguments}}});
+        let quoted = if cfg!(windows) { format!("\"{launcher}\"") } else { format!("'{}'", launcher.replace('\'', "'\\''")) };
+        Self { settings: serde_json::to_string_pretty(&servers).unwrap_or_default(), command: format!("{quoted} {}", arguments.join(" ")), instructions: INSTRUCTIONS }
+    }
+}
+
+/// The team's instructions inside a file of the user's own, between two marks.
+struct InstructionBlock {
+    file: UserFile,
+}
+
+const BLOCK_START: &str = "<!-- fawaly-team:start -->";
+const BLOCK_END: &str = "<!-- fawaly-team:end -->";
+
+impl InstructionBlock {
+    /// None for programs that get their instructions another way.
+    fn of(primary: Agent, engine: &Engine) -> Option<Self> {
+        (primary == Agent::Zed).then(|| Self { file: UserFile::new(config_dir(engine, "Zed").join("AGENTS.md"), "Zed's instructions could not be read, so they were left as they are.") })
+    }
+
+    fn install(&self) -> Result<()> {
+        let others = self.without()?;
+        let before = if others.is_empty() { String::new() } else { format!("{others}\n\n") };
+        self.file.write_text(&format!("{before}{BLOCK_START}\n{INSTRUCTIONS}\n{BLOCK_END}\n"))
+    }
+
+    fn remove(&self) -> Result<()> {
+        if !self.file.text()?.contains(BLOCK_START) {
+            return Ok(());
+        }
+        let others = self.without()?;
+        if others.is_empty() {
+            std::fs::remove_file(&self.file.path)?;
+            return Ok(());
+        }
+        self.file.write_text(&format!("{others}\n"))
+    }
+
+    fn without(&self) -> Result<String> {
+        let text = self.file.text()?;
+        let (Some(start), Some(end)) = (text.find(BLOCK_START), text.find(BLOCK_END)) else { return Ok(text.trim().to_string()) };
+        if end < start {
+            return Ok(text.trim().to_string());
+        }
+        Ok(format!("{}{}", &text[..start], &text[end + BLOCK_END.len()..]).trim().to_string())
+    }
 }
 
 #[cfg(test)]
@@ -396,7 +587,7 @@ mod tests {
             seen.lock().unwrap().push(command.arguments.clone());
             Ok(respond(command))
         });
-        Fixture { _root: root, link: ClientLink { engine, execute, write_codex_timeout: false }, calls, source }
+        Fixture { _root: root, link: ClientLink { engine, execute, ask_codex: false }, calls, source }
     }
 
     fn tools_reply() -> LoginReply {
@@ -445,7 +636,7 @@ mod tests {
     fn only_this_apps_own_dead_registration_is_replaced() {
         let folder = tempfile::tempdir().unwrap();
         let expected = ["mcp", "--client", "claude"].map(str::to_string).to_vec();
-        let entry = |command: PathBuf| Entry { command: command.to_string_lossy().to_string(), arguments: expected.clone(), environment: false };
+        let entry = |command: PathBuf| Entry { command: command.to_string_lossy().to_string(), arguments: expected.clone(), environment: false, disabled: false };
         let gone = folder.path().join("fawaly-team");
         assert!(is_dead_copy(&entry(gone.clone()), &expected));
         assert!(!is_dead_copy(&entry(folder.path().join("someone-else")), &expected));
@@ -478,6 +669,17 @@ mod tests {
         std::fs::write(&fixture.source, "engine-v2").unwrap();
         prepare_launcher(&fixture.link.engine, &fixture.source).unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "engine-v2");
+    }
+
+    #[test]
+    fn uninstalling_takes_the_launcher_and_the_next_version_puts_it_back() {
+        let fixture = fixture(|_| tools_reply());
+        let launcher = prepare_launcher(&fixture.link.engine, &fixture.source).unwrap();
+        retire_launcher(&fixture.link.engine);
+        assert_eq!(std::fs::read_dir(launcher.parent().unwrap()).unwrap().count(), 0);
+        retire_launcher(&fixture.link.engine);
+        assert_eq!(prepare_launcher(&fixture.link.engine, &fixture.source).unwrap(), launcher);
+        assert!(launcher.is_file());
     }
 
     fn launcher_folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -553,7 +755,49 @@ mod tests {
     #[test]
     fn missing_codex_entry_is_recognized() {
         let fixture = fixture(|_| LoginReply { exit_code: 1, output: String::new(), error_output: "No MCP server named 'fawaly_team' found".into() });
-        let executable = fixture.link.engine.executable(Agent::Codex).unwrap();
-        assert_eq!(fixture.link.entry(Agent::Codex, &executable).unwrap(), None);
+        assert_eq!(fixture.link.entry(Agent::Codex).unwrap(), None);
+    }
+
+    #[test]
+    fn a_program_with_a_settings_file_is_connected_through_it() {
+        let fixture = fixture(|_| tools_reply());
+        for primary in [Agent::Cursor, Agent::Copilot, Agent::Devin, Agent::Zed] {
+            assert_eq!(fixture.link.state(primary), LinkState::Missing);
+            fixture.link.connect(primary, &fixture.source).unwrap();
+            assert_eq!(fixture.link.state(primary), LinkState::Connected, "{primary:?}");
+            assert_eq!(fixture.link.enforces(primary), primary.takes_delegation_rules());
+            assert!(fixture.link.disconnect(primary).unwrap());
+            assert_eq!(fixture.link.state(primary), LinkState::Missing);
+            assert!(!fixture.link.enforces(primary));
+            assert!(!fixture.link.disconnect(primary).unwrap());
+        }
+        assert!(!config_dir(&fixture.link.engine, "Zed").join("AGENTS.md").exists(), "its instructions go too");
+        assert!(fixture.calls.lock().unwrap().iter().all(|call| call[..2] == ["mcp", "--client"]), "only the engine was started");
+    }
+
+    #[test]
+    fn instructions_leave_the_users_own_alone() {
+        let fixture = fixture(|_| tools_reply());
+        let block = InstructionBlock::of(Agent::Zed, &fixture.link.engine).unwrap();
+        block.file.write_text("Mine.\n").unwrap();
+        block.install().unwrap();
+        block.install().unwrap();
+        assert_eq!(block.file.text().unwrap().matches(BLOCK_START).count(), 1);
+        block.remove().unwrap();
+        assert_eq!(block.file.text().unwrap(), "Mine.\n");
+    }
+
+    #[test]
+    fn another_tool_counts_as_connected_once_it_has_opened_the_team() {
+        let fixture = fixture(|_| tools_reply());
+        fixture.link.connect(Agent::Other, &fixture.source).unwrap();
+        ClientSeen::note(&fixture.link.engine, Agent::Other, Some(&json!({"name": SETUP_NAME})));
+        assert_eq!(fixture.link.state(Agent::Other), LinkState::Missing);
+        ClientSeen::note(&fixture.link.engine, Agent::Other, Some(&json!({"name": "some-tool", "title": "Some Tool"})));
+        assert_eq!(ClientSeen::load(&fixture.link.engine, Agent::Other).unwrap().name, "Some Tool");
+        assert_eq!(fixture.link.state(Agent::Other), LinkState::Connected);
+        assert!(ToolGuide::new(&fixture.link.engine).settings.contains("--client"));
+        assert!(fixture.link.disconnect(Agent::Other).unwrap());
+        assert_eq!(fixture.link.state(Agent::Other), LinkState::Missing);
     }
 }

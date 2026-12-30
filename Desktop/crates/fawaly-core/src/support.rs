@@ -39,14 +39,14 @@ pub fn capabilities(engine: &Engine) -> Vec<Capability> {
         list.push(item(
             "native_workers",
             Level::Limited,
-            "Windows does not let this app enforce a folder boundary on Codex or Claude Code. They are limited by their own settings: Codex uses its sandbox, and Claude Code gets file tools with no shell.",
-            "ويندوز مش بيسمح للتطبيق يفرض حدود فولدر على Codex أو Claude Code. الحدود من إعدادات الأداة نفسها: Codex بصندوقه المعزول، وClaude Code بأدوات ملفات من غير Shell.",
+            "Windows does not let this app enforce a folder boundary on Codex, Claude Code or Gemini. They are limited by their own settings: Codex uses its sandbox, and Claude Code and Gemini get file tools with no shell.",
+            "ويندوز مش بيسمح للتطبيق يفرض حدود فولدر على Codex أو Claude Code أو Gemini. الحدود من إعدادات الأداة نفسها: Codex بصندوقه المعزول، وClaude Code وGemini بأدوات ملفات من غير Shell.",
         ));
         list.push(item(
             "kimi_project",
             Level::Unavailable,
-            "Kimi cannot edit projects on Windows by default, because it has no boundary the app can verify. On text tasks nothing in the OS limits its Read tool, so it could read any file your account can open. You can opt in to project edits from Settings.",
-            "Kimi مش بيعدّل مشاريع على ويندوز افتراضيًا، لأن مفيش حدود التطبيق يقدر يتأكد منها. في المهام النصية مفيش حدود من النظام على أداة القراية بتاعته، فممكن يقرا أي ملف حسابك يقدر يفتحه. وتقدر تسمح له بتعديل المشاريع من الإعدادات على مسؤوليتك.",
+            "Kimi cannot edit projects on Windows by default, because it has no boundary the app can verify. On text tasks nothing in the OS limits its Read tool, so it could read any file your account can open. You can opt in to project edits on the Rules page.",
+            "Kimi مش بيعدّل مشاريع على ويندوز افتراضيًا، لأن مفيش حدود التطبيق يقدر يتأكد منها. في المهام النصية مفيش حدود من النظام على أداة القراية بتاعته، فممكن يقرا أي ملف حسابك يقدر يفتحه. وتقدر تسمح له بتعديل المشاريع من صفحة القواعد على مسؤوليتك.",
         ));
     } else if cfg!(target_os = "linux") {
         if landlock {
@@ -60,8 +60,8 @@ pub fn capabilities(engine: &Engine) -> Vec<Capability> {
             list.push(item(
                 "native_workers",
                 Level::Unavailable,
-                "This kernel does not provide Landlock, so Codex, Claude Code and Kimi cannot edit projects unless you allow it in Settings. On text tasks nothing in the OS limits Kimi's Read tool. API and local assistants still work.",
-                "الكيرنل ده مفيهوش Landlock، فـCodex وClaude Code وKimi مش هيعدّلوا مشاريع إلا لو سمحت من الإعدادات. وفي المهام النصية مفيش حدود من النظام على أداة القراية بتاعة Kimi. مساعدين API والموديلات المحلية شغّالين عادي.",
+                "This kernel does not provide Landlock, so Codex, Claude Code, Gemini and Kimi cannot edit projects unless you allow it on the Rules page. On text tasks nothing in the OS limits Kimi's Read tool. API and local assistants still work.",
+                "الكيرنل ده مفيهوش Landlock، فـCodex وClaude Code وGemini وKimi مش هيعدّلوا مشاريع إلا لو سمحت من صفحة القواعد. وفي المهام النصية مفيش حدود من النظام على أداة القراية بتاعة Kimi. مساعدين API والموديلات المحلية شغّالين عادي.",
             ));
         }
     }
@@ -85,20 +85,36 @@ pub fn capabilities(engine: &Engine) -> Vec<Capability> {
     list.push(item(
         "native_signin",
         Level::Limited,
-        "Codex, Claude Code and Kimi keep their own sign-in files in a private app folder. Those are managed by each official tool, not the system keyring.",
-        "Codex وClaude Code وKimi بيحفظوا تسجيل الدخول في ملفاتهم الخاصة جوّه فولدر خاص بالتطبيق. دي بتديرها كل أداة رسمية، مش مخزن أسرار النظام.",
+        "Codex, Claude Code and Kimi keep their own sign-in files in a private app folder. Gemini keeps its own in the system keyring, and the app never reads it. All of them are managed by each official tool.",
+        "Codex وClaude Code وKimi بيحفظوا تسجيل الدخول في ملفاتهم الخاصة جوّه فولدر خاص بالتطبيق. وGemini بيحفظه في مخزن أسرار النظام، والتطبيق ما بيقراهوش. كل ده بتديره كل أداة رسمية بنفسها.",
     ));
+    if windows {
+        list.push(item(
+            "cursor_rules",
+            Level::Limited,
+            "On Windows, Cursor gets the team's instructions but not the hooks that hold its edits back. It runs hooks through a script that can silently block every edit, so it may skip the team there.",
+            "على ويندوز، Cursor بياخد تعليمات الفريق من غير الـHooks اللي بتوقف تعديلاته. السبب إنه بيشغّلها من سكربت ممكن يمنع كل التعديلات من غير ما يقول، فممكن يعدّي الفريق هناك.",
+        ));
+        list.push(item("keep_awake", Level::Supported, "The computer stays awake while long work runs.", "الكمبيوتر بيفضل صاحي طول ما الشغل الطويل شغّال."));
+    } else {
+        list.push(item(
+            "keep_awake",
+            Level::Limited,
+            "The app does not keep this computer awake. If it sleeps, long work goes on when it wakes up.",
+            "التطبيق مش بيمنع الكمبيوتر ينام. لو نام، الشغل الطويل بيكمّل أول ما يصحى.",
+        ));
+    }
     list.push(item(
         "updates",
-        Level::Unavailable,
-        "Automatic updates are not available yet. Download new versions from the releases page.",
-        "التحديث التلقائي لسه مش متاح. نزّل النسخ الجديدة من صفحة الإصدارات.",
+        Level::Limited,
+        "The app tells you about a new version. You download and install it yourself from daxow.com/fawaly.",
+        "التطبيق بيقولك لما تنزل نسخة جديدة. وإنت بتنزّلها وتسطّبها بنفسك من daxow.com/fawaly.",
     ));
     list.push(item(
-        "compare",
+        "mac_only",
         Level::Unavailable,
-        "Side-by-side assistant comparison, menu bar monitoring and preference sync are Mac-only for now.",
-        "مقارنة المساعدين ومتابعة شريط القوائم ومزامنة الإعدادات متاحين على الماك بس حاليًا.",
+        "Side-by-side comparison, the menu bar, preference sync, notifications and working from Claude cloud sessions are Mac-only for now.",
+        "مقارنة المساعدين وشريط القوائم ومزامنة الإعدادات والإشعارات والشغل من جلسات Claude السحابية متاحين على الماك بس حاليًا.",
     ));
     list
 }
@@ -115,7 +131,7 @@ mod tests {
         let engine = Engine::with(root.path().join("d"), root.path().join("h"), Arc::new(MemorySecrets::default()));
         let list = capabilities(&engine);
         assert!(list.iter().all(|entry| !entry.en.is_empty() && !entry.ar.is_empty()));
-        assert!(list.iter().any(|entry| entry.id == "updates" && entry.level == Level::Unavailable));
+        assert!(list.iter().any(|entry| entry.id == "updates" && entry.level == Level::Limited));
         assert!(list.iter().any(|entry| entry.id == "secrets" && entry.level == Level::Supported));
     }
 

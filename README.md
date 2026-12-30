@@ -5,9 +5,9 @@
 **Overprompted. Underpaid.**<br>
 **الكبير يخطّط. والفواعلي يشيلوا الشغل.**
 
-A free, open-source macOS workshop for your AI coding crew. Your primary leads, an advisor questions the plan, and the interns do the lifting. Hard hats included. Independent review required.
+A free, open-source workshop for your AI coding crew, on Mac, Windows and Linux. Your primary leads, an advisor questions the plan, and the interns do the lifting. Hard hats included. Independent review required.
 
-[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
+[Download for Mac](https://github.com/daxowapp/fawaly/releases/tag/v1.2.1) · [Windows and Linux preview](https://github.com/daxowapp/fawaly/releases/tag/desktop-v1.2.1) · [Website](https://daxow.com/fawaly) · [العربية](#العربية) · [Get started](#get-started) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)
 
 [![macOS build and secret scan](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml/badge.svg)](https://github.com/daxowapp/fawaly/actions/workflows/macos.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)
@@ -36,6 +36,8 @@ Keep working in the program you are used to: **Codex, Claude Code, Gemini, Curso
 - **A finished task is not done twice.** With many workers at once, an answer whose record could not be saved in time was thrown away and the task went to someone else. The answer is now handed over in any case.
 - **An update asks once.** After **Update now** the app downloads it, closes and opens again by itself.
 - **Clearer pages.** **Fix now** is not offered for a limit that only time ends. Tasks handed to someone else have their own filter in Work. A task whose process ended is closed even while its worker is busy with the next one. News from GitHub is read again.
+
+**Windows and Linux are at 1.2.1 too.** The preview went from 0.7.0 to the Mac app's level: the same five sections, workers that take over from each other, long work, Gemini, the design advisor, GLM and MiniMax plans, Cursor, VS Code and other programs as the primary, and changes you can read and take back. It tells you about a new version, and you install it yourself. Comparisons, the menu bar, notifications and cloud sessions stay on the Mac for now. The installers are unsigned. [What works and what was tested](Docs/Windows-Linux.md)
 
 ## What’s new in 1.2.0
 
@@ -121,7 +123,7 @@ An agent has one role in a saved team. A typical team is **Codex → Claude advi
 
 ## Get started
 
-The signed, notarized app supports macOS 14 or later on Apple Silicon and Intel Macs.
+The signed, notarized app supports macOS 14 or later on Apple Silicon and Intel Macs. On Windows or Linux, [pick your package](Docs/Windows-Linux.md#install) and go on from step 2.
 
 1. [Download the Mac ZIP](https://github.com/daxowapp/fawaly/releases/download/v1.2.1/Sudo-Interns-1.2.1.zip), unzip it, and move Sudo Interns to Applications. Open it from there.
 2. Follow the Arabic or English setup: choose your primary, advisor, and workers.
@@ -211,6 +213,8 @@ Private modifications do not automatically require a public repository, and the 
 - **المهمة اللي خلصت مش بتتعمل مرتين.** لما فواعليه كتير يخلصوا مع بعض، كانت النتيجة اللي سجلها ما لحقش يتحفظ بتترمي، والمهمة تروح لحد تاني. دلوقتي النتيجة بتتسلّم في كل الأحوال.
 - **التحديث بيسألك مرة واحدة.** بعد **حدّث دلوقتي** التطبيق بينزّله ويقفل ويفتح لوحده.
 - **صفحات أوضح.** زرار **أصلح الآن** مش بيظهر لحد مفيش غير الوقت اللي هيحلّه. المهام اللي اتنقلت لحد تاني ليها فلتر في الشغل. المهمة اللي وقفت في نصها بتتقفل حتى لو صاحبها مشغول باللي بعدها. وأخبار GitHub رجعت تتحدّث.
+
+**نسخة ويندوز ولينكس بقت 1.2.1 هي كمان.** النسخة التجريبية طلعت من 0.7.0 لمستوى الماك: نفس الـ5 أقسام، والفواعليه بيستلموا من بعض، والشغل الطويل، وGemini، ومستشار التصميم، واشتراك GLM وMiniMax، وCursor وVS Code وغيرهم كأساسي، والتعديلات تقدر تشوفها وترجع فيها. بتقولك لما تنزل نسخة جديدة، وإنت بتسطّبها بنفسك. المقارنات وشريط القوائم والإشعارات والجلسات السحابية على الماك بس دلوقتي. ملفات التثبيت مش موقّعة. [إيه اللي شغّال وإيه اللي اتجرّب](Docs/Windows-Linux.md)
 
 ### إيه الجديد في 1.2.0؟
 

@@ -1,5 +1,5 @@
 use crate::http::{self, Transport};
-use crate::model::Agent;
+use crate::model::{Agent, WorkshopState};
 use crate::secrets::{SecretStore, SystemSecrets};
 use crate::store::ApiAssistantStore;
 use crate::{paths, Error, Result};
@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Early versions could keep a Claude Code token. Nothing reads one any more, and one that
+/// is left is deleted.
 pub const CLAUDE_TOKEN_ACCOUNT: &str = "claude-setup-token";
+pub const PROJECT_IN_USE: &str = "This project is already in use by another task. Retry when it finishes.";
 
 #[derive(Clone)]
 pub struct Engine {
@@ -40,17 +43,21 @@ impl Engine {
 
     fn managed_candidates(&self, agent: Agent) -> Vec<PathBuf> {
         let directory = self.runtime_dir(agent);
-        let name = paths::exe_name(agent.raw());
+        let name = paths::exe_name(agent.command());
         vec![directory.join(&name), directory.join("bin").join(&name)]
     }
 
     /// Fixed absolute locations only. A PATH search can find a script that cannot run
     /// under the engine's fixed PATH, which would also suppress the official install.
     fn candidates(&self, agent: Agent) -> Vec<PathBuf> {
-        let name = paths::exe_name(agent.raw());
+        let name = paths::exe_name(agent.command());
         let mut candidates = self.managed_candidates(agent);
         if agent != Agent::Kimi {
             candidates.push(self.home.join(".local").join("bin").join(&name));
+            // Where the installers of the publishers put it for one user on Windows.
+            if cfg!(windows) && agent == Agent::Gemini {
+                candidates.push(self.home.join("AppData").join("Local").join("agy").join("bin").join(&name));
+            }
             if cfg!(unix) {
                 candidates.push(PathBuf::from("/usr/local/bin").join(&name));
                 candidates.push(PathBuf::from("/usr/bin").join(&name));
@@ -91,6 +98,18 @@ impl Engine {
         if self.uses_subscription(agent) { "subscription" } else { agent.billing() }
     }
 
+    /// Whether this assistant is on the team, bills per use, and the user has not allowed that.
+    pub fn waits_for_paid_approval(&self, agent: Agent, state: &WorkshopState) -> bool {
+        state.team.as_ref().is_some_and(|team| team.task_takers().contains(&agent)) && self.billing(agent) == "provider_account" && !state.paid_workers_allowed()
+    }
+
+    /// A worker without a subscription, on a team whose user chose subscriptions only. It
+    /// stays idle because they want it to, so nothing about it needs their attention.
+    pub fn is_set_aside(&self, agent: Agent, state: &WorkshopState) -> bool {
+        let designer = state.team.as_ref().and_then(|team| team.designer);
+        state.allow_paid_workers == Some(false) && Some(agent) != designer && crate::store::ApiAssistant::plan(agent).is_none() && self.waits_for_paid_approval(agent, state)
+    }
+
     pub fn is_ready(&self, agent: Agent) -> bool {
         if !agent.is_native() {
             let Ok(Some(assistant)) = ApiAssistantStore::new(&self.root).load(agent) else {
@@ -112,7 +131,7 @@ impl Engine {
                 let auth = self.auth_dir(Agent::Codex).join("auth.json");
                 std::fs::symlink_metadata(auth).is_ok_and(|info| info.is_file() && info.len() > 0)
             }
-            Agent::Claude => self.has_sign_in(Agent::Claude) || matches!(self.secrets.get(CLAUDE_TOKEN_ACCOUNT), Ok(Some(_))),
+            Agent::Claude | Agent::Gemini => self.has_sign_in(agent),
             Agent::Kimi => self.has_sign_in(Agent::Kimi) && crate::native::kimi_has_credentials(&self.auth_dir(Agent::Kimi)),
             _ => false,
         }
@@ -268,7 +287,7 @@ impl Engine {
         let file = self.open_lock(&self.root.join("engine.lock"))?;
         match file.try_lock_shared() {
             Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(Error::invalid("Sudo Interns is changing its configuration. Retry after setup finishes.")),
+            Err(TryLockError::WouldBlock) => Err(Error::busy("Sudo Interns is changing its configuration. Retry after setup finishes.")),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
     }
@@ -277,7 +296,7 @@ impl Engine {
         let file = self.open_lock(&self.root.join("engine.lock"))?;
         match file.try_lock() {
             Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(Error::invalid("The engine is already running a job. Retry after it finishes.")),
+            Err(TryLockError::WouldBlock) => Err(Error::invalid("A task is running, and this change affects the whole team. Wait for it to finish, or stop it from the Work page, then try again.")),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
     }
@@ -286,23 +305,29 @@ impl Engine {
         self.root.join("work-locks").join(format!("agent-{}.lock", agent.raw()))
     }
 
-    pub fn lock_worker(&self, agent: Agent, workspace: Option<&Path>) -> Result<Vec<File>> {
-        let mut names = vec![self.agent_lock_path(agent)];
-        if let Some(workspace) = workspace {
-            let identity = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-            let text = identity.to_string_lossy().to_lowercase();
-            names.push(self.root.join("work-locks").join(format!("project-{}.lock", hex::encode(Sha256::digest(text.as_bytes())))));
+    pub(crate) fn lock_work(&self, path: &Path, busy: Error) -> Result<File> {
+        let file = self.open_lock(path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(busy),
+            Err(TryLockError::Error(error)) => Err(error.into()),
         }
-        let mut held = Vec::new();
-        for path in names {
-            let file = self.open_lock(&path)?;
-            match file.try_lock() {
-                Ok(()) => held.push(file),
-                Err(TryLockError::WouldBlock) => return Err(Error::invalid("This assistant or project is already in use. Retry when its current task finishes.")),
-                Err(TryLockError::Error(error)) => return Err(error.into()),
-            }
+    }
+
+    pub fn lock_worker(&self, agent: Agent, workspace: Option<&Path>) -> Result<Vec<File>> {
+        let busy = Error::busy("This assistant is already in use. Retry when its current task finishes.");
+        let mut held = vec![self.lock_work(&self.agent_lock_path(agent), busy)?];
+        if let Some(workspace) = workspace {
+            held.push(self.lock_project(workspace)?);
         }
         Ok(held)
+    }
+
+    pub fn lock_project(&self, workspace: &Path) -> Result<File> {
+        let identity = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+        let text = identity.to_string_lossy().to_lowercase();
+        let path = self.root.join("work-locks").join(format!("project-{}.lock", hex::encode(Sha256::digest(text.as_bytes()))));
+        self.lock_work(&path, Error::invalid(PROJECT_IN_USE))
     }
 
     /// Held while one assistant's sign-in changes. It waits only for that
@@ -330,7 +355,11 @@ impl Engine {
             .get(job)?
             .filter(|record| record.primary == Some(primary) && record.status == "running")
             .ok_or_else(|| Error::invalid("Choose a running job from this primary."))?;
-        paths::write_atomic(&self.stop_file(record.id), b"stop")
+        self.stop_now(record.id)
+    }
+
+    pub fn stop_now(&self, job: Uuid) -> Result<()> {
+        paths::write_atomic(&self.stop_file(job), b"stop")
     }
 }
 

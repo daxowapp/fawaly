@@ -1,9 +1,11 @@
 //! Console engine started by Codex or Claude Code over MCP stdio.
 
 use fawaly_core::bridge::Bridge;
-use fawaly_core::claude_hook;
 use fawaly_core::client_link::{self, ClientLink};
 use fawaly_core::confine;
+use fawaly_core::hooks;
+use fawaly_core::long_work::LongWorkHost;
+use fawaly_core::long_work_runner::LongWorkRunner;
 use fawaly_core::mcp::Server;
 use fawaly_core::model::Agent;
 use fawaly_core::secrets::{SecretStore, SystemSecrets};
@@ -14,7 +16,7 @@ use std::process::ExitCode;
 
 /// A Write call carries the whole new file.
 const HOOK_INPUT_LIMIT: u64 = 64 * 1024 * 1024;
-const USAGE: &str = "Usage: sudo-interns-engine mcp --client codex|claude, status, version, allow-workspace PATH, deny-workspace PATH, disconnect, confine-probe";
+const USAGE: &str = "Usage: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other, work, status, version, allow-workspace PATH, deny-workspace PATH, disconnect, confine-probe";
 
 /// Agent apps start MCP servers with a trimmed environment. The stable launcher
 /// sits inside the data folder, so it can find its data without those variables.
@@ -59,15 +61,32 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
         Some("mcp") => {
             let client = match arguments.get(1..).unwrap_or_default() {
                 [] => None,
-                [flag, value] if flag == "--client" => Some(Agent::from_provider(value).filter(|agent| agent.is_primary()).ok_or_else(|| Error::invalid("Use: sudo-interns-engine mcp --client codex|claude"))?),
-                _ => return Err(Error::invalid("Use: sudo-interns-engine mcp --client codex|claude")),
+                [flag, value] if flag == "--client" => Some(Agent::from_provider(value).filter(|agent| agent.is_primary()).ok_or_else(|| Error::invalid("Use: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other"))?),
+                _ => return Err(Error::invalid("Use: sudo-interns-engine mcp --client codex|claude|gemini|cursor|copilot|devin|zed|other")),
             };
             let bridge = Bridge::new(engine()?, client);
             process::stop_on_shutdown_signals();
             native::sweep_stale_worker_folders();
             // Bookkeeping about a past crash must not stop this session from starting.
             let _ = bridge.mark_interrupted_jobs();
+            // After a crash or a restart, opening the primary is enough for saved work to go on.
+            let host = LongWorkHost::new(&bridge.engine);
+            std::thread::spawn(move || host.keep_running());
             Server::new(bridge).serve(BufReader::new(std::io::stdin()), std::io::stdout());
+            Ok(ExitCode::SUCCESS)
+        }
+        // Started by the app or the primary's connection to do the saved long work.
+        Some("work") if arguments.len() == 1 => {
+            let engine = engine()?;
+            let host = LongWorkHost::new(&engine);
+            process::stop_on_shutdown_signals();
+            native::sweep_stale_worker_folders();
+            LongWorkRunner::new(engine).run()?;
+            host.forget_start();
+            // Whatever is left goes to the version of the app that replaced this one.
+            if !process::CANCELLED.load(std::sync::atomic::Ordering::SeqCst) {
+                host.ensure_running();
+            }
             Ok(ExitCode::SUCCESS)
         }
         Some("status") => {
@@ -93,18 +112,24 @@ fn run(arguments: &[String]) -> Result<ExitCode> {
             for primary in Agent::PRIMARY {
                 let _ = link.disconnect(primary);
             }
+            client_link::retire_launcher(&link.engine);
             Ok(ExitCode::SUCCESS)
         }
-        // Started by Claude Code around its edits. It must never get in the way of
+        // Started by the primary around its edits. It must never get in the way of
         // the user's session, so every problem ends quietly.
-        Some("hook") if arguments.len() == 2 => {
+        Some("hook") if matches!(arguments.len(), 2 | 3) => {
             let mut input = Vec::new();
             let readable = std::io::stdin().take(HOOK_INPUT_LIMIT).read_to_end(&mut input).is_ok();
             let worker = std::env::var_os("DELEGATE_WORKER_DEPTH").is_some_and(|value| !value.is_empty());
+            // A worker is not the primary, whatever program it runs on.
             if let (true, false, Ok(engine)) = (readable, worker, engine()) {
-                if let Some(reply) = claude_hook::respond(&Bridge::new(engine, Some(Agent::Claude)), &arguments[1], &input) {
+                let devin = std::env::var("DEVIN_PROJECT_DIR").ok();
+                if let Some(reply) = hooks::reply(engine, &arguments[1..], &input, devin.as_deref()) {
                     println!("{reply}");
                 }
+            } else if matches!(arguments[1].as_str(), "gemini" | "cursor" | "copilot") {
+                // These refuse a hook that prints nothing.
+                println!("{{}}");
             }
             Ok(ExitCode::SUCCESS)
         }

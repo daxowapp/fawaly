@@ -1,18 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use fawaly_core::api_worker::ApiWorker;
-use fawaly_core::client_link::{self, ClientLink, ENGINE_NAME};
+use fawaly_core::client_link::{self, Access, ClientLink, LinkState, ENGINE_NAME};
 use fawaly_core::daily::{self, DailyStore};
-use fawaly_core::log::{ApiUsage, ConsultLog, TeamJobLog};
+use fawaly_core::log::ApiUsage;
 use fawaly_core::model::*;
+use fawaly_core::plan_limits::PlanLimits;
 use fawaly_core::signin::NativeSignIn;
 use fawaly_core::skills::{self, InstallPlan, ProjectSkills, Scope};
 use fawaly_core::store::{apply_team, commit_team as commit_team_edit, load_daily, remove_app_data, restore_team_link, shown_reading, ApiAssistant, ApiAssistantStore, TeamLinkMarker, WorkshopStore};
-use fawaly_core::{claude_hook, health, installer, native, openrouter, paths, secrets, support, Engine};
+use fawaly_core::updates::Updates;
+use fawaly_core::{health, installer, native, official_models, openrouter, paths, secrets, support, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,12 +22,16 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+mod work;
+
 struct App {
     engine: Engine,
     cancel: Arc<AtomicBool>,
     plans: Mutex<HashMap<String, (InstallPlan, ProjectSkills)>>,
     /// An OpenRouter key from browser sign-in, held until the user saves it.
     pending_openrouter: Mutex<Option<String>>,
+    /// What the providers last said about their plans, and when each was asked.
+    limits: Mutex<HashMap<Agent, (chrono::DateTime<chrono::Utc>, Option<PlanLimits>)>>,
 }
 
 type Reply<T> = std::result::Result<T, String>;
@@ -36,6 +42,10 @@ fn text<E: ToString>(error: E) -> String {
 
 fn parse_agent(value: &str) -> Reply<Agent> {
     Agent::from_provider(value).ok_or_else(|| "Unknown assistant.".to_string())
+}
+
+fn link(app: &App) -> ClientLink {
+    ClientLink::new(app.engine.clone())
 }
 
 fn load_state(app: &App) -> Reply<WorkshopState> {
@@ -58,15 +68,16 @@ fn engine_source() -> Reply<PathBuf> {
     candidates.into_iter().find(|path| path.is_file()).ok_or_else(|| "The team engine is missing from this installation. Reinstall Sudo Interns.".to_string())
 }
 
-fn services(app: &App) -> Reply<Vec<Value>> {
+fn services(app: &App, state: &WorkshopState) -> Reply<Vec<Value>> {
     let store = ApiAssistantStore::new(&app.engine.root);
-    let state = load_state(app)?;
     let usage = ApiUsage::new(&app.engine.root);
+    let limits = app.limits.lock().unwrap().clone();
     Agent::ALL
         .iter()
         .map(|agent| {
             let profile = if agent.is_native() { None } else { store.load(*agent).map_err(text)? };
             let preset = (!agent.is_native()).then(|| ApiAssistant::preset(*agent));
+            let shown = profile.as_ref().or(preset.as_ref());
             let totals = if agent.is_native() { None } else { usage.totals(*agent).ok() };
             Ok(json!({
                 "agent": agent.raw(),
@@ -77,41 +88,71 @@ fn services(app: &App) -> Reply<Vec<Value>> {
                 "subscription": app.engine.billing(*agent) == "subscription",
                 "planAvailable": ApiAssistant::plan(*agent).is_some(),
                 "planModel": ApiAssistant::plan(*agent).map(|(_, model)| model),
+                "planEndpoint": ApiAssistant::subscription_preset(*agent).map(|value| value.endpoint),
+                "planModels": ApiAssistant::plan_models(*agent),
                 "meteredModel": preset.as_ref().map(|value| value.model.clone()),
+                "meteredEndpoint": preset.as_ref().map(|value| value.endpoint.clone()),
                 "installed": app.engine.executable(*agent).is_some(),
                 "ready": app.engine.is_ready(*agent),
                 "working": app.engine.is_working(*agent),
+                "setAside": app.engine.is_set_aside(*agent, state),
+                "waitsForPaid": app.engine.waits_for_paid_approval(*agent, state),
                 "configured": profile.is_some(),
                 "enabled": profile.as_ref().is_none_or(|value| value.enabled),
                 "local": preset.as_ref().is_some_and(ApiAssistant::is_local),
-                "endpoint": profile.as_ref().or(preset.as_ref()).map(|value| value.endpoint.clone()),
-                "model": state.worker_models.get(agent.raw()).cloned().or(profile.as_ref().or(preset.as_ref()).map(|value| value.model.clone())),
-                "dailyRequestLimit": profile.as_ref().or(preset.as_ref()).map(|value| value.daily_request_limit),
+                "endpoint": shown.map(|value| value.endpoint.clone()),
+                "model": state.worker_models.get(agent.raw()).cloned().or(shown.map(|value| value.model.clone())),
+                "savedModel": profile.as_ref().map(|value| value.model.clone()),
+                "dailyRequestLimit": shown.map(|value| value.daily_request_limit),
+                "maxRounds": shown.map(|value| value.max_rounds),
+                "replyLimit": shown.map(ApiAssistant::reply_limit),
                 "usage": totals,
+                "cooldown": app.engine.cooldown(*agent),
+                "readsLimits": PlanLimits::READABLE.contains(agent),
+                "limits": limits.get(agent).and_then(|(_, read)| read.as_ref()).map(|read| read.current(chrono::Utc::now())),
             }))
         })
         .collect()
 }
 
-/// The agents the user already has, so that a first setup can start with one.
-fn present_primaries(app: &App) -> Vec<Agent> {
-    let link = ClientLink::new(app.engine.clone());
-    Agent::ALL.iter().copied().filter(|agent| agent.is_primary() && link.is_present(*agent)).collect()
+/// The programs that can lead the team. `present` lets a first setup start with one the user has.
+fn leads(app: &App) -> Vec<Value> {
+    let link = link(app);
+    let lead = |agent: &Agent| {
+        json!({
+            "agent": agent.raw(),
+            "label": agent.label(),
+            "present": link.is_present(*agent),
+            "enforced": agent.takes_delegation_rules(),
+            "asksAboutEdits": agent.asks_about_edits(),
+            "leadOnly": agent.is_lead_only(),
+        })
+    };
+    Agent::PRIMARY.iter().map(lead).collect()
 }
 
 #[tauri::command(async)]
 fn bootstrap(app: State<'_, App>) -> Reply<Value> {
     let state = load_state(&app)?;
     Ok(json!({
-        "state": state,
-        "services": services(&app)?,
+        "services": services(&app, &state)?,
+        "leads": leads(&app),
+        "paidWorkersAllowed": state.paid_workers_allowed(),
         "platform": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH},
         "capabilities": support::capabilities(&app.engine),
         "workspaces": app.engine.workspaces().map_err(text)?,
-        "presentPrimaries": present_primaries(&app),
+        "firstTaskFolder": fawaly_core::first_task::folder(&app.engine),
+        "updates": Updates::new(&app.engine.root).state(),
         "version": fawaly_core::VERSION,
         "selftest": std::env::var_os(SELFTEST_FILE).is_some(),
+        "state": state,
     }))
+}
+
+/// Only the services, which change while tasks run.
+#[tauri::command(async)]
+fn list_services(app: State<'_, App>) -> Reply<Vec<Value>> {
+    services(&app, &load_state(&app)?)
 }
 
 /// Packaging tests set this to confirm the page really rendered in the system
@@ -142,18 +183,22 @@ fn set_preferences(app: State<'_, App>, arabic: Option<bool>, appearance: Option
     Ok(())
 }
 
+/// Each control on the rules page saves by itself, so only what changed is sent.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RulesInput {
-    mode: AdvisorMode,
-    max_rounds: u32,
-    timeout_minutes: u64,
-    timeout_seconds: u64,
-    orders: std::collections::BTreeMap<String, Vec<Agent>>,
-    allow_paid_fallback: bool,
-    allow_direct_edits: bool,
-    allow_unconfined_windows_kimi: bool,
-    allow_unconfined_linux_workers: bool,
+    mode: Option<AdvisorMode>,
+    max_rounds: Option<u32>,
+    timeout_minutes: Option<u64>,
+    timeout_seconds: Option<u64>,
+    /// The order for one kind of work. An empty one goes back to the team's own order.
+    order: Option<(String, Vec<Agent>)>,
+    one_at_a_time: Option<bool>,
+    allow_paid_workers: Option<bool>,
+    allow_direct_edits: Option<bool>,
+    uses_desktop_primary: Option<bool>,
+    allow_unconfined_windows_kimi: Option<bool>,
+    allow_unconfined_linux_workers: Option<bool>,
 }
 
 #[tauri::command(async)]
@@ -175,25 +220,74 @@ fn check_team(team: TeamSettings) -> Reply<()> {
 /// Returns a previous primary that could not be disconnected, for the page to report.
 #[tauri::command(async)]
 fn commit_team(app: State<'_, App>, team: TeamSettings, mode: AdvisorMode) -> Reply<Option<Agent>> {
-    commit_team_edit(&ClientLink::new(app.engine.clone()), &engine_source()?, team, mode).map_err(text)
+    commit_team_edit(&link(&app), &engine_source()?, team, mode).map_err(text)
 }
 
 #[tauri::command(async)]
 fn save_rules(app: State<'_, App>, rules: RulesInput) -> Reply<()> {
-    if !(1..=5).contains(&rules.max_rounds) || !(1..=10).contains(&rules.timeout_minutes) {
+    if rules.max_rounds.is_some_and(|value| !(1..=5).contains(&value)) || rules.timeout_minutes.is_some_and(|value| !(1..=10).contains(&value)) {
         return Err("Choose 1 to 5 rounds and 1 to 10 minutes.".to_string());
     }
     update_state(&app, |state| {
-        let policy = DelegationPolicy { timeout_seconds: rules.timeout_seconds, orders: rules.orders };
+        let mut policy = state.delegation_policy.clone().unwrap_or_default();
+        policy.timeout_seconds = rules.timeout_seconds.unwrap_or(policy.timeout_seconds);
+        policy.one_at_a_time = rules.one_at_a_time.unwrap_or(policy.one_at_a_time);
+        if let Some((kind, order)) = rules.order {
+            if order.is_empty() {
+                policy.orders.remove(&kind);
+            } else {
+                policy.orders.insert(kind, order);
+            }
+        }
         policy.validate(state.team.as_ref()).map_err(text)?;
         state.delegation_policy = Some(policy);
-        state.advisors.mode = rules.mode;
-        state.advisors.max_rounds = rules.max_rounds;
-        state.advisors.timeout_minutes = rules.timeout_minutes;
-        state.allow_paid_fallback = rules.allow_paid_fallback;
-        state.allow_direct_edits = rules.allow_direct_edits;
-        state.allow_unconfined_windows_kimi = rules.allow_unconfined_windows_kimi;
-        state.allow_unconfined_linux_workers = rules.allow_unconfined_linux_workers;
+        state.advisors.mode = rules.mode.unwrap_or(state.advisors.mode);
+        state.advisors.max_rounds = rules.max_rounds.unwrap_or(state.advisors.max_rounds);
+        state.advisors.timeout_minutes = rules.timeout_minutes.unwrap_or(state.advisors.timeout_minutes);
+        state.allow_paid_workers = rules.allow_paid_workers.or(state.allow_paid_workers);
+        state.allow_direct_edits = rules.allow_direct_edits.unwrap_or(state.allow_direct_edits);
+        state.uses_desktop_primary = rules.uses_desktop_primary.unwrap_or(state.uses_desktop_primary);
+        state.allow_unconfined_windows_kimi = rules.allow_unconfined_windows_kimi.unwrap_or(state.allow_unconfined_windows_kimi);
+        state.allow_unconfined_linux_workers = rules.allow_unconfined_linux_workers.unwrap_or(state.allow_unconfined_linux_workers);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Gives a role to somebody, or takes it back. The primary changes only in `commit_team`,
+/// which also connects it.
+#[tauri::command(async)]
+fn set_role(app: State<'_, App>, agent: String, role: Role, on: bool) -> Reply<()> {
+    let agent = parse_agent(&agent)?;
+    update_state(&app, |state| {
+        let before = state.team.clone().ok_or("Choose your team first.")?;
+        let mut team = before.clone();
+        if on {
+            team.assign(agent, role);
+        } else {
+            team.remove(agent, role);
+        }
+        team.validate().map_err(text)?;
+        let mode = match (before.advisor, team.advisor) {
+            (_, None) => AdvisorMode::Off,
+            (None, Some(_)) if state.advisors.mode == AdvisorMode::Off => AdvisorMode::Important,
+            _ => state.advisors.mode,
+        };
+        apply_team(state, team, mode);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn move_worker(app: State<'_, App>, agent: String, earlier: bool) -> Reply<()> {
+    let agent = parse_agent(&agent)?;
+    update_state(&app, |state| {
+        let mut team = state.team.clone().ok_or("Choose your team first.")?;
+        let mut policy = state.delegation_policy.clone().unwrap_or_default();
+        policy.move_worker(&mut team, agent, earlier);
+        state.delegation_policy = Some(policy);
+        state.team = Some(team);
         Ok(())
     })?;
     Ok(())
@@ -238,7 +332,7 @@ fn prepare_service(app: State<'_, App>, agent: String) -> Reply<Value> {
 
 #[tauri::command(async)]
 fn team_health(app: State<'_, App>) -> Reply<Vec<health::Issue>> {
-    health::check(&ClientLink::new(app.engine.clone())).map_err(text)
+    health::check(&link(&app)).map_err(text)
 }
 
 /// `tools_only` is the unattended repair at launch. It installs what the team runs
@@ -246,19 +340,11 @@ fn team_health(app: State<'_, App>) -> Reply<Vec<health::Issue>> {
 #[tauri::command(async)]
 fn repair_team(window: tauri::Window, app: State<'_, App>, tools_only: bool) -> Reply<health::Repair> {
     app.cancel.store(false, Ordering::SeqCst);
-    let link = ClientLink::new(app.engine.clone());
+    let link = link(&app);
     health::repair(&link, &engine_source()?, tools_only, &app.cancel, &|issue| {
         let _ = window.emit("repair-step", issue);
     })
     .map_err(text)
-}
-
-#[tauri::command(async)]
-fn stop_job(app: State<'_, App>, id: String) -> Reply<()> {
-    let id = uuid::Uuid::parse_str(&id).map_err(|_| "Unknown task.".to_string())?;
-    let job = TeamJobLog::new(&app.engine.root).get(id).map_err(text)?.ok_or("Unknown task.")?;
-    let primary = job.primary.ok_or("This task cannot be stopped from here.")?;
-    app.engine.request_stop(id, primary).map_err(text)
 }
 
 #[tauri::command(async)]
@@ -270,7 +356,9 @@ fn sign_in(window: tauri::Window, app: State<'_, App>, agent: String, region: Op
         .sign_in(agent, region.as_deref().unwrap_or("global"), &app.cancel, &move |url| {
             let _ = notify.emit("signin-url", url);
         })
-        .map_err(text)
+        .map_err(text)?;
+    app.engine.forget_cooldown(agent);
+    Ok(())
 }
 
 /// The user's own command, not the copy this app keeps for its workers.
@@ -278,7 +366,7 @@ fn sign_in(window: tauri::Window, app: State<'_, App>, agent: String, region: Op
 fn sign_in_primary(window: tauri::Window, app: State<'_, App>) -> Reply<()> {
     let team = load_state(&app)?.team.ok_or("Choose your team first.")?;
     app.cancel.store(false, Ordering::SeqCst);
-    ClientLink::new(app.engine.clone())
+    link(&app)
         .sign_in(team.primary, &app.cancel, &move |url| {
             let _ = window.emit("signin-url", url);
         })
@@ -297,7 +385,7 @@ fn connect_team(app: State<'_, App>) -> Reply<()> {
     let state = load_state(&app)?;
     let team = state.team.ok_or("Choose your team first.")?;
     team.validate().map_err(text)?;
-    ClientLink::new(app.engine.clone()).connect(team.primary, &engine_source()?).map_err(text)?;
+    link(&app).connect(team.primary, &engine_source()?).map_err(text)?;
     // Only an upgrade reads this, and the connection above already succeeded.
     let _ = TeamLinkMarker::new(&app.engine.root).set();
     Ok(())
@@ -305,25 +393,40 @@ fn connect_team(app: State<'_, App>) -> Reply<()> {
 
 #[tauri::command(async)]
 fn connection_status(app: State<'_, App>) -> Reply<Value> {
-    let state = load_state(&app)?;
-    let Some(team) = state.team else {
-        return Ok(json!({"linked": false}));
+    let Some(team) = load_state(&app)?.team else {
+        return Ok(json!({"state": "missing"}));
     };
-    let link = ClientLink::new(app.engine.clone());
-    let Some(executable) = app.engine.executable(team.primary) else {
-        return Ok(json!({"linked": false, "primary": team.primary, "missing": true}));
+    let link = link(&app);
+    let state = match link.state(team.primary) {
+        LinkState::Connected => "connected",
+        LinkState::Missing => "missing",
+        LinkState::ConnectedElsewhere => "elsewhere",
+        LinkState::Unreadable => "unreadable",
     };
-    let linked = link.entry(team.primary, &executable).map_err(text)?.is_some_and(|entry| {
-        Path::new(&entry.command) == client_link::launcher_path(&app.engine)
-    });
-    Ok(json!({"linked": linked, "primary": team.primary}))
+    Ok(json!({"state": state, "primary": team.primary, "enforces": link.enforces(team.primary), "seen": client_link::ClientSeen::load(&app.engine, team.primary)}))
+}
+
+/// Whether the user can open the program that leads the team, and is signed in to it.
+#[tauri::command(async)]
+fn primary_access(app: State<'_, App>, agent: String) -> Reply<&'static str> {
+    let agent = Agent::from_raw(&agent).filter(|agent| agent.is_primary()).ok_or("Unknown assistant.")?;
+    Ok(match link(&app).access(agent) {
+        Access::Ready => "ready",
+        Access::SignedOut => "signed_out",
+        Access::Missing => "missing",
+    })
+}
+
+#[tauri::command(async)]
+fn tool_guide(app: State<'_, App>) -> client_link::ToolGuide {
+    client_link::ToolGuide::new(&app.engine)
 }
 
 #[tauri::command(async)]
 fn disconnect_team(app: State<'_, App>) -> Reply<bool> {
     let state = load_state(&app)?;
     let team = state.team.ok_or("Choose your team first.")?;
-    let removed = ClientLink::new(app.engine.clone()).disconnect(team.primary).map_err(text)?;
+    let removed = link(&app).disconnect(team.primary).map_err(text)?;
     TeamLinkMarker::new(&app.engine.root).clear().map_err(text)?;
     Ok(removed)
 }
@@ -363,12 +466,13 @@ fn revoke_project(app: State<'_, App>, path: String) -> Reply<()> {
 }
 
 fn official_link(value: &str) -> bool {
-    const HOSTS: [&str; 23] = [
-        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com",
+    const HOSTS: [&str; 41] = [
+        "github.com", "openrouter.ai", "platform.openai.com", "chatgpt.com", "auth.openai.com", "claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "code.claude.com",
         "www.kimi.com", "www.kimi.ai", "kimi.com", "kimi.ai", "auth.kimi.com", "auth.kimi.ai", "z.ai", "docs.z.ai", "platform.minimax.io", "platform.deepseek.com",
-        "nagdy.me", "openai.com", "github.blog", "huggingface.co",
+        "nagdy.me", "openai.com", "www.openai.com", "developers.openai.com", "github.blog", "huggingface.co", "antigravity.google", "accounts.google.com", "one.google.com", "aistudio.google.com", "ai.google.dev",
+        "cursor.com", "code.visualstudio.com", "devin.ai", "windsurf.com", "zed.dev", "ollama.com", "lmstudio.ai", "daxow.com", "www.daxow.com", "modelcontextprotocol.io",
     ];
-    url::Url::parse(value).is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some_and(|host| HOSTS.contains(&host) || host == "www.openai.com"))
+    url::Url::parse(value).is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some_and(|host| HOSTS.contains(&host)))
 }
 
 #[tauri::command(async)]
@@ -377,17 +481,6 @@ fn open_link(window: tauri::Window, url: String) -> Reply<()> {
         return Err("This link is not on the official list.".to_string());
     }
     window.opener().open_url(url, None::<&str>).map_err(text)
-}
-
-#[tauri::command(async)]
-fn activity(app: State<'_, App>) -> Reply<Value> {
-    let log = ConsultLog::new(&app.engine.root);
-    let _ = log.expire_open();
-    Ok(json!({
-        "jobs": TeamJobLog::new(&app.engine.root).recent(500).map_err(text)?,
-        "consults": log.recent(200).map_err(text)?,
-        "pulse": claude_hook::pulse(&app.engine).map_err(text)?,
-    }))
 }
 
 #[derive(Deserialize)]
@@ -399,6 +492,8 @@ struct AssistantInput {
     key: Option<String>,
     use_pending_openrouter: Option<bool>,
     daily_request_limit: Option<u32>,
+    max_rounds: Option<u32>,
+    max_output_tokens: Option<u32>,
     enabled: Option<bool>,
     subscription: Option<bool>,
 }
@@ -410,7 +505,9 @@ fn save_assistant(app: State<'_, App>, input: AssistantInput) -> Reply<()> {
         return Err("Connect this service from its sign-in button.".to_string());
     }
     let store = ApiAssistantStore::new(&app.engine.root);
-    let mut assistant = store.load(agent).map_err(text)?.unwrap_or_else(|| ApiAssistant::preset(agent));
+    let saved = store.load(agent).map_err(text)?;
+    let billed = saved.as_ref().map(|saved| saved.subscription);
+    let mut assistant = saved.unwrap_or_else(|| ApiAssistant::preset(agent));
     if let Some(subscription) = input.subscription {
         assistant = assistant.billed_by_plan(subscription).map_err(text)?;
     }
@@ -424,13 +521,29 @@ fn save_assistant(app: State<'_, App>, input: AssistantInput) -> Reply<()> {
     if let Some(limit) = input.daily_request_limit {
         assistant.daily_request_limit = limit;
     }
+    if let Some(rounds) = input.max_rounds {
+        assistant.max_rounds = rounds;
+    }
+    if input.max_output_tokens.is_some() {
+        assistant.max_output_tokens = input.max_output_tokens;
+    }
     if let Some(enabled) = input.enabled {
         assistant.enabled = enabled;
     }
     // The sign-in key stays held until it is safely stored, so a locked keyring can be retried.
     let pending = input.use_pending_openrouter.unwrap_or(false).then(|| app.pending_openrouter.lock().unwrap().clone()).flatten();
     let key = pending.clone().or(input.key.filter(|value| !value.is_empty()));
+    let subscription = assistant.subscription;
     store.save_with_key(app.engine.secrets.as_ref(), assistant, key.as_deref()).map_err(text)?;
+    app.engine.forget_cooldown(agent);
+    // A plan and pay per use do not offer the same models.
+    if billed.is_some_and(|billed| billed != subscription) {
+        update_state(&app, |state| {
+            state.worker_models.remove(agent.raw());
+            Ok(())
+        })?;
+        app.limits.lock().unwrap().remove(&agent);
+    }
     if pending.is_some() {
         let mut held = app.pending_openrouter.lock().unwrap();
         if *held == pending {
@@ -446,22 +559,49 @@ fn remove_assistant(app: State<'_, App>, agent: String) -> Reply<()> {
     ApiAssistantStore::new(&app.engine.root).remove_with_key(app.engine.secrets.as_ref(), agent).map_err(text)
 }
 
-/// A real request, billed unless it runs on a plan. It runs only from the explicit Save & test button.
+/// A paused assistant keeps its key and settings.
+#[tauri::command(async)]
+fn set_assistant_enabled(app: State<'_, App>, agent: String, enabled: bool) -> Reply<()> {
+    let store = ApiAssistantStore::new(&app.engine.root);
+    let mut assistant = store.load(parse_agent(&agent)?).map_err(text)?.ok_or("Save this assistant first.")?;
+    assistant.enabled = enabled;
+    store.save(assistant).map_err(text)
+}
+
+/// A real request, billed unless it runs on a plan. It runs only from an explicit button.
 #[tauri::command(async)]
 fn test_assistant(app: State<'_, App>, agent: String) -> Reply<String> {
     let agent = parse_agent(&agent)?;
-    let assistant = ApiAssistantStore::new(&app.engine.root).load(agent).map_err(text)?.ok_or("Save this assistant first.")?;
-    if assistant.subscription {
-        return native::run(&app.engine, agent, "Reply with exactly: ready", None, 120, None, Some(assistant.model)).and_then(|outcome| outcome.answer).map_err(text);
+    let engine = &app.engine;
+    let model = load_state(&app)?.worker_models.get(agent.raw()).cloned();
+    let answer = if engine.runner(agent).is_some() {
+        native::test(engine, agent, model)
+    } else {
+        let mut assistant = ApiAssistantStore::new(&engine.root).load(agent).map_err(text)?.ok_or("Save this assistant first.")?;
+        assistant.model = model.unwrap_or(assistant.model);
+        ApiWorker { engine, transport: engine.transport.clone(), stop_file: None }.run(&assistant, "Reply with exactly: ready", None, 60)
+    };
+    // A task that holds this assistant says nothing against it.
+    if answer.as_ref().is_err_and(|error| error.is_busy()) {
+        return answer.map_err(text);
     }
-    ApiWorker { engine: &app.engine, transport: app.engine.transport.clone(), stop_file: None }
-        .run(&assistant, "Reply with exactly: ready", None, 60)
-        .map_err(text)
+    engine.note_answer(agent, &answer);
+    update_state(&app, |state| {
+        match answer {
+            Ok(_) => state.tested_assistants.insert(agent.raw().to_string(), chrono::Utc::now()),
+            Err(_) => state.tested_assistants.remove(agent.raw()),
+        };
+        Ok(())
+    })?;
+    answer.map_err(text)
 }
 
 #[tauri::command(async)]
 fn list_models(app: State<'_, App>, agent: String, key: Option<String>, endpoint: Option<String>) -> Reply<Vec<String>> {
     let agent = parse_agent(&agent)?;
+    if app.engine.runner(agent).is_some() && key.is_none() && endpoint.is_none() {
+        return official_models::list(&app.engine, agent).map_err(text);
+    }
     let saved = ApiAssistantStore::new(&app.engine.root).load(agent).map_err(text)?.unwrap_or_else(|| ApiAssistant::preset(agent));
     // A typed key may go only to the endpoint displayed next to it.
     let mut assistant = saved.with_form_endpoint(endpoint.as_deref()).map_err(text)?;
@@ -604,14 +744,16 @@ fn daily_brief(article: daily::DailyArticle, arabic: bool) -> String {
 fn remove_my_data(app: State<'_, App>) -> Reply<()> {
     let arabic = load_state(&app).is_ok_and(|state| state.arabic);
     fawaly_core::native::sweep_stale_worker_folders();
-    remove_app_data(&ClientLink::new(app.engine.clone()), arabic).map_err(text)
+    remove_app_data(&link(&app), arabic).map_err(text)
 }
 
 fn main() {
     let mut engine = Engine::live().expect("application data folder");
     engine.helper = paths::ensure_private_dir(&engine.root).ok().and_then(|()| engine_source().ok()).and_then(|source| client_link::prepare_launcher(&engine, &source).ok());
-    let for_restore = engine.clone();
-    let state = App { engine, cancel: Arc::new(AtomicBool::new(false)), plans: Mutex::new(HashMap::new()), pending_openrouter: Mutex::new(None) };
+    // Before the page asks for the settings, so that it shows what was saved last.
+    let restored = WorkshopStore::new(&engine.root).repair(chrono::Utc::now()).ok().flatten();
+    let background = engine.clone();
+    let state = App { engine, cancel: Arc::new(AtomicBool::new(false)), plans: Mutex::new(HashMap::new()), pending_openrouter: Mutex::new(None), limits: Mutex::new(HashMap::new()) };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -619,21 +761,28 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
+            app.manage(work::Restored(restored));
             // Runs apart from startup, because a failure here must never hold up the window.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let Ok(source) = engine_source() else { return };
-                if matches!(restore_team_link(&ClientLink::new(for_restore), &source), Ok(true)) {
-                    let _ = handle.emit("team-reconnected", ());
+                if let Ok(source) = engine_source() {
+                    if matches!(restore_team_link(&ClientLink::new(background.clone()), &source), Ok(true)) {
+                        let _ = handle.emit("team-reconnected", ());
+                    }
                 }
+                work::look_after(&handle, background);
             });
             Ok(())
         })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
-            bootstrap, team_health, repair_team, stop_job, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, finish_onboarding, cancel_operation, prepare_service, sign_in, sign_in_primary, sign_out, connect_team, connection_status,
-            disconnect_team, choose_project, pick_folder, revoke_project, open_link, activity, save_assistant, remove_assistant, test_assistant, list_models,
-            set_worker_model, openrouter_sign_in, skills_list, skills_preview, skills_install, daily_load, daily_mark, daily_brief, remove_my_data
+            bootstrap, list_services, team_health, repair_team, selftest_report, set_preferences, save_team, check_team, commit_team, save_rules, set_role, move_worker,
+            finish_onboarding, cancel_operation, prepare_service, sign_in, sign_in_primary, sign_out, connect_team, connection_status, primary_access, tool_guide,
+            disconnect_team, choose_project, pick_folder, revoke_project, open_link, save_assistant, remove_assistant, set_assistant_enabled, test_assistant, list_models,
+            set_worker_model, openrouter_sign_in, skills_list, skills_preview, skills_install, daily_load, daily_mark, daily_brief, remove_my_data,
+            work::activity, work::stop_job, work::task_changes, work::task_diff, work::undo_plan, work::undo_task, work::send_notes, work::settle, work::long_work_control,
+            work::allow_folder, work::relay, work::first_task, work::open_first_page, work::open_folder, work::problem_report, work::send_problem_report, work::check_updates, work::plan_limits,
+            work::restored_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

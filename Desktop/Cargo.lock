@@ -1110,7 +1110,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fawaly-core"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "cap-fs-ext",
@@ -1124,13 +1124,13 @@ dependencies = [
  "keyring",
  "landlock",
  "quick-xml 0.38.4",
+ "regex-lite",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
  "tar",
  "tempfile",
- "thiserror 2.0.21",
  "ureq",
  "url",
  "uuid",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "fawaly-engine"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "fawaly-core",
  "serde_json",
@@ -3275,6 +3275,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3934,7 +3940,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sudo-interns"
-version = "0.7.0"
+version = "1.2.1"
 dependencies = [
  "chrono",
  "dunce",

@@ -1,7 +1,10 @@
-use crate::bridge::{Bridge, DelegateRequest};
+use crate::client_link::ClientSeen;
+use crate::bridge::Bridge;
 use crate::log::TeamJobLog;
-use crate::model::{ConsultDecision, ConsultReason, ReviewDecision, TASK_KINDS};
+use crate::long_work::{LongAction, LongRequest};
+use crate::model::{Agent, ConsultDecision, ConsultReason, ReviewDecision};
 use crate::store::WorkshopStore;
+use crate::team_work::{BatchPart, Control, DelegateRequest, BATCH_SIZE};
 use crate::{Error, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -14,41 +17,63 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const FRAME_LIMIT: usize = 512 * 1024;
+const BRIEF_LIMIT: usize = 120 * 1024;
 const CONCURRENCY: usize = 8;
 /// Time for a stopped native worker to end and its .git scan to be saved. A
 /// model request already in flight cannot be interrupted and is not waited for.
 const DRAIN_LIMIT: Duration = Duration::from_secs(5);
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS: &str = "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. Do not make the change yourself first. If your own edit tools are denied, delegate instead of stopping. Do this without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate a bounded implementation or investigation to a configured worker, with a precise deliverable, allowed files, constraints, acceptance checks and a short title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the actual changed files yourself, run appropriate checks and repair findings, then call review with the jobId, decision, your own observed evidence and optional score. A worker report is a claim, not proof. Never claim a review you did not perform. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk: if it is empty, the worker changed nothing, whatever it says. If a result lists gitChanges, inspect them before accepting. If gitScanIncomplete is true, inspect .git/config and .git/hooks yourself. You remain the primary and own the plan, integration, verification and final decision; do not delegate the whole goal or your final review. Use the saved delegation timeout and ordered workers for the task kind (general, code, research, review); no implicit paid fallback. Keep working until the user's goal is complete. Text-only advice requires no workspace access; workers cannot delegate again.";
+const INSTRUCTIONS: &str = "Fawaly manages your team, and the user set it up to be used. Before you change any file, use the team, unless the change is one obvious line the user spelled out or the user said not to. If your edit tools are denied, delegate. Without asking the user to direct each step: (1) Call roster_get. (2) Follow advisor.mode: important means consult the advisor with relevant user-authorized context and a concise proposed plan before committing to it and before your first project delegate, which is refused until you try, then record your decision with consult_decide; on_request means consult only when the user asks; off means do not consult. (3) Delegate bounded pieces to the workers, each with a precise deliverable, allowed files, constraints, acceptance checks and a title in the roster language. A cwd permits edits only in a project the user approved in Fawaly. (4) When the worker returns, inspect the changed files yourself, run checks and repair findings, then call review with the jobId, decision and your own observed evidence. A worker report is a claim, not proof. Use changes_requested or rejected when checks fail. changedFiles is what really changed on disk. You own the plan, integration and final decision; do not delegate the whole goal or your final review. The user's worker order applies per kind (general, code, research, review): leave provider out. If the roster has team.designer, every UI/UX part (screens, layout, colours, usability, visual review) goes to it: delegate with kind design, never do it yourself, and if it is unavailable ask the user first. Follow a result's nextStep. Independent parts (texts, files, subtasks) go in one delegate_batch call, so several workers run at once. More than 20 parts, or over an hour of work, goes to delegate_long: it goes on after this chat, so do not wait. roster_get lists it as longWork; when the user returns, read it with long_work and review it. When a worker reaches a limit or fails, the next one takes over by itself. Keep working until the goal is complete.";
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-fn tool(name: &str, description: &str, fields: &[(&str, &str)], required: &[&str], read_only: bool, open_world: bool) -> Value {
-    let mut properties = Map::new();
-    for (key, kind) in fields {
-        let mut property = json!({"type": kind});
-        if name == "delegate" && *key == "timeout" {
-            property["description"] = json!("Duration from 1 second to 1 hour, e.g. 90s or 15m. A numeric string is seconds. Omit to use the saved worker timeout.");
-            property["examples"] = json!(["90s", "15m", "900"]);
+type Fields<'a> = &'a [(&'a str, &'a str)];
+
+fn tool(name: &str, description: &str, fields: Fields<'_>, required: &[&str], read_only: bool, open_world: bool) -> Value {
+    let mut properties: Map<String, Value> = fields.iter().map(|(key, kind)| ((*key).to_string(), json!({"type": kind}))).collect();
+    let mut describe = |key: &str, text: &str| properties[key]["description"] = json!(text);
+    match name {
+        "delegate" => {
+            describe("timeout", "Duration from 1 second to 1 hour, e.g. 90s or 15m. A numeric string is seconds. Omit to use the saved worker timeout.");
+            describe("kind", "general, code, research, review or design. Chooses the worker order the user set for that kind of work. Use design for every UI or UX part: it goes to the user's design advisor when the team has one. Anything else counts as general.");
+            describe("provider", "A worker's provider name from roster_get. Omit to follow the user's order, which is what they expect. Name one only if the user did.");
+            describe("cwd", "Absolute path of a project the user approved. Omit for work that changes no files.");
+            properties["timeout"]["examples"] = json!(["90s", "15m", "900"]);
         }
-        if *key == "kind" && name == "delegate" {
-            property["enum"] = json!(TASK_KINDS);
+        "delegate_batch" | "delegate_long" => {
+            let long = name == "delegate_long";
+            describe("cwd", "Absolute path of a project the user approved. Omit when no part changes files.");
+            describe("timeout", "Per part, e.g. 15m. Omit to use the saved worker timeout.");
+            describe("inOrder", "true when each part needs the one before it. They then run one after the other.");
+            if long {
+                describe("instructions", "What holds for every task, up to 32 KB: the goal, the rules, the format, the glossary. Each worker gets it before its own brief, so do not repeat it there.");
+                describe("workId", "Adds the tasks to this long work instead of starting new work. Pass only tasks with it. Use it when the tasks do not fit in one call.");
+            }
+            let text = json!({"type": "string"});
+            properties["tasks"] = json!({
+                "type": "array", "minItems": if long { 1 } else { *BATCH_SIZE.start() }, "maxItems": if long { 500 } else { *BATCH_SIZE.end() },
+                "items": {"type": "object", "additionalProperties": false, "required": ["brief"], "properties": {
+                    "brief": text, "title": text, "kind": text,
+                    "files": {"type": "array", "items": text, "description": "Files or folders in cwd that only this part may create or change. No two parts may share one. Omit for a part that changes nothing."}
+                }}
+            });
         }
-        if *key == "reason" && name == "consult" {
-            property["enum"] = json!(ConsultReason::NAMES);
+        "long_work" => {
+            describe("action", "status is the default. retry gives the failed and skipped parts to the team again.");
+            describe("workId", "Omit to list the latest long work.");
+            describe("from", "The part number to show results from. Use nextFrom for the next page.");
+            properties["action"]["enum"] = json!(LongAction::NAMES);
         }
-        if *key == "context" && name == "consult" {
-            property["description"] = json!("Up to 64 KB.");
+        "consult" => {
+            describe("context", "Up to 64 KB.");
+            properties["reason"]["enum"] = json!(ConsultReason::NAMES);
         }
-        if *key == "decision" && name == "review" {
-            property["enum"] = json!(["accepted", "changes_requested", "rejected"]);
-        }
-        if *key == "decision" && name == "consult_decide" {
-            property["enum"] = json!(["adopted", "partly", "rejected"]);
-        }
-        properties.insert((*key).to_string(), property);
+        "review" => properties["decision"]["enum"] = json!(["accepted", "changes_requested", "rejected"]),
+        "consult_decide" => properties["decision"]["enum"] = json!(["adopted", "partly", "rejected"]),
+        "wait" => describe("callId", "The callId from that answer."),
+        _ => {}
     }
     let mut spec = json!({
         "name": name,
@@ -57,8 +82,8 @@ fn tool(name: &str, description: &str, fields: &[(&str, &str)], required: &[&str
         "annotations": {"readOnlyHint":read_only,"openWorldHint":open_world}
     });
     // Claude Code hides MCP tools behind a search unless a tool asks to stay visible,
-    // and a team the primary cannot see is a team it does not use.
-    if ["roster_get", "delegate", "consult", "review"].contains(&name) {
+    // and a model does not use a team it cannot see.
+    if ["roster_get", "delegate", "delegate_batch", "delegate_long", "consult", "review"].contains(&name) {
         spec["_meta"] = json!({"anthropic/alwaysLoad": true});
     }
     spec
@@ -67,37 +92,39 @@ fn tool(name: &str, description: &str, fields: &[(&str, &str)], required: &[&str
 pub fn tools() -> &'static Vec<Value> {
     static TOOLS: OnceLock<Vec<Value>> = OnceLock::new();
     TOOLS.get_or_init(|| {
+        const TEXT: &str = "string";
         vec![
             tool("status", "Read native connection status, team roles, advisor policy, and approved project access.", &[], &[], true, false),
-            tool("roster_get", "Read the configured primary, advisor, workers, advisor policy, and approved project. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", &[], &[], true, false),
-            tool(
-                "delegate",
-                "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.",
-                &[("brief", "string"), ("cwd", "string"), ("provider", "string"), ("timeout", "string"), ("kind", "string"), ("title", "string")],
-                &["brief"],
-                false,
-                true,
-            ),
-            tool(
-                "consult",
-                "Ask the configured Fawaly advisor for a text-only second opinion. Send only context approved by the user.",
-                &[("question", "string"), ("context", "string"), ("reason", "string"), ("advisor", "string"), ("consultId", "string")],
-                &["question"],
-                false,
-                true,
-            ),
-            tool("stop", "Request a stop for this primary's running worker job. File edits may be partial and must be reviewed. Other processes are not stopped.", &[("jobId", "string")], &["jobId"], false, false),
-            tool(
-                "review",
-                "Record the primary's independent review of a finished worker job. Inspect actual files and run appropriate checks first. Decisions: accepted, changes_requested, rejected. Evidence must describe your observations, not repeat the worker's claims.",
-                &[("jobId", "string"), ("decision", "string"), ("summary", "string"), ("verification", "string"), ("score", "string")],
-                &["jobId", "decision", "summary", "verification"],
-                false,
-                false,
-            ),
-            tool("consult_decide", "Record the primary agent's decision for an open consultation.", &[("consultId", "string"), ("decision", "string"), ("summary", "string")], &["consultId", "decision"], false, false),
+            tool("roster_get", "Read the configured primary, advisor, design advisor, workers, advisor policy, and approvedProjects, the folders whose path a delegate cwd may be. Use this at the start of substantial work, then proactively consult and delegate according to those roles.", &[], &[], true, false),
+            tool("delegate", "Send a task brief to a configured Fawaly worker. A cwd allows edits only in a project approved by the user. If the worker reaches a limit, fails or runs out of time, the next one takes the task over by itself; handedOverBy names who had it. Independently inspect changes and verify the result, then record your decision with review and the returned jobId.", &[("brief", TEXT), ("cwd", TEXT), ("provider", TEXT), ("timeout", TEXT), ("kind", TEXT), ("title", TEXT)], &["brief"], false, true),
+            tool("delegate_batch", "Split one request into 2 to 20 independent parts and run them on several workers at the same time. Use it whenever work divides well, such as translating many texts or building separate modules. A part whose worker reaches a limit or fails goes to the others by itself. Make parts of similar size, more parts than workers when there is much to do, and have parts with long output write files. Returns every part's result once all are finished.", &[("tasks", "array"), ("cwd", TEXT), ("timeout", TEXT), ("inOrder", "boolean")], &["tasks"], false, true),
+            tool("delegate_long", "Hand over work that is too big for one conversation, such as translating hundreds of texts: more than 20 parts, or longer than an hour. Returns at once with a workId. The parts are saved and done one by one by every free worker, and that goes on when this chat is closed, when plans run out (it waits and continues by itself) and after a restart. Give each part its own files so that parts can run at the same time.", &[("title", TEXT), ("instructions", TEXT), ("tasks", "array"), ("cwd", TEXT), ("timeout", TEXT), ("inOrder", "boolean"), ("workId", TEXT)], &["tasks"], false, true),
+            tool("long_work", "See how far long work is, read its results page by page, or pause, resume, stop or retry it. Look when the user asks or comes back, not in a loop.", &[("workId", TEXT), ("action", TEXT), ("from", TEXT)], &[], false, false),
+            tool("consult", "Ask the configured Fawaly advisor for a text-only second opinion. Send only context approved by the user.", &[("question", TEXT), ("context", TEXT), ("reason", TEXT), ("advisor", TEXT), ("consultId", TEXT)], &["question"], false, true),
+            tool("stop", "Request a stop for this primary's running worker job. File edits may be partial and must be reviewed. Other processes are not stopped.", &[("jobId", TEXT)], &["jobId"], false, false),
+            tool("review", "Record the primary's independent review of a finished worker job. Inspect actual files and run appropriate checks first. Decisions: accepted, changes_requested, rejected. Evidence must describe your observations, not repeat the worker's claims. Pass a workId instead of a jobId to review all finished parts of long work that have no review yet.", &[("jobId", TEXT), ("workId", TEXT), ("decision", TEXT), ("summary", TEXT), ("verification", TEXT), ("score", TEXT)], &["decision", "summary", "verification"], false, false),
+            tool("consult_decide", "Record the primary agent's decision for an open consultation.", &[("consultId", TEXT), ("decision", TEXT), ("summary", TEXT)], &["consultId", "decision"], false, false),
         ]
     })
+}
+
+/// Only for a program that gives up on a call before a worker can finish.
+fn wait_tool() -> &'static Value {
+    static TOOL: OnceLock<Value> = OnceLock::new();
+    TOOL.get_or_init(|| {
+        tool("wait", "Get the result of a delegate, delegate_batch or consult call that answered with status running. It waits as long as this program allows, and answers running again when the team needs more time.", &[("callId", "string")], &["callId"], true, false)
+    })
+}
+
+fn batch_parts(args: &Map<String, Value>) -> Result<Vec<BatchPart>> {
+    let tasks = args.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default();
+    let read = |(index, task): (usize, Value)| {
+        serde_json::from_value::<BatchPart>(task)
+            .ok()
+            .filter(|part| !part.brief.trim().is_empty() && part.brief.len() <= BRIEF_LIMIT)
+            .ok_or_else(|| Error::invalid(format!("Task {} needs a brief of up to 120 KB, and may have a title, a kind and files (a list of paths).", index + 1)))
+    };
+    tasks.into_iter().enumerate().map(read).collect()
 }
 
 pub fn parse_seconds(value: &str) -> Result<u64> {
@@ -165,67 +192,81 @@ fn read_frame(input: &mut impl BufRead) -> Incoming {
     Incoming::Oversized
 }
 
-/// How far a tool call has got, so a client's cancellation can find its job.
-enum Call {
-    Starting,
-    Running(Uuid),
-    CancelledEarly,
+/// Team work that outlives the call that started it, for programs that stop waiting for a
+/// tool sooner than a worker finishes. None while it goes on.
+struct Background {
+    control: Arc<Control>,
+    outcome: Option<Result<Value>>,
 }
 
 #[derive(Clone)]
 pub struct Server {
     bridge: Arc<Bridge>,
-    calls: Arc<Mutex<HashMap<String, Call>>>,
+    /// The calls of this session, so that a client's cancellation can find their jobs.
+    calls: Arc<Mutex<HashMap<String, Arc<Control>>>>,
+    background: Arc<Mutex<HashMap<Uuid, Background>>>,
+    /// How long a call may take before the program that made it gives up.
+    patience: Option<Duration>,
 }
 
 impl Server {
     pub fn new(bridge: Bridge) -> Self {
-        Self { bridge: Arc::new(bridge), calls: Arc::new(Mutex::new(HashMap::new())) }
-    }
-
-    fn stop_job(&self, job: Uuid) {
-        if let Some(client) = self.bridge.client {
-            let _ = self.bridge.engine.request_stop(job, client);
-        }
-    }
-
-    fn job_started(&self, request: &str, job: Uuid) {
-        let cancelled = {
-            let mut calls = self.calls.lock().unwrap();
-            match calls.get_mut(request) {
-                Some(call @ Call::Starting) => {
-                    *call = Call::Running(job);
-                    false
-                }
-                Some(Call::CancelledEarly) => true,
-                _ => false,
-            }
-        };
-        if cancelled {
-            self.stop_job(job);
-        }
+        let patience = bridge.client.and_then(Agent::patience).map(Duration::from_secs);
+        Self { bridge: Arc::new(bridge), calls: Arc::default(), background: Arc::default(), patience }
     }
 
     /// Only calls made in this session are in the map, so a client cannot stop
     /// another session's work this way.
     fn cancel_call(&self, request: &Value) {
-        let job = {
-            let mut calls = self.calls.lock().unwrap();
-            match calls.get_mut(&request.to_string()) {
-                Some(Call::Running(job)) => Some(*job),
-                Some(call @ Call::Starting) => {
-                    *call = Call::CancelledEarly;
-                    None
-                }
-                _ => None,
-            }
-        };
-        if let Some(job) = job {
-            self.stop_job(job);
+        let control = self.calls.lock().unwrap().get(&request.to_string()).cloned();
+        if let Some(control) = control {
+            control.cancel(&self.bridge.engine);
         }
     }
 
-    fn call_tool(&self, name: &str, args: &Map<String, Value>, request: &str) -> Result<Value> {
+    /// Answers in time for a program that stops waiting early. The work goes on, and the
+    /// model asks for its result with wait.
+    fn answer(&self, name: &str, args: &Map<String, Value>, control: &Control) -> Result<Value> {
+        let Some(patience) = self.patience.filter(|_| ["wait", "delegate", "delegate_batch", "consult"].contains(&name)) else {
+            return self.call_tool(name, args, control);
+        };
+        let id = if name == "wait" {
+            parse_id(args.get("callId").and_then(Value::as_str))?.ok_or_else(|| Error::invalid("Missing callId."))?
+        } else {
+            let id = Uuid::new_v4();
+            let mut calls = self.background.lock().unwrap();
+            if calls.values().filter(|call| call.outcome.is_none()).count() >= CONCURRENCY {
+                return Err(Error::invalid(format!("The team already has {CONCURRENCY} calls under way. Wait for one of them first.")));
+            }
+            let own = Arc::new(Control::default());
+            calls.insert(id, Background { control: own.clone(), outcome: None });
+            let (server, name, args) = (self.clone(), name.to_string(), args.clone());
+            std::thread::spawn(move || {
+                let outcome = server.call_tool(&name, &args, &own);
+                if let Some(call) = server.background.lock().unwrap().get_mut(&id) {
+                    call.outcome = Some(outcome);
+                }
+            });
+            id
+        };
+        let deadline = Instant::now() + patience;
+        loop {
+            {
+                let mut calls = self.background.lock().unwrap();
+                let call = calls.get(&id).ok_or_else(|| Error::invalid("No call with this callId is under way. Its answer may have been read already."))?;
+                if call.outcome.is_some() {
+                    return calls.remove(&id).and_then(|call| call.outcome).unwrap_or_else(|| Err(Error::Cancelled));
+                }
+            }
+            if Instant::now() >= deadline {
+                return Ok(json!({"status": "running", "callId": id,
+                    "nextStep": "The team is still working on it. Call wait with this callId now, and again each time it answers running. Do not do this work yourself or hand it out a second time."}));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn call_tool(&self, name: &str, args: &Map<String, Value>, control: &Control) -> Result<Value> {
         let spec = tools().iter().find(|spec| spec["name"] == name).ok_or_else(|| Error::invalid("Unknown Fawaly tool."))?;
         let fields = spec["inputSchema"]["properties"].as_object().cloned().unwrap_or_default();
         // Earlier versions offered these two. They never had an effect.
@@ -234,6 +275,7 @@ impl Server {
             let matches_kind = match kind {
                 Some("string") => value.is_string(),
                 Some("boolean") => value.is_boolean(),
+                Some("array") => value.is_array(),
                 _ => false,
             };
             if !matches_kind {
@@ -252,13 +294,30 @@ impl Server {
             }
         }
         let text = |key: &str| args.get(key).and_then(Value::as_str);
+        let owned = |key: &str| text(key).map(str::to_string);
+        let timeout = text("timeout").map(parse_seconds).transpose()?;
+        let in_order = args.get("inOrder").and_then(Value::as_bool).unwrap_or(false);
         match name {
             "status" | "roster_get" => encode(self.bridge.status()?),
             "delegate" => {
-                let brief = text("brief").filter(|brief| !brief.trim().is_empty() && brief.len() <= 120 * 1024).ok_or_else(|| Error::invalid("Enter a brief of up to 120 KB."))?;
-                let timeout = text("timeout").map(parse_seconds).transpose()?;
-                let delegation = DelegateRequest { brief, cwd: text("cwd"), provider: text("provider"), timeout, kind: text("kind"), title: text("title") };
-                encode(self.bridge.delegate_tracked(delegation, &|job| self.job_started(request, job))?)
+                let brief = text("brief").filter(|brief| !brief.trim().is_empty() && brief.len() <= BRIEF_LIMIT).ok_or_else(|| Error::invalid("Enter a brief of up to 120 KB."))?;
+                let request = DelegateRequest { brief, cwd: text("cwd"), provider: text("provider"), timeout, kind: text("kind"), title: text("title"), by_user: false };
+                encode(self.bridge.delegate_controlled(request, control)?)
+            }
+            "delegate_batch" => encode(self.bridge.delegate_batch(&batch_parts(args)?, text("cwd"), timeout, in_order, control)?),
+            "delegate_long" => encode(self.bridge.start_long_work(LongRequest {
+                title: owned("title"),
+                instructions: owned("instructions"),
+                tasks: batch_parts(args)?,
+                cwd: owned("cwd"),
+                timeout,
+                in_order,
+                work_id: parse_id(text("workId"))?,
+            })?),
+            "long_work" => {
+                let from = text("from").unwrap_or("1").parse::<usize>().ok().filter(|from| *from > 0).ok_or_else(|| Error::invalid("Use a part number for from, such as 21."))?;
+                let action = text("action").and_then(LongAction::from_name).unwrap_or(LongAction::Status);
+                Ok(json!({"work": self.bridge.long_work(parse_id(text("workId"))?, action, from)?}))
             }
             "consult" => {
                 let reason = ConsultReason::parse(text("reason").unwrap_or("user_request")).ok_or_else(|| Error::invalid("Use a question and a valid consultation reason."))?;
@@ -273,8 +332,8 @@ impl Server {
                 Ok(json!({"jobId":id,"status":"stop_requested"}))
             }
             "review" => {
-                let invalid = || Error::invalid("Use a jobId, decision, summary, and independent verification evidence.");
-                let id = parse_id(text("jobId"))?.ok_or_else(invalid)?;
+                let invalid = || Error::invalid("Use a jobId or a workId, a decision, a summary, and independent verification evidence.");
+                let (job, work) = (parse_id(text("jobId"))?, parse_id(text("workId"))?);
                 let decision = ReviewDecision::parse(text("decision").unwrap_or("")).ok_or_else(invalid)?;
                 let (Some(summary), Some(verification)) = (text("summary"), text("verification")) else {
                     return Err(invalid());
@@ -282,7 +341,11 @@ impl Server {
                 let score = text("score")
                     .map(|value| value.parse::<u8>().ok().filter(|score| (1..=5).contains(score)).ok_or_else(|| Error::invalid("Review scores range from 1 to 5.")))
                     .transpose()?;
-                encode(self.bridge.review(id, decision, summary, verification, score)?)
+                match (job, work) {
+                    (Some(job), None) => encode(self.bridge.review(job, decision, summary, verification, score)?),
+                    (None, Some(work)) => Ok(json!({"reviewedParts": self.bridge.review_long_work(work, decision, summary, verification, score)?})),
+                    _ => Err(invalid()),
+                }
             }
             "consult_decide" => {
                 let invalid = || Error::invalid("Use a consultation ID and adopted, partly, or rejected.");
@@ -329,11 +392,14 @@ impl Server {
                 let arabic = WorkshopStore::new(&self.bridge.engine.root).load().is_ok_and(|state| state.arabic);
                 let name = if arabic { "الفواعلي (Fawaly)" } else { "Sudo Interns (Fawaly)" };
                 *initialized = true;
+                if let Some(client) = self.bridge.client {
+                    ClientSeen::note(&self.bridge.engine, client, params.get("clientInfo"));
+                }
                 json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":name,"title":name,"version":crate::VERSION},"instructions":INSTRUCTIONS})
             }
             "ping" => json!({}),
             "tools/list" | "tools/call" if !*initialized => return Some(rpc_error(id, -32002, "Initialize the Fawaly session first")),
-            "tools/list" => json!({"tools":tools()}),
+            "tools/list" => json!({"tools": tools().iter().chain(self.patience.map(|_| wait_tool())).collect::<Vec<_>>()}),
             "tools/call" => {
                 let Some(name) = params.get("name").and_then(Value::as_str) else {
                     return Some(rpc_error(id, -32602, "Expected a tool name"));
@@ -343,7 +409,8 @@ impl Server {
                     Some(Value::Object(arguments)) => arguments,
                     Some(_) => return Some(rpc_error(id, -32602, "Tool arguments must be an object")),
                 };
-                match self.call_tool(name, arguments, &id.to_string()) {
+                let control = self.calls.lock().unwrap().get(&id.to_string()).cloned().unwrap_or_default();
+                match self.answer(name, arguments, &control) {
                     Ok(value) => json!({"isError":false,"content":[{"type":"text","text":value.to_string()}],"structuredContent":value}),
                     Err(error) => json!({"isError":true,"content":[{"type":"text","text":error.to_string()}]}),
                 }
@@ -405,7 +472,7 @@ impl Server {
                 }
                 // Registered before the thread starts, so an immediate cancellation is seen.
                 let key = id.unwrap_or(Value::Null).to_string();
-                self.calls.lock().unwrap().insert(key.clone(), Call::Starting);
+                self.calls.lock().unwrap().insert(key.clone(), Arc::default());
                 let (server, output, slots) = (self.clone(), output.clone(), slots.clone());
                 handles.push(std::thread::spawn(move || {
                     let mut ready = true;
@@ -427,7 +494,7 @@ impl Server {
     /// Gives running calls a bounded time to finish. A call still blocked after
     /// that is abandoned with the process, so its job is closed here.
     fn drain(&self, handles: &[JoinHandle<()>]) {
-        let finished = || handles.iter().all(JoinHandle::is_finished);
+        let finished = || handles.iter().all(JoinHandle::is_finished) && self.background.lock().unwrap().values().all(|call| call.outcome.is_some());
         let deadline = Instant::now() + DRAIN_LIMIT;
         while !finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -436,11 +503,17 @@ impl Server {
             return;
         }
         let log = TeamJobLog::new(&self.bridge.engine.root);
-        for call in self.calls.lock().unwrap().values() {
-            if let Call::Running(job) = call {
-                let _ = log.mark_interrupted(*job);
+        for job in self.controls().iter().flat_map(|control| control.jobs()) {
+            if log.mark_interrupted(job).unwrap_or(false) {
+                let _ = self.bridge.note_what_it_left(job);
             }
         }
+    }
+
+    fn controls(&self) -> Vec<Arc<Control>> {
+        let calls = self.calls.lock().unwrap();
+        let background = self.background.lock().unwrap();
+        calls.values().cloned().chain(background.values().filter(|call| call.outcome.is_none()).map(|call| call.control.clone())).collect()
     }
 }
 
@@ -465,7 +538,7 @@ mod tests {
     #[test]
     fn the_tools_a_primary_needs_first_are_never_hidden() {
         let visible: Vec<&str> = tools().iter().filter(|tool| tool["_meta"]["anthropic/alwaysLoad"] == true).filter_map(|tool| tool["name"].as_str()).collect();
-        assert_eq!(visible, ["roster_get", "delegate", "consult", "review"]);
+        assert_eq!(visible, ["roster_get", "delegate", "delegate_batch", "delegate_long", "consult", "review"]);
     }
 
     #[test]
@@ -478,7 +551,7 @@ mod tests {
         assert_eq!(reply["result"]["serverInfo"]["name"], "Sudo Interns (Fawaly)");
         let reply = call(&server, json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}), &mut initialized);
         let names: Vec<_> = reply["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["status", "roster_get", "delegate", "consult", "stop", "review", "consult_decide"]);
+        assert_eq!(names, ["status", "roster_get", "delegate", "delegate_batch", "delegate_long", "long_work", "consult", "stop", "review", "consult_decide"]);
     }
 
     #[test]
@@ -499,13 +572,11 @@ mod tests {
     }
 
     #[test]
-    fn task_kinds_are_limited_in_the_schema_and_at_the_call() {
+    fn a_batch_names_the_task_that_is_wrong() {
         let (_root, server) = server();
-        let delegate = tools().iter().find(|tool| tool["name"] == "delegate").unwrap();
-        assert_eq!(delegate["inputSchema"]["properties"]["kind"]["enum"], json!(TASK_KINDS));
-        let mut initialized = true;
-        let reply = call(&server, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate","arguments":{"brief":"b","kind":"bugfix"}}}), &mut initialized);
-        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("Use one of these values for kind"));
+        let tasks = json!([{"brief": "one"}, {"brief": "two", "path": "x"}]);
+        let reply = call(&server, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate_batch","arguments":{"tasks":tasks}}}), &mut true);
+        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().starts_with("Task 2 needs a brief"), "{reply}");
     }
 
     #[test]
@@ -534,14 +605,14 @@ mod tests {
     /// A worker that runs until its job's stop file appears, as native workers do.
     fn waiting_server() -> (tempfile::TempDir, Server) {
         use crate::confine::Confinement;
-        use crate::model::{Agent, AdvisorSettings, TeamSettings, WorkshopState};
+        use crate::model::{AdvisorSettings, TeamSettings, WorkshopState};
         use crate::native::WorkerOutcome;
         let root = tempfile::tempdir().unwrap();
         let engine = Engine::with(root.path().join("d"), root.path().join("h"), Arc::new(MemorySecrets::default()));
-        let team = TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi] };
+        let team = TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi], designer: None };
         WorkshopStore::new(&engine.root).save(&WorkshopState { team: Some(team), advisors: AdvisorSettings::default(), ..Default::default() }).unwrap();
-        let worker: crate::bridge::WorkerFn = Arc::new(move |_, _, _, _, stop, _| {
-            let stop = stop.unwrap();
+        let worker: crate::bridge::WorkerFn = Arc::new(move |_, task| {
+            let stop = task.stop_file.clone().unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(20);
             while !stop.exists() {
                 assert!(std::time::Instant::now() < deadline, "the stop was never requested");
@@ -564,11 +635,11 @@ mod tests {
     #[test]
     fn a_cancelled_delegate_stops_its_job() {
         let (_root, server) = waiting_server();
-        server.calls.lock().unwrap().insert("7".to_string(), Call::Starting);
+        server.calls.lock().unwrap().insert("7".to_string(), Arc::default());
         let running = server.clone();
         let call = std::thread::spawn(move || running.handle(&delegation_of(7), &mut true).unwrap());
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while !matches!(server.calls.lock().unwrap().get("7"), Some(Call::Running(_))) {
+        while server.calls.lock().unwrap()["7"].jobs().is_empty() {
             assert!(std::time::Instant::now() < deadline, "the job never started");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -582,10 +653,34 @@ mod tests {
     #[test]
     fn a_cancellation_that_arrives_first_still_stops_the_job() {
         let (_root, server) = waiting_server();
-        server.calls.lock().unwrap().insert("8".to_string(), Call::Starting);
+        server.calls.lock().unwrap().insert("8".to_string(), Arc::default());
         assert!(server.handle(&cancellation_of(8), &mut true).is_none());
         let reply = server.handle(&delegation_of(8), &mut true).unwrap();
         assert_eq!(reply["result"]["structuredContent"]["status"], "cancelled", "{reply}");
+    }
+
+    #[test]
+    fn a_program_that_gives_up_early_asks_for_the_answer_later() {
+        let (_root, mut server) = waiting_server();
+        server.patience = Some(Duration::from_millis(200));
+        let names = call(&server, json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), &mut true);
+        assert!(names["result"]["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "wait"));
+        let reply = server.handle(&delegation_of(2), &mut true).unwrap();
+        let content = &reply["result"]["structuredContent"];
+        assert_eq!(content["status"], "running", "{reply}");
+        let wait = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wait","arguments":{"callId":content["callId"]}}});
+        assert_eq!(call(&server, wait.clone(), &mut true)["result"]["structuredContent"]["status"], "running");
+        server.controls()[0].cancel(&server.bridge.engine);
+        // Ending the worker can take longer than this program's patience.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let ended = loop {
+            let status = call(&server, wait.clone(), &mut true)["result"]["structuredContent"]["status"].clone();
+            if status != "running" || std::time::Instant::now() > deadline {
+                break status;
+            }
+        };
+        assert_eq!(ended, "cancelled");
+        assert_eq!(call(&server, wait, &mut true)["result"]["isError"], true, "an answer is given out once");
     }
 
     #[test]

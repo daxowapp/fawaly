@@ -262,6 +262,7 @@ fn wait_for_model_request(seen: &Mutex<Vec<Value>>) {
     }
 }
 
+#[cfg(unix)]
 fn running_jobs(profile: &Profile) -> Vec<Value> {
     let output = Command::new(env!("CARGO_BIN_EXE_sudo-interns-engine"))
         .arg("status")
@@ -356,4 +357,71 @@ fn closing_the_client_ends_the_engine() {
     drop(session.stdin.take());
     let status = session.child.wait().unwrap();
     assert!(status.success(), "{status:?}");
+}
+
+/// Runs one hook line the way each program does, in the shells it may pick.
+fn run_hook(shell: &[&str], line: &str, profile: &Profile, input: &Value) -> std::process::Output {
+    let mut command = Command::new(shell[0]);
+    #[cfg(windows)]
+    if shell[0] == "cmd" {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(format!("/d /s /c \"{line}\""));
+    } else {
+        command.args(&shell[1..]).arg(line);
+    }
+    #[cfg(unix)]
+    command.args(&shell[1..]).arg(line);
+    let mut child = command
+        .env("SUDO_INTERNS_DATA_DIR", &profile.data)
+        .env("SUDO_INTERNS_HOME", &profile.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child.stdin.take().unwrap().write_all(input.to_string().as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+/// The user's folder has a space in its name, which is where a hook line breaks first.
+#[test]
+fn a_hook_line_reaches_the_engine_in_the_shells_that_run_it() {
+    use fawaly_core::{client_link, hook_file::HookFile, model::Agent, secrets::MemorySecrets, Engine};
+    let mut profile = profile(1, 1);
+    let home = profile.home.with_file_name("Mona Ali");
+    std::fs::rename(&profile.home, &home).unwrap();
+    (profile.data, profile.project, profile.home) = (home.join("data-root"), home.join("code").join("demo"), home);
+    allow(&profile);
+    let engine = Engine::with(profile.data.clone(), profile.home.clone(), Arc::new(MemorySecrets::default()));
+    client_link::prepare_launcher(&engine, Path::new(env!("CARGO_BIN_EXE_sudo-interns-engine"))).unwrap();
+    let shells: &[(Agent, &[&[&str]])] = if cfg!(windows) {
+        let powershell: &[&str] = &["powershell", "-NoProfile", "-NonInteractive", "-Command"];
+        &[(Agent::Codex, &[&["cmd"]]), (Agent::Gemini, &[&["cmd"]]), (Agent::Copilot, &[powershell]), (Agent::Devin, &[&["cmd"], powershell])]
+    } else {
+        let sh: &[&str] = &["/bin/sh", "-c"];
+        &[(Agent::Codex, &[sh]), (Agent::Gemini, &[sh]), (Agent::Copilot, &[sh]), (Agent::Devin, &[sh]), (Agent::Cursor, &[sh])]
+    };
+    for (client, shells) in shells {
+        let state = json!({"team": {"primary": client.raw(), "advisor": null, "workers": ["lmstudio"]}, "onboardingVersion": 1});
+        std::fs::write(profile.data.join("workshop.json"), state.to_string()).unwrap();
+        let hooks = HookFile::of(*client, &engine).unwrap();
+        hooks.install().unwrap();
+        assert!(hooks.installed(), "{client:?}");
+        let line = hooks.line("prompt");
+        let input = json!({"session_id": "s1", "conversation_id": "s1", "sessionId": "s1", "conversationId": "s1", "cwd": profile.project, "workspacePaths": [profile.project], "workspace_roots": [profile.project], "prompt": "change the greeting"});
+        let mut runs: Vec<(&[&str], String)> = shells.iter().map(|shell| (*shell, line.clone())).collect();
+        // Not every Windows drive keeps short names, and then the path stays long and quoted.
+        if let Some((path, _)) = line.split_once("if exist ").and_then(|(_, rest)| rest.split_once(" (")) {
+            let long = client_link::launcher_path(&engine).to_string_lossy().to_string();
+            runs.push((shells[0], line.replace(path, &format!("\"{long}\""))));
+        }
+        for (shell, line) in runs {
+            let output = run_hook(shell, &line, &profile, &input);
+            let said = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            assert!(output.status.success(), "{client:?} in {}: {line}\n{}", shell[0], String::from_utf8_lossy(&output.stderr));
+            println!("{client:?} in {}: {line}\n  {}", shell[0], said.chars().take(160).collect::<String>());
+            assert!(said.len() > 10, "{client:?} in {}: the engine was not reached by {line}: {said:?}", shell[0]);
+        }
+        assert!(hooks.remove().unwrap(), "{client:?}");
+    }
 }

@@ -1,7 +1,7 @@
-use crate::claude_hook;
-use crate::client_link::{launcher_path, ClientLink};
+use crate::client_link::{ClientLink, LinkState};
 use crate::daily::{self, DailyReadingState, DailySnapshot, DailyStore};
-use crate::engine::{same_path, CLAUDE_TOKEN_ACCOUNT};
+use crate::engine::{Engine, CLAUDE_TOKEN_ACCOUNT};
+use crate::long_work::{LongState, LongWorkStore};
 use crate::http::Transport;
 use crate::model::{valid_model, AdvisorMode, Agent, TeamSettings, WorkshopState};
 use crate::secrets::{self, SecretStore};
@@ -15,24 +15,99 @@ use url::Url;
 
 pub struct WorkshopStore {
     file: PathBuf,
+    backups: PathBuf,
 }
 
+const COPIES: usize = 10;
+const STAMP: &str = "%Y%m%d-%H%M%S";
+pub const SAVED_BY_A_NEWER_VERSION: &str = "Your settings were saved by a newer version of the app. Update the app to open them.";
+
 impl WorkshopStore {
+    pub const VERSION: u32 = 1;
+
     pub fn new(root: &Path) -> Self {
-        Self { file: root.join("workshop.json") }
+        Self { file: root.join("workshop.json"), backups: root.join("settings-backups") }
     }
 
+    /// Reads the settings, and the newest good copy when the file itself is damaged. It
+    /// changes nothing, because the team's own processes read them at any time.
     pub fn load(&self) -> Result<WorkshopState> {
-        match std::fs::read(&self.file) {
-            Ok(data) => Ok(serde_json::from_slice(&data)?),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(WorkshopState::default()),
-            Err(error) => Err(error.into()),
-        }
+        let data = match std::fs::read(&self.file) {
+            Ok(data) => data,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(WorkshopState::default()),
+            Err(error) => return Err(error.into()),
+        };
+        serde_json::from_slice(&data).or_else(|error| {
+            #[derive(Deserialize)]
+            struct Format {
+                version: Option<u32>,
+            }
+            if serde_json::from_slice::<Format>(&data).is_ok_and(|format| format.version > Some(Self::VERSION)) {
+                return Err(Error::invalid(SAVED_BY_A_NEWER_VERSION));
+            }
+            self.newest_good_copy().map(|(_, state)| state).ok_or(error.into())
+        })
     }
 
     pub fn save(&self, state: &WorkshopState) -> Result<()> {
-        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(state)?)
+        // Settings are worth more than their copy, so a full or odd backup folder stops nothing.
+        let _ = self.keep_copy(Utc::now());
+        let state = WorkshopState { version: Some(Self::VERSION), ..state.clone() };
+        paths::write_atomic(&self.file, &serde_json::to_vec_pretty(&state)?)
     }
+
+    /// Puts the newest good copy in place of a damaged file, which is kept beside it.
+    /// Returns when the copy was made, or None if nothing had to be repaired.
+    pub fn repair(&self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
+        let Ok(data) = std::fs::read(&self.file) else { return Ok(None) };
+        if serde_json::from_slice::<WorkshopState>(&data).is_ok() {
+            return Ok(None);
+        }
+        self.load()?;
+        let Some((copy, _)) = self.newest_good_copy() else { return Ok(None) };
+        paths::write_atomic(&self.backups.join(format!("damaged-{}.json", now.format(STAMP))), &data)?;
+        paths::write_atomic(&self.file, &std::fs::read(&copy)?)?;
+        Ok(copy_date(&copy))
+    }
+
+    /// Newest first.
+    fn copies(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&self.backups).map(|entries| entries.flatten().map(|entry| entry.path()).filter(|path| copy_date(path).is_some()).collect()).unwrap_or_default();
+        files.sort();
+        files.reverse();
+        files
+    }
+
+    fn newest_good_copy(&self) -> Option<(PathBuf, WorkshopState)> {
+        self.copies().into_iter().find_map(|path| {
+            let state = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            Some((path, state))
+        })
+    }
+
+    /// Two kinds of copies: the file as it was before the latest change, and one for each
+    /// of the last days on which something changed.
+    fn keep_copy(&self, now: DateTime<Utc>) -> Result<()> {
+        let Ok(bytes) = std::fs::read(&self.file) else { return Ok(()) };
+        if serde_json::from_slice::<WorkshopState>(&bytes).is_err() {
+            return Ok(());
+        }
+        paths::ensure_private_dir(&self.backups)?;
+        let files = self.copies();
+        paths::write_atomic(&self.backups.join(format!("workshop-{}.json", now.format(STAMP))), &bytes)?;
+        // The first copy of a day stays. The later ones of that day replace each other.
+        let today: Vec<&PathBuf> = files.iter().filter(|path| copy_date(path).is_some_and(|date| date.date_naive() == now.date_naive())).collect();
+        let first = today.last().copied();
+        for old in today.iter().copied().chain(files.iter().skip(COPIES)).filter(|old| Some(*old) != first) {
+            let _ = std::fs::remove_file(old);
+        }
+        Ok(())
+    }
+}
+
+fn copy_date(path: &Path) -> Option<DateTime<Utc>> {
+    let stamp = path.file_name()?.to_str()?.strip_prefix("workshop-")?.strip_suffix(".json")?;
+    Some(chrono::NaiveDateTime::parse_from_str(stamp, STAMP).ok()?.and_utc())
 }
 
 /// Records that the user connected the team, and which app version last saw that.
@@ -79,16 +154,15 @@ pub fn restore_team_link(link: &ClientLink, engine_source: &Path) -> Result<bool
     let Some(team) = WorkshopStore::new(&engine.root).load()?.team else {
         return Ok(false);
     };
-    let Some(executable) = engine.executable(team.primary) else {
+    if !team.primary.is_lead_only() && engine.executable(team.primary).is_none() {
         return Ok(false);
-    };
-    let entry = link.entry(team.primary, &executable)?;
-    let missing = entry.is_none();
+    }
+    let missing = link.entry(team.primary)?.is_none();
     if missing {
         link.connect(team.primary, engine_source)?;
-    } else if team.primary == Agent::Claude && entry.is_some_and(|entry| same_path(Path::new(&entry.command), &launcher_path(engine))) {
-        // A team connected by an earlier version has no hooks yet.
-        let _ = claude_hook::install(engine);
+    } else if link.state(team.primary) == LinkState::Connected {
+        // A team connected by an earlier version may have older hooks, or none.
+        let _ = link.install_rules(team.primary);
     }
     // Recorded only now, so an upgrade whose reconnect failed is retried next launch.
     let _ = marker.set();
@@ -114,16 +188,11 @@ pub fn apply_team(state: &mut WorkshopState, team: TeamSettings, mode: AdvisorMo
 
 /// A registration that points somewhere else is not ours to remove or to fail on.
 fn disconnect_own(link: &ClientLink, primary: Agent) -> Result<bool> {
-    if primary == Agent::Claude {
-        claude_hook::remove(&link.engine)?;
-    }
-    let Some(executable) = link.engine.executable(primary) else {
+    if link.state(primary) == LinkState::ConnectedElsewhere {
+        link.remove_rules(primary)?;
         return Ok(false);
-    };
-    match link.entry(primary, &executable)? {
-        Some(entry) if same_path(Path::new(&entry.command), &launcher_path(&link.engine)) => link.disconnect(primary),
-        _ => Ok(false),
     }
+    link.disconnect(primary)
 }
 
 /// Finishes a team edit. Nothing is saved unless the new primary connects. Returns
@@ -145,17 +214,37 @@ fn in_language(arabic: bool, english: String, egyptian: String) -> Error {
     Error::invalid(if arabic { egyptian } else { english })
 }
 
+/// Its process works on by itself, so it is told to end and given time to notice.
+fn end_long_work(engine: &Engine) -> bool {
+    let store = LongWorkStore::new(&engine.root);
+    for work in store.open().unwrap_or_default() {
+        let _ = store.advance(work.id, &[LongState::Running, LongState::Paused], LongState::Stopped);
+    }
+    for _ in 0..150 {
+        match engine.lock_long_work() {
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// Nothing is deleted unless every registration of this app could be removed, so
 /// an agent is never left pointing at a launcher that no longer exists.
 pub fn remove_app_data(link: &ClientLink, arabic: bool) -> Result<()> {
     let engine = &link.engine;
-    let lock = engine.lock_job().map_err(|_| {
+    let busy = || {
         in_language(
             arabic,
             "Sudo Interns could not confirm that no task is running, so nothing was removed. Retry after any running task finishes.".to_string(),
             "مقدرناش نتأكد إن مفيش مهمة شغّالة، فمفيش حاجة اتمسحت. جرّب تاني لما أي مهمة شغّالة تخلص.".to_string(),
         )
-    })?;
+    };
+    drop(engine.lock_job().map_err(|_| busy())?);
+    if !end_long_work(engine) {
+        return Err(busy());
+    }
+    let lock = engine.lock_job().map_err(|_| busy())?;
     // Cleared first: a removal that stops halfway must not reconnect on the next launch.
     TeamLinkMarker::new(&engine.root).clear()?;
     let remaining: Vec<&str> = Agent::PRIMARY.into_iter().filter(|primary| disconnect_own(link, *primary).is_err()).map(Agent::label).collect();
@@ -255,9 +344,37 @@ pub struct ApiAssistant {
     /// instead of on the provider's pay-per-use API.
     #[serde(default)]
     pub subscription: bool,
+    /// Reply size requested from the service for each round. None keeps the usual one; a
+    /// larger value must be one the chosen model allows, or the service rejects the request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
 }
 
+pub const OUTPUT_TOKENS: std::ops::RangeInclusive<u32> = 1024..=65_536;
+
 impl ApiAssistant {
+    /// DeepSeek and GLM think before they answer and allow far more, so the small default
+    /// ended ordinary texts half way.
+    pub fn reply_limit(&self) -> u32 {
+        self.max_output_tokens.unwrap_or(if matches!(self.agent, Agent::Deepseek | Agent::Zai) { 32_768 } else { 4096 })
+    }
+
+    /// The text models the publisher names for its plan. Neither has a list a plan key can
+    /// ask for.
+    pub fn plan_models(agent: Agent) -> &'static [&'static str] {
+        match agent {
+            Agent::Zai => &["glm-5.4[1m]", "glm-5.3", "glm-5.3-flash[1m]"],
+            Agent::Minimax => &["MiniMax-M4[1m]", "MiniMax-M3.1-Flash[1m]", "DeepSeek-Flash[1m]"],
+            _ => &[],
+        }
+    }
+
+    /// MiniMax and Z.AI bill by the kind of key, not by the address. A pay-per-use key on
+    /// the plan's address still charges the balance, so it is never moved to the plan.
+    pub fn can_use_key_of(&self, old: Option<&Self>) -> bool {
+        old.is_none_or(|old| old.subscription == self.subscription)
+    }
+
     /// The base address a plan key works with, and the plan's default model.
     pub fn plan(agent: Agent) -> Option<(&'static str, &'static str)> {
         match agent {
@@ -283,7 +400,7 @@ impl ApiAssistant {
         } else {
             Self::preset(self.agent)
         };
-        Ok(Self { enabled: self.enabled, daily_request_limit: self.daily_request_limit, max_rounds: self.max_rounds, ..target })
+        Ok(Self { enabled: self.enabled, daily_request_limit: self.daily_request_limit, max_rounds: self.max_rounds, max_output_tokens: self.max_output_tokens.or(target.max_output_tokens), ..target })
     }
 
     pub fn preset(agent: Agent) -> Self {
@@ -291,6 +408,7 @@ impl ApiAssistant {
             Agent::Zai => ("https://api.z.ai/api/paas/v4/chat/completions", "glm-5.3", ApiFormat::OpenAi),
             Agent::Minimax => ("https://api.minimax.io/anthropic/v1/messages", "MiniMax-M3.1-Flash", ApiFormat::Anthropic),
             Agent::Deepseek => ("https://api.deepseek.com/chat/completions", "deepseek-flash", ApiFormat::OpenAi),
+            Agent::GeminiApi => ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-4-neon", ApiFormat::OpenAi),
             Agent::Openrouter => ("https://openrouter.ai/api/v1/chat/completions", "", ApiFormat::OpenAi),
             Agent::Ollama => ("http://localhost:11434/v1/chat/completions", "", ApiFormat::OpenAi),
             Agent::Lmstudio => ("http://localhost:1234/v1/chat/completions", "", ApiFormat::OpenAi),
@@ -303,7 +421,9 @@ impl ApiAssistant {
             Agent::Ollama | Agent::Lmstudio => 10_000,
             _ => 500,
         };
-        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit, max_rounds: 12, subscription: false }
+        // Thinking counts as output there, and the usual size leaves little room for the answer.
+        let max_output_tokens = (agent == Agent::GeminiApi).then_some(32_768);
+        Self { agent, endpoint: endpoint.to_string(), model: model.to_string(), format, enabled: true, daily_request_limit, max_rounds: 12, subscription: false, max_output_tokens }
     }
 
     pub fn is_local(&self) -> bool {
@@ -332,6 +452,8 @@ impl ApiAssistant {
         let scheme_allowed = url.scheme() == "https" || (url.scheme() == "http" && self.is_local());
         let clean = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
         if self.agent.is_native()
+            || self.agent.is_lead_only()
+            || self.max_output_tokens.is_some_and(|limit| !OUTPUT_TOKENS.contains(&limit))
             || !valid_model_or_empty(&self.model)
             || !(1..=10_000).contains(&self.daily_request_limit)
             || !(1..=32).contains(&self.max_rounds)
@@ -350,6 +472,7 @@ impl ApiAssistant {
             Agent::Minimax => Some("api.minimax.io"),
             Agent::Deepseek => Some("api.deepseek.com"),
             Agent::Openrouter => Some("openrouter.ai"),
+            Agent::GeminiApi => Some("generativelanguage.googleapis.com"),
             _ => None,
         };
         if fixed.is_some_and(|host| url.host_str() != Some(host)) {
@@ -468,7 +591,7 @@ impl ApiAssistantStore {
         let saved = self.load(value.agent)?.filter(|old| old.key_account() != account);
         // Switching how one provider is billed keeps its host, so its key may move along.
         let carried = match &saved {
-            Some(old) if key.is_none() && same_host(&old.endpoint, &value.endpoint) && Self::missing(secrets, &account) => secrets.get(&old.key_account())?,
+            Some(old) if key.is_none() && value.can_use_key_of(Some(old)) && same_host(&old.endpoint, &value.endpoint) && Self::missing(secrets, &account) => secrets.get(&old.key_account())?,
             _ => None,
         };
         let key = key.or(carried.as_deref());
@@ -544,6 +667,7 @@ impl ApiAssistantStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client_link::launcher_path;
     use crate::api_worker::ApiWorker;
     use crate::client_link::{prepare_launcher, Execute, SERVER_NAME};
     use crate::daily::{DailyArticle, DailyTopic};
@@ -697,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_a_provider_to_its_plan_keeps_the_saved_key() {
+    fn a_plan_never_gets_the_pay_per_use_key() {
         let root = tempfile::tempdir().unwrap();
         let store = ApiAssistantStore::new(root.path());
         let keys = Keyring::default();
@@ -705,8 +829,9 @@ mod tests {
         store.save_with_key(&keys, metered.clone(), Some("glm-key")).unwrap();
         let plan = metered.clone().billed_by_plan(true).unwrap();
         assert_eq!(plan.model, "glm-5.4[1m]");
-        store.save_with_key(&keys, plan.clone(), None).unwrap();
-        assert_eq!(keys.get(&plan.key_account()).unwrap().as_deref(), Some("glm-key"));
+        assert!(store.save_with_key(&keys, plan.clone(), None).is_err(), "the plan has a key of its own");
+        store.save_with_key(&keys, plan.clone(), Some("plan-key")).unwrap();
+        assert_eq!(keys.get(&plan.key_account()).unwrap().as_deref(), Some("plan-key"));
         assert_eq!(keys.get(&metered.key_account()).unwrap(), None);
         // A custom service never hands its key to another address.
         store.save_with_key(&keys, custom(ENDPOINT_A), Some("key-a")).unwrap();
@@ -807,8 +932,8 @@ mod tests {
     fn saved_orders_follow_the_team() {
         let mut state = WorkshopState::default();
         let orders = BTreeMap::from([("code".to_string(), vec![Agent::Zai, Agent::Kimi]), ("review".to_string(), vec![Agent::Minimax])]);
-        state.delegation_policy = Some(DelegationPolicy { timeout_seconds: 120, orders });
-        apply_team(&mut state, TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Kimi, Agent::Zai, Agent::Deepseek] }, AdvisorMode::Off);
+        state.delegation_policy = Some(DelegationPolicy { timeout_seconds: 120, orders, ..Default::default() });
+        apply_team(&mut state, TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Kimi, Agent::Zai, Agent::Deepseek], designer: None }, AdvisorMode::Off);
         let policy = state.delegation_policy.clone().unwrap();
         assert_eq!(policy.timeout_seconds, 120);
         assert_eq!(policy.orders["code"], [Agent::Zai, Agent::Kimi, Agent::Deepseek]);
@@ -875,7 +1000,7 @@ mod tests {
                 _ => LoginReply::default(),
             })
         });
-        Rig { _root: root, link: ClientLink { engine, execute, write_codex_timeout: false }, calls, source, codex_registered, refuse_add, refuse_remove }
+        Rig { _root: root, link: ClientLink { engine, execute, ask_codex: false }, calls, source, codex_registered, refuse_add, refuse_remove }
     }
 
     impl Rig {
@@ -888,7 +1013,7 @@ mod tests {
         }
 
         fn save_team(&self, team: TeamSettings) {
-            let state = WorkshopState { team: Some(team), delegation_policy: Some(DelegationPolicy { timeout_seconds: 300, orders: BTreeMap::new() }), ..Default::default() };
+            let state = WorkshopState { team: Some(team), delegation_policy: Some(DelegationPolicy { timeout_seconds: 300, ..Default::default() }), ..Default::default() };
             WorkshopStore::new(self.root()).save(&state).unwrap();
         }
 
@@ -906,11 +1031,11 @@ mod tests {
     }
 
     fn claude_team() -> TeamSettings {
-        TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi] }
+        TeamSettings { primary: Agent::Claude, advisor: None, workers: vec![Agent::Kimi], designer: None }
     }
 
     fn codex_team() -> TeamSettings {
-        TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Kimi] }
+        TeamSettings { primary: Agent::Codex, advisor: None, workers: vec![Agent::Kimi], designer: None }
     }
 
     #[test]
@@ -1132,5 +1257,36 @@ mod tests {
         let page = load_daily(&store, &offline(), false, now);
         assert_eq!(page.reading.bookmarks, [old, older]);
         assert_eq!(store.reading().unwrap().bookmarks.len(), 4, "filtering is for display only");
+    }
+
+    #[test]
+    fn a_damaged_settings_file_comes_back_from_its_newest_copy() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = WorkshopStore::new(folder.path());
+        let file = folder.path().join("workshop.json");
+        store.save(&WorkshopState { arabic: true, ..Default::default() }).unwrap();
+        store.save(&WorkshopState::default()).unwrap();
+        assert_eq!(store.repair(Utc::now()).unwrap(), None);
+        std::fs::write(&file, "{ damaged").unwrap();
+        assert!(store.load().unwrap().arabic, "the copy is the file before the latest change");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ damaged", "reading repairs nothing");
+        assert!(store.repair(Utc::now()).unwrap().is_some());
+        assert!(serde_json::from_slice::<WorkshopState>(&std::fs::read(&file).unwrap()).unwrap().arabic);
+        std::fs::write(&file, r#"{"version":9,"arabic":"changed"}"#).unwrap();
+        assert_eq!(store.load().unwrap_err().to_string(), SAVED_BY_A_NEWER_VERSION);
+    }
+
+    #[test]
+    fn one_copy_stays_for_each_of_the_last_days() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = WorkshopStore::new(folder.path());
+        store.save(&WorkshopState::default()).unwrap();
+        let start = DateTime::from_timestamp(1_760_000_000, 0).unwrap();
+        for minute in 0..20 * 24 * 6 {
+            store.keep_copy(start + chrono::Duration::minutes(minute * 10)).unwrap();
+        }
+        let copies = store.copies();
+        assert!(copies.len() <= COPIES + 1, "{}", copies.len());
+        assert_eq!(copy_date(&copies[0]).unwrap(), start + chrono::Duration::minutes((20 * 24 * 6 - 1) * 10));
     }
 }
